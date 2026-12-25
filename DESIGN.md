@@ -1581,7 +1581,7 @@ The action takes `unseenBy` (a tag) and `withPeople`, and without `waits` does n
 
 ### As data (`Simulation.Kinds`)
 
-Forces, nerves and kinds of agents are sections of a scenario file, checked like the rest of it, with the place of every fault, and written back by `ToJson`:
+Forces, nerves and kinds of agents are sections of a scenario file, checked like the rest of it, with the place of every fault, and written back by `ToJson` (those that came from a file; what a game defines in code, perhaps with a lift without limit that no file can say, it defines again itself, as its watches):
 
 ```json
 "forces": [ { "name": "unrest", "lifts": 5, "reach": 9 } ],
@@ -1597,7 +1597,7 @@ Forces, nerves and kinds of agents are sections of a scenario file, checked like
 
 **The words are those of the code**: every public init property of a behaviour, a body, a tie, a circumstance of being seen and of the senses is a setting, in lower case at the beginning, and what is left out is as in code. Units are people's: metres a second, points with up to three decimals, degrees (`fovDegrees`), a direction as in a level, a cell as `[4, 1, 7]` or the name of a marker. A tie names a `zone` or a `thing`.
 
-**Kinds.** An `AgentKind` is what somebody is given on coming into being: team, tags, body, behaviours, senses, nerves, stats, hands, action points. `Kinds.Spawn("ghost", cell)` brings one, `Kinds.Spawn(level)` all whom the level lists (after `LevelEntities.Spawn`, for what they are tied to). Who is told of somebody coming (`AgentSpawned`) hears it before the body, nerves and tags are given; a save asked for there with `AtSavePoint` has them. For instance:
+**Kinds.** An `AgentKind` is what somebody is given on coming into being: team, tags, body, behaviours, senses, nerves, stats, hands, action points. `Kinds.Spawn("ghost", cell)` brings one, `Kinds.Spawn(level)` all whom the level lists (after `LevelEntities.Spawn`, for what they are tied to). Who is told of somebody coming (`AgentSpawned`) hears it before the body, nerves and tags are given; a save asked for there with `AtSavePoint` has them. If a listener throws (there, or when nerves and tags are told), the newcomer is made whole all the same, the rest of the level's people come, and what failed is thrown then. For instance:
 
 ```level
 object visitor 3,1,8 facing=e name=wren fearfulness=0.7

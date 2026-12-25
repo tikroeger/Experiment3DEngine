@@ -236,6 +236,110 @@ public class AgentKindTests
         Assert.Null(sim.Kinds.Bring("shade", "gate"));
     }
 
+    private const string Comers = """
+        { "nerves": [ { "name": "guest", "reactions": [ { "name": "r", "from": 0, "until": -1, "tag": "nervous" }, { "name": "q", "from": 0, "until": -1, "tag": "quiet" } ] } ],
+          "kinds": [ { "name": "guest", "team": "visitors", "tags": [ "guests", "paying" ], "nerves": "guest", "stats": { "wits": 2 }, "body": { "things": true }, "behaviours": [ "wander" ] } ],
+          "triggers": [ { "name": "in", "on": { "event": "in" }, "do": [ { "bring": "guest", "to": "gate" } ] }, { "name": "out", "on": { "event": "out" }, "do": [ { "takeAway": "guests" } ] } ] }
+        """;
+
+    [Theory]
+    [InlineData("comes", "spawn")]
+    [InlineData("comes", "bring")]
+    [InlineData("comes", "rule")]
+    [InlineData("comes", "level")]
+    [InlineData("nerves", "spawn")]
+    [InlineData("nerves", "level")]
+    [InlineData("tag", "spawn")]
+    [InlineData("tag", "rule")]
+    public void AListenerThatThrowsLeavesNobodyHalfMade(string when, string way)
+    {
+        var (sim, level, nerves) = Make(Comers, way == "level" ? "object guest 3,1,3 name=wren\nobject guest 6,1,6 name=osk\n" : "");
+        int thrown = 0;
+        bool coming = true;
+        void Fail() { if (!coming) return; thrown++; throw new InvalidDataException("the game's own"); }
+        if (when == "comes") sim.AgentSpawned += _ => Fail();
+        if (when == "nerves") nerves.Reacts += (_, _, _) => Fail();
+        if (when == "tag") sim.Scenario.EventRaised += e => { if (e.Kind == ScenarioEventKind.Tag && e.Name == "guests") Fail(); };
+        var error = Record.Exception(() =>
+        {
+            if (way == "spawn") sim.Kinds.Spawn("guest", new(4, 1, 6));
+            else if (way == "bring") sim.Kinds.Bring("guest", "gate");
+            else if (way == "level") sim.Kinds.Spawn(level);
+            else { sim.Scenario.Raise("in"); sim.Step(); }
+        });
+        Assert.NotNull(error);
+        Assert.Contains("the game's own", error.ToString());
+        Assert.True(thrown > 0);
+        coming = false;
+        Assert.Equal(way == "level" ? 2 : 1, sim.Agents.Count);
+        foreach (var a in sim.Agents)
+        {
+            Assert.Equal(sim.Factions.Define("visitors"), a.Team);
+            Assert.NotNull(sim.Npcs!.BrainOf(a));
+            Assert.NotNull(a.Body);
+            Assert.Equal(["r", "q"], nerves.ReactionsOf(a));
+            foreach (string tag in new[] { "guests", "paying", "nervous", "quiet" }) Assert.True(sim.Scenario.HasTag(a, tag), tag);
+        }
+        Assert.Equal(sim.Agents.Count, sim.Scenario.TakeAway("guests"));
+        Assert.Empty(sim.Agents);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TagsOfKindsInCodeAreThereAfterALoad(bool scenario)
+    {
+        Simulation New(bool asked)
+        {
+            var level = LevelReader.Read(House + "prefab open\nsize 3 3 2\nend prefab\nprefab shut\nsize 3 3 2\nwall brick 1,0,0..1,2,1 e\nend prefab\nroom niche 2,1,2 open=open shut=shut\n",
+                new LevelReadOptions { NewWorld = m => new World(m, Defs()) });
+            var s = new Simulation(level.World);
+            LevelEntities.Spawn(level);
+            s.Rooms.Define(level);
+            s.Kinds.Define(new AgentKind("guest") { Tags = ["guests"] });
+            if (asked) _ = s.Scenario;
+            return s;
+        }
+        var sim = New(true);
+        sim.Kinds.Spawn("guest", new(3, 1, 8), facing: Math.PI);
+        Assert.NotEqual(Reason.None, sim.Rooms.ExchangeWhenPossible("niche", "shut", unseenBy: Viewers.Tagged("guests")));
+        var other = New(scenario);
+        WorldSerializer.LoadInto(other.World, new MemoryStream(ScenarioKit.Saved(sim.World)));
+        foreach (var s in new[] { sim, other })
+        {
+            for (int i = 0; i < 30; i++) s.Step();
+            Assert.Equal("open", s.Rooms.Current("niche")); // somebody looks
+            Assert.True(s.Scenario.HasTag(s.Agents[0], "guests"));
+        }
+    }
+
+    [Fact]
+    public void WhatAGameMakesInCodeItDoesNotFindInItsFile()
+    {
+        static (Simulation Sim, Nerves Nerves) Game()
+        {
+            var (s, _, n) = Make();
+            s.Forces.Register(new Force("storm") { Lifts = double.PositiveInfinity });
+            s.Forces.Register(new Force("breeze"));
+            n.Register(new NerveProfile("lonely") { Sources = [new(NerveCause.Alone, 5) { Within = double.PositiveInfinity }] });
+            s.Kinds.Define(new AgentKind("keeper") { Tags = ["staff"], Nerves = "lonely" });
+            return (s, n);
+        }
+        const string rules = """
+            , "triggers": [ { "name": "t", "on": { "event": "x" }, "do": [ { "bring": "keeper", "to": "gate" }, { "force": "breeze", "lift": "ring" } ] } ] }
+            """;
+        var (sim, _) = Game();
+        sim.Scenario.LoadJson(Everything.TrimEnd()[..^1] + rules);
+        string json = sim.Scenario.ToJson();
+        Assert.DoesNotContain("storm", json);
+        var (again, nerves) = Game();
+        again.Scenario.LoadJson(json);
+        Assert.Equal(json, again.Scenario.ToJson());
+        Assert.NotNull(again.Forces.Find("wind"));
+        Assert.NotNull(nerves.ProfileNamed("guest"));
+        Assert.Equal(4, again.Kinds.All.Count);
+    }
+
     [Fact]
     public void WhoSavesBecauseSomebodyCameHasThemWhole()
     {

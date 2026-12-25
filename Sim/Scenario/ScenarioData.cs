@@ -23,8 +23,16 @@ public sealed partial class Scenario
     /// </summary>
     public void LoadJson(string json) => new ScenarioReader(this).Load(json);
 
-    /// <summary>Writes every definition of this scenario, however it was made, in the form <see cref="LoadJson"/> reads. Not the state of play: that is in the save.</summary>
+    /// <summary>
+    /// Writes every definition of this scenario, however it was made, in the form <see cref="LoadJson"/> reads. Not the state of play: that is in the save.
+    /// Nor the forces, nerves, kinds and watches the game made in code: it makes them again before it reads what was written.
+    /// </summary>
     public string ToJson() => ScenarioWriter.Write(this);
+
+    // As the files said them.
+    internal readonly List<Force> OwnForces = new();
+    internal readonly List<Rules.NerveProfile> OwnNerves = new();
+    internal readonly List<AgentKind> OwnKinds = new();
 }
 
 internal sealed partial class ScenarioReader(Scenario s)
@@ -240,6 +248,9 @@ internal sealed partial class ScenarioReader(Scenario s)
             foreach (var f in forces) s.Sim.Forces.Register(f);
             foreach (var n in nerves) s.Sim.NervesOfFiles!.Register(n);
             foreach (var k in _people) s.Sim.Kinds.Define(k);
+            s.OwnForces.AddRange(forces);
+            s.OwnNerves.AddRange(nerves);
+            s.OwnKinds.AddRange(_people);
             if (s.LoadPending)
             {
                 // Rules set up after a load: where the clock stands and how fast it runs is the save's
@@ -843,9 +854,10 @@ internal static partial class ScenarioWriter
         using (var w = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
         {
             w.WriteStartObject();
-            List("forces", s.Sim.ForcesIfAny?.Registered ?? [], f => WriteForceKind(w, f));
-            List("nerves", s.Sim.NervesOfFiles?.Profiles ?? [], p => WriteNerves(w, p));
-            if (s.Sim.KindsIfAny is { } kinds) List("kinds", kinds.All.ToArray(), k => WriteKind(w, kinds, k));
+            // (Those of files. What a game defines in code, perhaps with what no file can say, it defines itself again.)
+            List("forces", s.OwnForces.OrderBy(f => f.Name, StringComparer.Ordinal).ToArray(), f => WriteForceKind(w, f));
+            List("nerves", s.OwnNerves.OrderBy(p => p.Name, StringComparer.Ordinal).ToArray(), p => WriteNerves(w, p));
+            List("kinds", s.OwnKinds.OrderBy(k => k.Name, StringComparer.Ordinal).ToArray(), k => WriteKind(w, s.Sim.Kinds, k));
             WriteClock(w, s.Clock);
             foreach (var (section, kind) in new[] { ("flags", StateKind.Flag), ("counters", StateKind.Counter), ("texts", StateKind.Text) })
             {
