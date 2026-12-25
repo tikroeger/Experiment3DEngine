@@ -372,7 +372,7 @@ public partial class SteamMain : Node3D
             _advice = advice;
             _hud.Advise(advice);
             _sounds.Hall.Warnings(_warnings);
-            _hud.Hear(_warnings.OrderByDescending(w => w.Strength * w.Gain).Select(CaptionOf).Distinct().Take(2).ToList());
+            _hud.Hear(_warnings.Where(IsPlain).OrderByDescending(w => w.Strength * w.Gain).Select(CaptionOf).Distinct().Take(2).ToList());
             _hud.Status();
             _hud.Shop(_marks.Shown, _cursor.Tool == BuildTool.Build ? _cursor.Def!.Name : "");
             _hud.About(SheetOf(_selected), _selected is { Alive: true } e ? HandlesOf(e) : Array.Empty<SteamHud.Handle>());
@@ -400,12 +400,20 @@ public partial class SteamMain : Node3D
         RunAutomation();
     }
 
+    /// <summary>A good ear hears a fault coming; it is written down only once anybody would hear it, which is when the game speaks of it too.</summary>
+    private static bool IsPlain(Warning w) => w.Condition is not (SteamGame.Joint or SteamGame.Bearing) || w.Strength >= 200;
+
     /// <summary>What can be heard to be wrong, in words and with the side it comes from. A fault gets its name only when one has been at its place or cured it.</summary>
     private string CaptionOf(Warning w)
     {
-        var words = SoundStage.Bank.Conditions[w.Condition];
-        bool known = w.Condition is not (SteamGame.Joint or SteamGame.Bearing) || _game.Knows(w.Condition);
-        return (known ? words.Title : words.Hint) + (w.Pan < -0.25f ? ", to the left" : w.Pan > 0.25f ? ", to the right" : "");
+        string sound = w.Condition switch
+        {
+            SteamGame.Joint => w.Strength < 500 ? "a thin hiss" : "a broad hiss",
+            SteamGame.Bearing => w.Strength < 450 ? "a chirp, once a turn" : "a squeal without end",
+            _ => SoundStage.Bank.Conditions[w.Condition].Title.ToLowerInvariant(),
+        };
+        string name = w.Condition is SteamGame.Joint or SteamGame.Bearing && _game.Knows(w.Condition) ? $" ({SoundStage.Bank.Conditions[w.Condition].Title.ToLowerInvariant()})" : "";
+        return sound + name + (w.Pan < -0.25f ? ", to the left" : w.Pan > 0.25f ? ", to the right" : "");
     }
 
     /// <summary>What hangs over a customer.</summary>
@@ -414,7 +422,7 @@ public partial class SteamMain : Node3D
         var size = _game.World.EntityDefs[c.Def.Type].Size;
         var at = new Vector3(c.Def.Cell.X + size.X / 2f, c.Def.Cell.Y + 1.7f, c.Def.Cell.Z + size.Z / 2f);
         if (!c.Signed) return _game.IsOffered(c) ? new(at, $"{c.Def.Title}: wants to sign", Ui.Colours.Accent, 2) : new(at, c.Def.Title, Ui.Colours.Dim with { A = 0.8f }, 0);
-        string how = _game.Clock.Paused ? ": waits for steam" : c.Service switch { Service.Well => "", Service.Short or Service.Badly => $": {c.Share / 10} %", Service.Away => ": gone for today", Service.CutOff => ": cut off", _ => ": closed" };
+        string how = _game.Clock.Paused ? ": waits for the shaft" : c.Service switch { Service.Well => "", Service.Short or Service.Badly => $": {c.Share / 10} %", Service.Away => ": gone for today", Service.CutOff => ": cut off", _ => ": closed" };
         return new(at, c.Def.Title + how, SteamHud.ColourOf(c.Service), c.Service is Service.Short or Service.Badly or Service.Away ? 2 : 1);
     }
 }

@@ -82,9 +82,12 @@ public partial class SteamMain
     /// <summary>Waits for something of the game, as fast as asked for.</summary>
     private async Task Until(string what, Func<bool> done, double seconds)
     {
-        long end = _sim.Tick + (long)(seconds * 60);
+        long end = _sim.Tick + (long)(seconds * 60), before = -1;
+        int still = 0;
         while (!done())
         {
+            if (_sim.Tick == before && ++still > 3600) throw new TimeoutException($"nothing moves any more while waiting for: {what}; last said: {_hud.LastSaid}");
+            if (_sim.Tick != before) (before, still) = (_sim.Tick, 0);
             if (_sim.Tick > end) throw new TimeoutException($"waited too long for: {what}; last said: {_hud.LastSaid}");
             _speed = _fast;
             await Frames(1);
@@ -237,7 +240,13 @@ public partial class SteamMain
         await Picture("10-morning");
         // The new engine, by the same clicks.
         await Press(Key.Key3);
-        await Until("money for the engine", () => { KeepFire(); return _game.IsOpen(_game.Set("engine")) && _game.Purse.Free >= _game.CostOf(_game.Set("engine")); }, 700);
+        bool Enough() => _game.IsOpen(_game.Set("engine")) && _game.Purse.Free >= _game.CostOf(_game.Set("engine"));
+        while (!Enough())
+        {
+            await Until("money for the engine", () => { FollowCard(); return Enough() || _pageShown; }, 700);
+            if (_pageShown) await ClickButton(_game.Done ? "One more day" : "Next day");
+            Check(_game.Day < 6, "no money for the engine in five days");
+        }
         await ClickButton("New engine");
         await Settle();
         await Picture("11-engine-chalk");
@@ -249,8 +258,14 @@ public partial class SteamMain
             await Frames(4);
         }
         Check(_game.IsBuilt(_game.Set("engine")), $"the engine is not whole; last said: {_hud.LastSaid}");
-        await Until("the new engine to turn", () => { KeepFire(); return _sim.Machines.Of(_game.Find("engine_2")!)!.Node!.LastCycles > 0; }, 60);
+        await Until("the new engine to turn", () => { FollowCard(); return _sim.Machines.Of(_game.Find("engine_2")!)!.Node!.LastCycles > 0; }, 60);
         await Picture("12-new-engine");
+    }
+
+    /// <summary>Does whatever the card says, but buys nothing.</summary>
+    private void FollowCard()
+    {
+        if (_sim.Tick % 240 <= 8 && _game.Phase == SteamPhase.Day && _game.Advise() is { Buys: null, Do: { } act }) act();
     }
 
     /// <summary>What a player does with the damper and the pump, through the same calls as their buttons.</summary>
