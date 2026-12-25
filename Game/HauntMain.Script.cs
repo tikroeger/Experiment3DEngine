@@ -284,6 +284,9 @@ public partial class HauntMain
         }
         await ClickThing(HauntDefs.RoomKey, VerbNames.Take);
         await Read("13-key");
+        await Until("the lamps to go out", () => !_game.Find("study_lamp")!.IsOn && !_game.Find("hall_lamp")!.IsOn, 15);
+        await Until("somebody to say so", () => _hud.Saying.Contains("we are expected", StringComparison.Ordinal), 30);
+        await Shot("13b-expected");
         await Press(Key.N);
         await Shot("14-notebook");
         await Press(Key.N);

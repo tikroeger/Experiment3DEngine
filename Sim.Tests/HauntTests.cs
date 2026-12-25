@@ -75,6 +75,27 @@ public class HauntTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void WithHisNameAndHisKeyOnlyTheWayToHisDoorIsLit()
+    {
+        var game = new HauntGame();
+        Tell(game);
+        var bot = new HauntBot();
+        var said = new List<string>();
+        game.Said += (_, text) => said.Add(text);
+        while (!game.Story.State.Flag("expected") && game.Seconds < 900)
+        {
+            bot.Act(game);
+            game.Step();
+        }
+        foreach (var who in game.Visitors) game.Sim.OrderMove(who, new(22 + who.Id % 3, 1, 7));
+        for (int i = 0; i < 420; i++) game.Step();
+        Assert.All(game.World.Entities.All.Where(e => e.Def.Name == "lamp" && e.Placement == EntityPlacement.Face && e.Get("name").AsText != "lodger_lamp").ToArray(),
+            lamp => Assert.Equal(lamp.Get("name").AsText == "passage_lamp", lamp.IsOn));
+        Assert.Single(said, s => s.Contains("we are expected"));
+        Assert.True(game.Find(HauntDefs.Hearth) is { } fire && (fire.Get(StateKeys.On).Kind == EntityValueKind.None || fire.IsOn));
+    }
+
+    [Fact]
     public void TheNightCanBePlayedTurnByTurn_AndSavedInTheMiddle()
     {
         var game = new HauntGame();

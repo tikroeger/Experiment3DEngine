@@ -31,7 +31,7 @@
 
   // Nine hours in twenty minutes; reading stops the clock.
   "clock": { "rate": 27, "day": 1, "time": "21:00" },
-  "flags": { "table_cleared": false, "book_read": false, "coat_found": false, "page_read": false, "card_read": false, "key_left": false, "seen_table": false, "door_known": false },
+  "flags": { "table_cleared": false, "book_read": false, "coat_found": false, "page_read": false, "card_read": false, "key_left": false, "seen_table": false, "door_known": false, "expected": false },
 
   "watches": [
     { "name": "table", "by": "visitors", "thing": "kitchen_table", "after": "1s" },
@@ -43,7 +43,8 @@
   ],
   "timers": [
     { "name": "morning", "at": "06:00" },
-    { "name": "five", "at": "05:00" }
+    { "name": "five", "at": "05:00" },
+    { "name": "looked_round", "after": "6s" }
   ],
 
   "objectives": [
@@ -90,9 +91,18 @@
       "do": [ { "call": "say", "arg": "The coat stand. That is one coat too many." } ] },
     { "name": "page_seen", "on": { "sight": "pages", "becomes": true }, "if": "page_turned() and not page_read", "once": true,
       "do": [ { "call": "say", "arg": "The page on the piano has been turned. I did not do that." } ] },
-    { "name": "coat", "on": { "event": "coat" }, "once": true, "do": [ { "set": "coat_found", "to": true }, { "raise": "paper", "text": "coat" }, { "progress": "name" } ] },
-    { "name": "page", "on": { "event": "page" }, "once": true, "do": [ { "set": "page_read", "to": true }, { "raise": "paper", "text": "page" }, { "progress": "name" } ] },
-    { "name": "card", "on": { "event": "card" }, "once": true, "do": [ { "set": "card_read", "to": true }, { "raise": "paper", "text": "card" }, { "progress": "name" } ] },
+    { "name": "coat", "on": { "event": "coat" }, "once": true, "do": [ { "set": "coat_found", "to": true }, { "raise": "paper", "text": "coat" }, { "progress": "name" }, { "lamps": "hall_lamp", "play": "guttering" } ] },
+    { "name": "page", "on": { "event": "page" }, "once": true, "do": [ { "set": "page_read", "to": true }, { "raise": "paper", "text": "page" }, { "progress": "name" }, { "lamps": "parlour_lamp", "play": "guttering" } ] },
+    { "name": "card", "on": { "event": "card" }, "once": true, "do": [ { "set": "card_read", "to": true }, { "raise": "paper", "text": "card" }, { "progress": "name" }, { "lamps": "kitchen_lamp", "play": "guttering" } ] },
+
+    // His whole name and his key: every lamp goes out but those on the way to his door.
+    { "name": "name_known", "on": { "objective": "name" }, "if": "done(name) and done(key)", "once": true, "do": [ { "raise": "expected" } ] },
+    { "name": "key_known", "on": { "objective": "key" }, "if": "done(name) and done(key)", "once": true, "do": [ { "raise": "expected" } ] },
+    { "name": "expected", "on": { "event": "expected" }, "once": true,
+      "do": [ { "set": "expected", "to": true }, { "lamps": "kitchen_lamp", "play": "guttering" }, { "lamps": "hall_lamp", "play": "guttering" }, { "lamps": "parlour_lamp", "play": "guttering" },
+              { "lamps": "study_lamp", "play": "guttering" }, { "call": "lamps_lit", "arg": "passage_lamp" }, { "start": "looked_round", "after": "6s" } ] },
+    { "name": "looked_round", "on": { "timer": "looked_round" },
+      "do": [ { "call": "say", "arg": "@clock Every lamp has gone out but those in the back passage. I think we are expected." } ] },
 
     // ---- himself ----
     { "name": "met", "on": { "sight": "him", "becomes": true }, "if": "not key_left",
@@ -102,7 +112,7 @@
       "do": [ { "objective": "key", "state": "done" }, { "raise": "paper", "text": "key" } ] },
 
     // Where he walks, the lamps go out one after the other.
-    { "name": "dark_passage", "on": { "enter": "passage" }, "if": "tagged('lodger')", "cooldown": "100s",
+    { "name": "dark_passage", "on": { "enter": "passage" }, "if": "tagged('lodger') and not expected", "cooldown": "100s",
       "do": [ { "lamps": "passage_lamp", "play": "guttering", "from": "his_place", "apart": "1.4s" } ] },
     { "name": "dark_hall", "on": { "enter": "hall" }, "if": "tagged('lodger') and book_read", "cooldown": "170s", "do": [ { "lamps": "hall_lamp", "play": "guttering" } ] },
     { "name": "dark_study", "on": { "enter": "study" }, "if": "tagged('lodger') and book_read", "cooldown": "140s", "do": [ { "lamps": "study_lamp", "play": "guttering" } ] },

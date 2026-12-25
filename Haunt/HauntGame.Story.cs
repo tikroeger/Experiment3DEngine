@@ -38,9 +38,9 @@ public sealed partial class HauntGame
         {
             if (Lodger is { } he) Sim.PutDownEverything(he);
         });
-        story.RegisterAction("lamps_lit", (_, _, _) =>
+        story.RegisterAction("lamps_lit", (_, _, name) =>
         {
-            foreach (var lamp in World.Entities.All.Where(e => e.Def.LightRadius > 0).ToArray()) Light(lamp);
+            foreach (var lamp in World.Entities.All.Where(e => e.Def.LightRadius > 0 && (name is not { Length: > 0 } || e.Get(HauntKeys.Name).AsText == name)).ToArray()) Light(lamp);
         });
         story.RegisterCondition("laid", (_, _, _) => Find(HauntDefs.KitchenTable)?.Get(HauntKeys.OnTable).AsText == Table.Laid);
         story.RegisterCondition("played", (_, _, _) => Find(HauntDefs.Piano)?.Get("played").AsBool == true);
