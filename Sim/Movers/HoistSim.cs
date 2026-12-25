@@ -22,6 +22,14 @@ public sealed class HoistSim
     /// </summary>
     public const string BrakeVerb = "brake";
 
+    /// <summary>
+    /// The verb for a crank (<see cref="HoistSpec.Crank"/>): somebody stands there and turns it until the hoist is where it is to go, the slower the heavier. As for
+    /// <see cref="BrakeVerb"/> the entity says in "hoist" which one, and may say in "stop" where to (a stop of <see cref="Hoist.Mover"/>); without that
+    /// it is where the hoist was called to, or else its next stop. Each go does as much as the seconds of the verb on the entity's type
+    /// are worth; terms (<see cref="VerbTerms.Cost"/>) that make it quicker for somebody make them stronger. Where nothing has to be lifted one go lets the cage run.
+    /// </summary>
+    public const string CrankVerb = "crank";
+
     /// <summary>What a unit of rotation (or of power) lifts, in grams times metres: 30 kg by a metre. A unit a step is 3 kW.</summary>
     public const long UnitLifts = 30_000;
     private const long UnitWork = UnitLifts * Mover.UnitsPerCell;
@@ -43,11 +51,13 @@ public sealed class HoistSim
             {
                 if (LeverOf(s, lever) is { } hoist) s.Hoists.SetBrake(hoist, !hoist.Braked);
             });
+        if (sim.Verbs.Find(new EntityDef(""), CrankVerb) == null)
+            sim.Verbs.BuiltIn(CrankVerb, static (s, agent, crank, _) => s.Hoists.WhyNoCrank(agent, crank), static (s, agent, crank, _) => s.Hoists.TurnCrank(agent, crank));
     }
 
     internal void Attach() => _sim.World.AttachOptionalState(StateKey, StateVersion, w => { if (_hoists.Count > 0) Save(w); }, Prepare);
 
-    private static Hoist? LeverOf(Simulation sim, Entity lever) => sim.Hoists.Find(lever.Get("hoist").AsText);
+    private static Hoist? LeverOf(Simulation sim, Entity lever) => NamedData.Named(lever.Get("hoist").AsText, sim.Hoists.Find);
 
     /// <summary>Every hoist, in order of name.</summary>
     public IReadOnlyCollection<Hoist> All => _hoists.Values;
@@ -121,6 +131,50 @@ public sealed class HoistSim
         return true;
     }
 
+    // ---- the crank ----
+
+    /// <summary>What was done at the crank and not used is worth no more than so many goes: whoever turns it with the cage held up does not store anything.</summary>
+    private const int GoesInHand = 2;
+
+    /// <summary>Has whoever is at it brought the hoist there?</summary>
+    private static bool Brought(Hoist h, Agent agent, Entity crank) => agent.Work is { UnitsDone: > 0 } job && job.Target.Entity == crank && h.WayToCall() == 0;
+
+    private Reason WhyNoCrank(Agent agent, Entity crank)
+    {
+        if (LeverOf(_sim, crank) is not { Linked: true, Spec.Crank: > 0 } h || !h.Loose) return Reason.OutOfService;
+        if (Brought(h, agent, crank)) return Reason.None;
+        if (Turns(h, out _, out _, out _)) return Reason.NothingToDo; // the shaft does it
+        if (CrankedTo(h, crank) is not { } to) return Reason.OutOfService;
+        if (h.Mover.InGrid && h.Mover.At == to) return Reason.AlreadyDone;
+        return _sim.InTurns(agent) && h.Paid > 0 && StateOf(h) == HoistState.Blocked ? Reason.Occupied : Reason.None; // (in real time one waits)
+    }
+
+    /// <summary>Which stop of its mover somebody at the crank brings it to; null if that is none of its stops.</summary>
+    private static int? CrankedTo(Hoist h, Entity crank)
+    {
+        var m = h.Mover;
+        if (crank.Get("stop").AsText is { Length: > 0 } stop) return m.StopIndex(stop) is >= 0 and var k ? k : null;
+        if (h.WayToCall() != 0) return m.Requests.Find(k => !m.InGrid || k != m.At);
+        for (int k = 1; k <= m.Points.Count; k++)
+            if (m.Points[(m.At + k) % m.Points.Count].IsStop) return (m.At + k) % m.Points.Count;
+        return null;
+    }
+
+    private void TurnCrank(Agent agent, Entity crank)
+    {
+        if (LeverOf(_sim, crank) is not { } h || Brought(h, agent, crank) || CrankedTo(h, crank) is not { } to) return;
+        if (h.WayToCall() == 0 || crank.Get("stop").AsText.Length > 0) h.SendTo(to); // otherwise it is on its way there
+        long lift = Lift(h, Difference(h), h.WayToCall());
+        if (lift == 0) return; // it runs down by itself
+        long ticks = Math.Clamp((long)Math.Round((crank.Def.Verb(CrankVerb)?.Seconds ?? 0) * 60), 1, 3600);
+        long go = h.Spec.Crank * ticks / 60 * Mover.UnitsPerCell;
+        h.Paid = Math.Max(h.Paid, Math.Min(h.Paid + go, GoesInHand * go));
+        // Used evenly until the next go is done, and a little longer, so that the cage does not stand in between.
+        long lasts = Math.Max(1, (long)Math.Ceiling((agent.Work?.Cost?.Seconds is > 0 and < 60 and var s ? s : ticks / 60.0) * 60)) + 2;
+        h.HandPace = Math.Clamp(h.Paid / lift / lasts, 1, h.TopSpeed);
+        _sim.GoOn();
+    }
+
     // ---- weights ----
 
     /// <summary>By how many grams the end of <see cref="Hoist.Mover"/> is heavier than the other, with all that is on them; less than 0 if it is lighter.</summary>
@@ -147,7 +201,7 @@ public sealed class HoistSim
     private bool Turns(Hoist h, out NetworkNode node, out int speed, out (int Of, int Gets) share)
     {
         (node, speed, share) = (null!, 1000, (1, 1));
-        if (_sim.NetworksIfAny is not { } nets || nets.FindNode(h.Spec.Node!) is not { } found) return false;
+        if (h.Spec.Node == null || _sim.NetworksIfAny is not { } nets || nets.FindNode(h.Spec.Node) is not { } found) return false;
         node = found;
         int p = 0;
         while (p < node.Def.Ports.Count && (node.Def.Ports[p].Role != NetworkPortRole.Input || node.Def.Ports[p].World)) p++;
@@ -201,7 +255,7 @@ public sealed class HoistSim
         if (way == 0) return 0;
         top = h.TopSpeed;
         lift = Lift(h, Difference(h), way);
-        if (lift > 0) top = Math.Min(top, Math.Min(h.Pace, h.Paid / lift));
+        if (lift > 0) top = Math.Min(top, Math.Min(Math.Max(h.Pace, h.HandPace), h.Paid / lift));
         return way;
     }
 
@@ -211,7 +265,7 @@ public sealed class HoistSim
         List<Exception>? errors = null; // the game's function for what people weigh may fail
         foreach (var h in _hoists.Values)
         {
-            if (h.ByWeight || !h.Linked) continue;
+            if (h.Spec.Node == null || !h.Linked) continue;
             try { Settle(h); }
             catch (Exception e) { World.Note(e, ref errors); }
         }
@@ -236,6 +290,7 @@ public sealed class HoistSim
         {
             int way = h.Loose ? h.WayToCall() : 0;
             if (way == 0 || Lift(h, Difference(h), way) is not (> 0 and var lift) || !Turns(h, out _, out int speed, out var share)) return;
+            h.HandPace = 0; // nobody turns the crank against the shaft
             long full = Math.Max(1, h.TopSpeed * speed / 1000), perTick = lift * full;
             h.Pace = Math.Min(full, h.Paid / (lift * Simulation.MaterialInterval));
             long wants = InHand * Simulation.MaterialInterval * perTick - h.Paid;
@@ -249,11 +304,12 @@ public sealed class HoistSim
     // ---- saving ----
     //
     // The block "simulation.hoists", only written if there are any: int count, then in order of name the spec, whether the brake is on, and of
-    // one with a node the work in hand, the pace, the node's id and its cycles so far. Where the movers are is in their own
+    // one with a node the work in hand, the pace, the node's id and its cycles so far; of one with a crank (since version 2) what somebody
+    // lifts with it, before the brake, and at the end the work in hand, if there is no node, and the pace of the crank. Where the movers are is in their own
     // block; whether the two agree is checked when both have been read (Simulation.CheckHoists), before the world is touched.
 
     internal const string StateKey = "simulation.hoists";
-    internal const int StateVersion = 1;
+    internal const int StateVersion = 2;
 
     private void Reset()
     {
@@ -272,17 +328,20 @@ public sealed class HoistSim
             w.Write(s.Weight); w.Write(s.Counterweight); w.Write(s.Friction); w.Write(s.SpeedPerKg);
             w.Write(s.Braked);
             w.Write(s.Node != null); if (s.Node != null) w.Write(s.Node);
+            w.Write(s.Crank);
             w.Write(h.Braked);
-            if (s.Node == null) continue;
-            w.Write(h.Paid); w.Write(h.Pace); w.Write(h.NodeId); w.Write(h.Seen);
+            if (s.Node != null) { w.Write(h.Paid); w.Write(h.Pace); w.Write(h.NodeId); w.Write(h.Seen); }
+            if (s.Crank == 0) continue;
+            if (s.Node == null) w.Write(h.Paid);
+            w.Write(h.HandPace);
         }
     }
 
-    internal sealed record Saved(HoistSpec Spec, bool Braked, long Paid, long Pace, int NodeId, long Seen);
+    internal sealed record Saved(HoistSpec Spec, bool Braked, long Paid, long Pace, int NodeId, long Seen, long HandPace);
 
     internal static InvalidDataException Damaged(string what) => new($"World file has a damaged hoist block: {what}");
 
-    internal static List<Saved> Read(BinaryReader r)
+    internal static List<Saved> Read(BinaryReader r, int version)
     {
         var all = new List<Saved>();
         var nodes = new HashSet<string>(StringComparer.Ordinal);
@@ -295,16 +354,17 @@ public sealed class HoistSim
             {
                 Other = Flag() ? r.ReadString() : null,
                 Weight = r.ReadInt64(), Counterweight = r.ReadInt64(), Friction = r.ReadInt64(), SpeedPerKg = r.ReadInt32(),
-                Braked = Flag(), Node = Flag() ? r.ReadString() : null,
+                Braked = Flag(), Node = Flag() ? r.ReadString() : null, Crank = version >= 2 ? r.ReadInt64() : 0,
             };
             try { spec.Validate(); }
             catch (ArgumentException e) { throw Damaged(e.Message); }
             if (all.Count > 0 && StringComparer.Ordinal.Compare(all[^1].Spec.Name, spec.Name) >= 0) throw Damaged("names out of order");
             if (!movers.Add(spec.Mover) || spec.Other != null && !movers.Add(spec.Other)) throw Damaged("a mover on two ropes");
             if (spec.Node != null && !nodes.Add(spec.Node)) throw Damaged("a node that turns two of them");
-            var saved = new Saved(spec, Flag(), 0, 0, -1, 0);
+            var saved = new Saved(spec, Flag(), 0, 0, -1, 0, 0);
             if (spec.Node != null) saved = saved with { Paid = r.ReadInt64(), Pace = r.ReadInt64(), NodeId = r.ReadInt32(), Seen = r.ReadInt64() };
-            if (saved.Paid is < 0 or > MaxPaid || saved.Pace is < 0 or > MoverSpec.MaxSpeed * 60L || saved.NodeId < -1 || saved.Seen < 0) throw Damaged("what the shaft has done");
+            if (spec.Crank > 0) saved = saved with { Paid = spec.Node == null ? r.ReadInt64() : saved.Paid, HandPace = r.ReadInt64() };
+            if (saved.Paid is < 0 or > MaxPaid || saved.Pace is < 0 or > MoverSpec.MaxSpeed * 60L || saved.HandPace is < 0 or > MoverSpec.MaxSpeed * 60L || saved.NodeId < -1 || saved.Seen < 0) throw Damaged("what the shaft or the crank has done");
             all.Add(saved);
         }
         if (r.BaseStream.Position != r.BaseStream.Length) throw Damaged("more than there should be");
@@ -315,13 +375,13 @@ public sealed class HoistSim
 
     private Action Prepare(BinaryReader r, int version)
     {
-        var state = Read(r);
+        var state = Read(r, version);
         _sim.FileHoists = state;
         return () =>
         {
             Reset();
             foreach (var s in state)
-                _hoists.Add(s.Spec.Name, new Hoist(this, s.Spec) { Braked = s.Braked, Paid = s.Paid, Pace = s.Pace, NodeId = s.NodeId, Seen = s.Seen });
+                _hoists.Add(s.Spec.Name, new Hoist(this, s.Spec) { Braked = s.Braked, Paid = s.Paid, Pace = s.Pace, NodeId = s.NodeId, Seen = s.Seen, HandPace = s.HandPace });
             Link();
         };
     }

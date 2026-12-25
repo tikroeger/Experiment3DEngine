@@ -382,7 +382,7 @@ public sealed partial class MoverSim
 
     private static (Mover Mover, string Stop)? CalledBy(Simulation sim, Entity target)
     {
-        if (sim.Movers.Find(target.Get("mover").AsText) is not { } m) return null;
+        if (NamedData.Named(target.Get("mover").AsText, sim.Movers.Find) is not { } m) return null;
         string stop = target.Get("stop").AsText;
         if (stop.Length > 0) return m.StopIndex(stop) >= 0 ? (m, stop) : null;
         for (int k = 1; k <= m.Points.Count; k++)

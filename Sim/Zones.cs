@@ -501,6 +501,9 @@ public static class NamedData
     public static string? Ref(this IReadOnlyDictionary<string, string> data, string key) =>
         data.TryGetValue(key, out var v) && References(v) is { Count: 1 } refs ? refs[0] : null;
 
+    /// <summary>What a state value names, found by that name or, if it is written as a reference in a level (<c>hoist=@coal</c>), by the name it refers to.</summary>
+    internal static T? Named<T>(string text, Func<string, T?> find) where T : class => find(text) ?? (text.StartsWith('@') ? find(text[1..]) : null);
+
     /// <summary>The names in a list of references <c>@a,@b</c>; empty if the value is not one.</summary>
     public static IReadOnlyList<string> Refs(this IReadOnlyDictionary<string, string> data, string key) =>
         data.TryGetValue(key, out var v) ? References(v) : Array.Empty<string>();

@@ -233,17 +233,30 @@ public sealed partial class Simulation
         return false;
     }
 
+    private bool _goesOn;
+
+    /// <summary>
+    /// For a <see cref="VerbHandler"/> whose verb is not done with one go, such as turning a crank: <c>return sim.GoOn();</c>. Notes that and returns true.
+    /// Somebody ordered to do it (<see cref="OrderInteract"/>) then goes on, each go taking the time and points of the verb and raising
+    /// <see cref="Interacted"/>, until a go ends without this, or the order does. <see cref="Interact(Agent, Entity, string, Entity)"/> is one go.
+    /// </summary>
+    public bool GoOn() => _goesOn = true;
+
     /// <summary>Carries out a verb; <see cref="Reason.None"/> if that worked.</summary>
-    private Reason PerformVerb(Agent agent, Entity target, string verb, Entity? with)
+    private Reason PerformVerb(Agent agent, Entity target, string verb, Entity? with) => PerformVerb(agent, target, verb, with, out _);
+
+    private Reason PerformVerb(Agent agent, Entity target, string verb, Entity? with, out bool goesOn)
     {
+        goesOn = false;
         if (with != null && (!with.Alive || World.Entities.CarrierOf(with) != agent.Id)) return Reason.MissingItem;
         if (Verbs.Find(target.Def, verb) is not { } handler) return Reason.None;
-        var outer = _refusal; // a handler may have the agent do something else first
-        _refusal = Reason.None;
+        var (outer, outerOn) = (_refusal, _goesOn); // a handler may have the agent do something else first
+        (_refusal, _goesOn) = (Reason.None, false);
         bool done;
         using (World.As(agent)) done = handler(this, agent, target, with);
         var why = done ? Reason.None : _refusal.IsNone ? Reason.Refused : _refusal;
-        _refusal = outer;
+        goesOn = done && _goesOn;
+        (_refusal, _goesOn) = (outer, outerOn);
         return why;
     }
 
@@ -314,7 +327,7 @@ public sealed partial class Simulation
 
     private (int, int, int) ChargeHandling(Agent agent) => Charge(agent, InTurns(agent) ? HandlingActionPoints : 0);
 
-    /// <summary>An interaction as a job: one unit, done from any spot in reach of the entity. Its data is the verb.</summary>
+    /// <summary>An interaction as a job: one unit, or as many as the verb goes on for (<see cref="GoOn"/>), done from any spot in reach of the entity. Its data is the verb.</summary>
     private static readonly JobDef InteractJob = new(JobNames.Interact)
     {
         OwnItemRules = true,
@@ -323,7 +336,8 @@ public sealed partial class Simulation
         Check = (sim, agent, job, phase) =>
             phase == JobPhase.Order && job.Target.Entity!.Def.Verb(job.Data.AsText) == null ? Reason.UnknownVerb : sim.RefusalOf(UseOf(agent, job)),
         Complete = (sim, agent, job) =>
-            sim.PerformVerb(agent, job.Target.Entity!, job.Data.AsText, job.With) is { IsNone: false } why ? JobResult.Failed(why) : JobResult.Finished,
+            sim.PerformVerb(agent, job.Target.Entity!, job.Data.AsText, job.With, out bool goesOn) is { IsNone: false } why ? JobResult.Failed(why)
+            : goesOn ? JobResult.Continue : JobResult.Finished,
         Done = (sim, agent, job) => sim.RaiseInteracted(agent, job.Target.Entity!, job.Data.AsText),
     };
 
