@@ -10,7 +10,8 @@ using Sim;
 /// <see cref="GasView"/>.
 ///
 /// Flames stand where a thing burns: on the free sides of a block, on both faces of a thin wall, on a floor, on the surface
-/// of oil or coal, on and around an entity. Their places, sizes and movement come from where they are in the world and from
+/// of oil or coal, on and around an entity. While a wall, floor or door still holds, they are on the side that burns only, and
+/// the other side slowly turns brown. Their places, sizes and movement come from where they are in the world and from
 /// how much burns around them, not from the cell, so that a burning wall is one fire. Everything is drawn in one call.
 ///
 /// The picture follows from the state alone, looked at ten times a second; a load shows it at once, and nothing depends on an
@@ -47,7 +48,7 @@ public sealed partial class FireView : Node3D
     }
 
     private static Shader? _flameCode, _charCode, _haloCode, _scorchCode;
-    private static readonly StringName PBlend = "blend", PGlow = "strength", PBurnt = "burnt", PHot = "hot";
+    private static readonly StringName PBlend = "blend", PGlow = "strength", PBurnt = "burnt", PHot = "hot", PSide = "side";
 
     private Simulation _sim = null!;
     private World _world = null!;
@@ -99,7 +100,7 @@ public sealed partial class FireView : Node3D
     {
         var fire = new FireView { Name = "FireView", _sim = sim, _world = sim.World, _view = view, ProcessPriority = 15 };
         IsoCamera.IgnoreHeight(fire);
-        fire._char = CellPaint.Create(_charCode ??= GD.Load<Shader>("res://char.gdshader"), CharPriority, "burnt", "glow");
+        fire._char = CellPaint.Create(_charCode ??= GD.Load<Shader>("res://char.gdshader"), CharPriority, "burnt", "glow", "side");
         fire.AddChild(fire._char);
         fire._flamePaint.Shader = _flameCode ??= GD.Load<Shader>("res://flame.gdshader");
         fire._scorchPaint.Shader = _scorchCode ??= new Shader { Code = ScorchShader };
@@ -316,10 +317,25 @@ public sealed partial class FireView : Node3D
 
     // ---- what is to be seen ----
 
+    private Axis AxisOf(FireInfo info) => info.Target.Part == FirePart.Entity ? _world.Entities.Get(info.Target.EntityId)?.Axis ?? Axis.X : info.Target.Axis;
+
+    /// <summary>The cell a fire is in: for a wall, floor or door that burns on one side only, the one on that side.</summary>
+    private Int3 PlaceOf(FireInfo info) => info.Side == FaceSide.Negative ? new FaceRef(info.Cell, AxisOf(info)).Opposite : info.Cell;
+
+    /// <summary>From such a thing towards the side that burns; zero for all that burns on every side.</summary>
+    private Vector3 Towards(FireInfo info)
+    {
+        if (info.Side == FaceSide.Both) return Vector3.Zero;
+        var across = AxisOf(info) switch { Axis.X => Vector3.Right, Axis.Y => Vector3.Up, _ => Vector3.Back };
+        return info.Side == FaceSide.Positive ? across : -across;
+    }
+
     private bool IsShown(FireInfo info)
     {
         var t = info.Target;
         var c = info.Cell;
+        bool oneSide = info.Side != FaceSide.Both;
+        if (oneSide && Shows != null && !Shows(PlaceOf(info))) return false;
         switch (t.Part)
         {
             case FirePart.Block:
@@ -337,7 +353,7 @@ public sealed partial class FireView : Node3D
             default:
                 if (_world.Entities.Get(t.EntityId) is { Placement: EntityPlacement.Face, Axis: not Axis.Y } e
                     ? _cut.IsWallHidden(e.Cell, e.Axis) && _cut.IsHidden(c) : _cut.IsHidden(c)) return false;
-                return Shows == null || Shows(c) || Shows(c + Int3.Up);
+                return Shows == null || oneSide || Shows(c) || Shows(c + Int3.Up);
         }
 
         bool Beside(Int3 p)
@@ -374,7 +390,10 @@ public sealed partial class FireView : Node3D
     private void Place(Blaze blaze)
     {
         var (seed, look, info) = (blaze.Seed, blaze.Look, blaze.Info);
-        var c = info.Cell;
+        // A flame is wider than a wall is thick: on one side only, it stands so far out that nothing of it shows on the other.
+        var to = Towards(info);
+        float apart = to == Vector3.Zero ? 0.05f : 0.05f + 0.55f * look.Width;
+        var c = info.Target.Part == FirePart.FaceY ? PlaceOf(info) : info.Cell;
         var corner = new Vector3(c.X, c.Y, c.Z);
         // Inside a fire flames stay hot up to their ends; only at its upper edge do they cool to tips.
         float goesOn = Math.Min(_crowd.GetValueOrDefault(c + Int3.Up), 1);
@@ -405,13 +424,13 @@ public sealed partial class FireView : Node3D
                 float height = low ? ChunkMesher.LowWallHeight : 1;
                 bool free = low || _world.GetFace(c + Int3.Up, axis) == MaterialTable.Air;
                 var middle = corner + along * 0.5f;
-                if (free) Row(middle + new Vector3(0, height - 0.05f, 0), along, 2, low ? 0.7f : 1);
-                if (!_world.IsFullSolid(c)) Lick(middle + across * (ChunkMesher.WallHalf + 0.02f), along, across, low ? 1 : 2, height);
-                if (!_world.IsFullSolid(new FaceRef(c, axis).Opposite)) Lick(middle - across * (ChunkMesher.WallHalf + 0.02f), along, -across, low ? 1 : 2, height);
+                if (free) Row(middle + to * apart + new Vector3(0, height - 0.05f, 0), along, 2, low ? 0.7f : 1);
+                if (to.Dot(across) >= 0 && !_world.IsFullSolid(c)) Lick(middle + across * (ChunkMesher.WallHalf + 0.02f), along, across, low ? 1 : 2, height);
+                if (to.Dot(across) <= 0 && !_world.IsFullSolid(new FaceRef(c, axis).Opposite)) Lick(middle - across * (ChunkMesher.WallHalf + 0.02f), along, -across, low ? 1 : 2, height);
                 break;
             }
             case FirePart.FaceY:
-                Level(ChunkMesher.FloorThickness);
+                Level(to.Y < 0 ? 0.55f : ChunkMesher.FloorThickness); // from below, along the ceiling
                 break;
             case FirePart.Fill:
                 Level(FillHeight(c));
@@ -459,7 +478,7 @@ public sealed partial class FireView : Node3D
             for (int i = 0; i < count; i++, n += 3)
             {
                 float up = Random(seed, n + 1) * height * 0.8f - 0.1f;
-                var at = foot + along * ((i + Random(seed, n)) / count - 0.5f) + outward * 0.05f + new Vector3(0, up, 0);
+                var at = foot + along * ((i + Random(seed, n)) / count - 0.5f) + outward * apart + new Vector3(0, up, 0);
                 Add(Tongue, at, (1.05f + 0.55f * Random(seed, n + 2)) * (height < 1 ? 0.55f : 1), 1.0f, goesOn);
             }
         }
@@ -478,16 +497,17 @@ public sealed partial class FireView : Node3D
             {
                 var axis = e.Axis;
                 var foot = new Vector3(e.Cell.X, e.Cell.Y, e.Cell.Z);
-                if (axis == Axis.Y) { Spread(foot + new Vector3(0, 0.1f, 0), Vector3.Right * size.X, Vector3.Back * size.Z, 2 * size.X * size.Z, 0.7f); return; }
+                if (to.Y < 0) ceiling = foot.Y;
+                if (axis == Axis.Y) { Spread(foot + new Vector3(0, to.Y < 0 ? -0.45f : 0.1f, 0), Vector3.Right * size.X, Vector3.Back * size.Z, 2 * size.X * size.Z, 0.7f); return; }
                 Vector3 along = axis == Axis.X ? Vector3.Back : Vector3.Right, across = axis == Axis.X ? Vector3.Right : Vector3.Back;
                 for (int y = 0; y < size.Y; y++)
                 for (int i = 0; i < size.X; i++)
                 {
                     var middle = foot + along * (i + 0.5f) + new Vector3(0, y, 0);
-                    if (e.Side != FaceSide.Negative) Lick(middle + across * 0.16f, along, across, 2, 1);
-                    if (e.Side != FaceSide.Positive) Lick(middle - across * 0.16f, along, -across, 2, 1);
+                    if (e.Side != FaceSide.Negative && to.Dot(across) >= 0) Lick(middle + across * 0.16f, along, across, 2, 1);
+                    if (e.Side != FaceSide.Positive && to.Dot(across) <= 0) Lick(middle - across * 0.16f, along, -across, 2, 1);
                 }
-                Loose(foot + along * size.X * 0.5f + new Vector3(0, size.Y * 0.7f, 0), along * 0.4f * size.X, 1);
+                Loose(foot + to * apart + along * size.X * 0.5f + new Vector3(0, size.Y * 0.7f, 0), along * 0.4f * size.X, 1);
                 return;
             }
             var extent = e.Size;
@@ -583,10 +603,11 @@ public sealed partial class FireView : Node3D
             _middles.Clear();
             foreach (var info in fires)
             {
-                var key = BlockOf(info.Cell);
+                var cell = PlaceOf(info);
+                var key = BlockOf(cell);
                 var m = _middles.GetValueOrDefault(key);
                 bool burns = !info.Choked && _blazes[info.Target].Shown;
-                _middles[key] = (m.Sum + new Vector3(info.Cell.X + 0.5f, info.Cell.Y + 0.9f, info.Cell.Z + 0.5f), m.Count + 1, m.Shown + (burns ? 1 : 0));
+                _middles[key] = (m.Sum + new Vector3(cell.X + 0.5f, cell.Y + 0.9f, cell.Z + 0.5f), m.Count + 1, m.Shown + (burns ? 1 : 0));
             }
             // Lights close to each other are taken together: one that throws shadows looks better than three that shine through walls.
             // A lamp that is lit already stays the one that the others join, so that nothing flips to and fro.
@@ -743,7 +764,7 @@ public sealed partial class FireView : Node3D
 
     private static (Int3 Cell, int Shift) SlotOf(FireTarget t) => (t.Cell, t.Part switch { FirePart.FaceX => 8, FirePart.FaceY => 16, FirePart.FaceZ => 24, _ => 0 });
 
-    private readonly Dictionary<Int3, uint> _burnt = new(), _glow = new();
+    private readonly Dictionary<Int3, uint> _burnt = new(), _glow = new(), _side = new();
 
     /// <summary>How much something glows on screen: not at all out of view, or one could tell that it burns there.</summary>
     private float Embers(FireTarget t) => _blazes.TryGetValue(t, out var blaze) && blaze.Shown ? blaze.Glow : 0;
@@ -765,6 +786,8 @@ public sealed partial class FireView : Node3D
         uint share = gone <= 0 ? 0 : (uint)Math.Clamp((int)(255 * Math.Pow(Math.Min(gone / (double)units, 1), 0.6)), 1, 255);
         Write(_burnt, 0, share);
         Write(_glow, 1, (uint)Math.Clamp((int)(glow * 255 + 0.5f), 0, 255));
+        // Kept when the fire is out, so that the other side does not turn black in that moment.
+        if (_blazes.TryGetValue(t, out var blaze)) Write(_side, 2, (uint)blaze.Info.Side);
         if (share > 0) _charred.Add(t);
         else _charred.Remove(t);
 
@@ -802,6 +825,7 @@ public sealed partial class FireView : Node3D
     {
         _burnt.Clear();
         _glow.Clear();
+        _side.Clear();
         foreach (var charred in _sim.Fire.Charred)
             if (charred.Target.Part == FirePart.Entity) _charredThings.Add(charred.Target.EntityId);
             else Char(charred.Target, 0);
@@ -834,11 +858,14 @@ public sealed partial class FireView : Node3D
         {
             if (n is MeshInstance3D mesh)
             {
+                // As in Char, the side stays when the fire is out.
                 bool own = mesh.MaterialOverlay == _scorchPaint;
                 if (burnt <= 0 && hot <= 0) { if (own) mesh.MaterialOverlay = null; }
                 else if (own || mesh.MaterialOverlay == null)
                 {
                     if (!own) mesh.MaterialOverlay = _scorchPaint;
+                    if (_blazes.TryGetValue(FireTarget.Of(e), out var blaze)) mesh.SetInstanceShaderParameter(PSide, Towards(blaze.Info));
+                    else if (!own) mesh.SetInstanceShaderParameter(PSide, Vector3.Zero);
                     mesh.SetInstanceShaderParameter(PBurnt, burnt);
                     mesh.SetInstanceShaderParameter(PHot, hot);
                 }
@@ -855,7 +882,9 @@ public sealed partial class FireView : Node3D
         uniform float char_cover;
         instance uniform float burnt = 0.0;
         instance uniform float hot = 0.0;
+        instance uniform vec3 side = vec3(0.0); // towards the side that burns, if it is only one
         varying vec3 at;
+        varying float facing;
         float hash(vec3 p) {
             p = fract(p * vec3(0.1031, 0.1030, 0.0973));
             p += dot(p, p.yxz + 33.33);
@@ -869,12 +898,17 @@ public sealed partial class FireView : Node3D
             vec4 m = mix(low, high, f.z);
             return mix(mix(m.x, m.y, f.x), mix(m.z, m.w, f.x), f.y);
         }
-        void vertex() { at = VERTEX; }
+        void vertex() {
+            at = VERTEX;
+            facing = dot(normalize(MODEL_NORMAL_MATRIX * NORMAL), side);
+        }
         void fragment() {
+            bool behind = facing < -0.5;
+            float gone = behind ? burnt * 0.3 : burnt, glows = behind ? 0.0 : hot;
             float broad = noise(at * 4.0), fine = noise(at * 13.0 + 9.0);
-            float dark = smoothstep(0.0, 0.4, pow(burnt, 0.6) * 1.6 - 0.45 * broad * (1.0 - burnt) - 0.1 * fine);
+            float dark = smoothstep(0.0, 0.4, pow(gone, 0.6) * 1.6 - 0.45 * broad * (1.0 - gone) - 0.1 * fine);
             float seam = 1.0 - smoothstep(0.0, 0.10, abs(fine - 0.5));
-            float ember = clamp(hot * 1.2 - 0.5 * broad, 0.0, 1.0) * seam * (0.75 + 0.25 * sin(TIME * 2.3 + broad * 30.0));
+            float ember = clamp(glows * 1.2 - 0.5 * broad, 0.0, 1.0) * seam * (0.75 + 0.25 * sin(TIME * 2.3 + broad * 30.0));
             ALPHA = clamp(max(dark * char_cover, ember), 0.0, 1.0);
             ALBEDO = mix(char_colour * (0.7 + 0.6 * fine), ember_colour * (1.0 + ember), ember);
         }
@@ -887,9 +921,10 @@ public sealed partial class FireView : Node3D
         foreach (var (info, why) in _news)
         {
             if (!IsShown(info)) continue;
-            var at = new Vector3(info.Cell.X + 0.5f, info.Cell.Y + 0.4f, info.Cell.Z + 0.5f);
-            if (info.Target.Part is FirePart.FaceX) at.X -= 0.5f;
-            if (info.Target.Part is FirePart.FaceZ) at.Z -= 0.5f;
+            var place = PlaceOf(info);
+            var at = new Vector3(place.X + 0.5f, place.Y + 0.4f, place.Z + 0.5f);
+            if (info.Side == FaceSide.Both && info.Target.Part is FirePart.FaceX) at.X -= 0.5f;
+            if (info.Side == FaceSide.Both && info.Target.Part is FirePart.FaceZ) at.Z -= 0.5f;
             ulong seed = SeedOf(info.Target);
             switch (why)
             {
@@ -928,7 +963,7 @@ public sealed partial class FireView : Node3D
         if (_time < blaze.NextWisp) return;
         ulong turn = blaze.Seed + (ulong)(_time * 10);
         blaze.NextWisp = (float)_time + 0.7f + Random(turn, 0);
-        var c = blaze.Info.Cell;
+        var c = PlaceOf(blaze.Info);
         _puffs.Add(new Vector3(c.X + Random(turn, 1), c.Y + 0.7f, c.Z + Random(turn, 2)), _style.Smoke with { A = _style.Smoke.A * 0.7f }, 0.30f, 1.1f, 2.2f);
     }
 }
