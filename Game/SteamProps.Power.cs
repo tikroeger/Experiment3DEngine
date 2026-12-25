@@ -33,7 +33,8 @@ public static partial class SteamProps
     /// A flat belt over two pulleys whose shafts lie along X. It runs with the first of them: show it the same <see cref="SteamSigns.Turn"/>.
     /// With "loose_belt" it flaps and lags behind.
     /// </summary>
-    public static SteamModel Belt(Vector3 a, float radiusA, Vector3 b, float radiusB, float wide)
+    /// <param name="until">Beyond this Z nothing of it is drawn: for one that goes out through a wall.</param>
+    public static SteamModel Belt(Vector3 a, float radiusA, Vector3 b, float radiusB, float wide, float until = -1000)
     {
         // In the plane of the pulleys: Z to the right, Y up. The belt leaves both where a common tangent touches them.
         Vector2 from = new(a.Z, a.Y), to = new(b.Z, b.Y);
@@ -90,6 +91,7 @@ public static partial class SteamProps
         mesh.AddTriangles(arrays);
         var paint = new ShaderMaterial { Shader = _beltCode ??= new Shader { Code = BeltShader } };
         paint.SetShaderParameter("leather", Leather());
+        paint.SetShaderParameter("until", until);
         mesh.SurfaceSetMaterial(0, paint);
         float all = length;
         return new SteamModel { Name = "Belt" }.With(new MeshInstance3D { Name = "Leather", Mesh = mesh, ExtraCullMargin = 0.3f }, (n, s, t) =>
@@ -110,13 +112,17 @@ public static partial class SteamProps
         render_mode cull_disabled;
         uniform sampler2D leather : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
         uniform float run = 0.0;
+        uniform float until = -1000.0;
+        varying float along;
         uniform float clock = 0.0;
         uniform float slack = 0.0;
         uniform float ripple = 0.0;
         void vertex() {
+            along = VERTEX.z;
             VERTEX += NORMAL * UV2.x * (slack * sin(clock * 7.0) + ripple * sin(UV2.y * 5.5 - clock * 34.0));
         }
         void fragment() {
+            if (along < until) discard;
             ALBEDO = texture(leather, UV + vec2(0.0, run)).rgb;
             ROUGHNESS = 0.55;
         }
