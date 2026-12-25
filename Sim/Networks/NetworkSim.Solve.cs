@@ -57,6 +57,7 @@ public sealed partial class NetworkSim
         if (_orderDirty) RebuildOrder();
 
         if (_leaks.Count > 0) StepLeaks();
+        if (_ailing) StepAiling();
         StepIntakes();
         foreach (var node in _links) StepLink(node);
         foreach (var net in _active)
@@ -231,14 +232,14 @@ public sealed partial class NetworkSim
                 for (int p = 0; p < ports.Length && cycles > 0; p++)
                 {
                     var port = ports[p];
-                    if (port.Role == NetworkPortRole.Input) cycles = Math.Min(cycles, node.Levels[p] / port.Amount);
-                    else if (port.Role == NetworkPortRole.Output) cycles = Math.Min(cycles, (node.Caps[p] - node.Levels[p]) / port.Amount);
+                    if (port.Role is NetworkPortRole.Input or NetworkPortRole.Output) cycles = Math.Min(cycles, Able(node, p));
                 }
             }
             if (node.HasCycle)
             {
-                if (node.Opening < NetworkNode.Wide || node.Pace > 0 || node.Def.Rises > 0 || node.Def.Falls > 0 || node.Def.Period > 1) cycles = Paced(node, cycles);
-                if (cycles > 0)
+                if (node.Def.Ram != null) cycles = RunRam(node, cycles);
+                else if (node.Opening < NetworkNode.Wide || node.Slowed > 0 || node.Pace > 0 || node.Def.Rises > 0 || node.Def.Falls > 0 || node.Def.Period > 1) cycles = Paced(node, cycles);
+                if (cycles > 0 && node.Def.Ram == null)
                 {
                     if (node.Heats != null) PassHeat(node, cycles);
                     for (int p = 0; p < ports.Length; p++)
@@ -247,8 +248,8 @@ public sealed partial class NetworkSim
                         if (port.Role == NetworkPortRole.Input) node.Levels[p] -= cycles * port.Amount;
                         else if (port.Role == NetworkPortRole.Output) node.Levels[p] += cycles * port.Amount;
                     }
-                    node.TotalCycles += cycles;
                 }
+                node.TotalCycles += cycles;
             }
             node.LastCycles = cycles;
 

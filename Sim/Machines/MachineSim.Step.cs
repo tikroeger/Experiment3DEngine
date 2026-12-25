@@ -40,6 +40,7 @@ public sealed partial class MachineSim
                 // One of these that is broken all the same has lost a piece, here or before it was moved.
                 if (m is { Broken: true, Def.FallsApart: true, Entity: { } e }) (apart ??= new()).Add(e);
                 else StepOne(m);
+                if (m.Ails.Length > 0) Faults.Step(m);
             }
             if (apart != null) foreach (var e in apart) Destroy(e);
             for (int i = _homeless.Count - 1; i >= 0; i--)
@@ -55,6 +56,9 @@ public sealed partial class MachineSim
         }
         if (_world.LoadCount == loads)
             try { TellNews(); }
+            catch (Exception e) { World.Note(e, ref errors); }
+        if (_world.LoadCount == loads)
+            try { Faults.Tell(); }
             catch (Exception e) { World.Note(e, ref errors); }
         if (_madeNow.Count > 0 && _world.LoadCount == loads) TellMade(loads, ref errors);
         World.Throw(errors);
@@ -215,7 +219,7 @@ public sealed partial class MachineSim
         for (int p = 0; p < ports.Count; p++)
             if (ports[p].Role == NetworkPortRole.Output && node.Capacity(p) - node.Level(p) < ports[p].Amount) { SetStatus(m, MachineStatus.Blocked, ports[p].Medium); return; }
         for (int p = 0; p < ports.Count; p++)
-            if (ports[p].Role == NetworkPortRole.Input && node.Level(p) < ports[p].Amount) { SetStatus(m, MachineStatus.Waits, ports[p].Medium); return; }
+            if (ports[p].Role == NetworkPortRole.Input && node.Def.Ram?.In != p && node.Level(p) < ports[p].Amount) { SetStatus(m, MachineStatus.Waits, ports[p].Medium); return; }
         SetStatus(m, MachineStatus.Idle);
     }
 

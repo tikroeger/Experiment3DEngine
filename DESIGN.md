@@ -1365,6 +1365,22 @@ What a game pays for and what it draws at the end of a day. Prices, days and nam
 
 They are in a block of their own, `networks.books`, only if there is a meter or the books are kept.
 
+### The steam pump
+
+`NetworkNodeDef.Ram` makes a node a pump with a steam cylinder of its own; `PlantKit.SteamPump()` is one. Nothing sets its speed but what it has to do: about 1.1 strokes a second at 4 bar, half of that at 2, two thirds of it against 5.5 bar, none if the boiler is stronger than its piston (`Ratio`), and up to 2 when no water comes (`node.RunsEmpty`, 0 to 1000, audible from about 300), which costs steam and moves nothing. `node.TotalCycles / PlantKit.SteamPumpStroke` counts strokes; pictures and sounds go by that, so the beat is the true one. The water keeps its own heat, the steam's leaves with the exhaust.
+
+### What goes wrong: faults
+
+A fault is data (`FaultDef`), added with `sim.Machines.Faults.Add`; `PlantFaults` has two ready-made, and a game that adds none has none of it. It grows from 0 to 1000 on one machine and is told in stages: **heard** (200), **seen** (500), **broken** (1000).
+
+- **Causes** are data too, add up, and there is no chance in them: `Running` (by the speed of its shaft), `Standing`, `Always`, `RunningEmpty`, `Reading` (something at a port is too high or too low) and `ColdStart` (driven hard while the iron is still cold; `Faults.Warmth` says how warm it is). Each says in how many minutes it alone would take the machine from nothing to broken; `From` and `UpTo` keep it to a part of the way, so a shock can begin a leak that then grows by itself, and never tears the pipe off.
+- **Fair warning:** a definition that could get from heard to broken in less than 40 seconds, with all causes at once, is refused unless it says `Sudden`.
+- **What it does** grows with it: `Slows` the machine, `Drags` on its shaft (the engine burns steam for it), `Leaks` at a port (real steam into the room, booked like any other), and with `Breaks` the machine stands broken at the end. The size matters more than one thinks: a leak of a tenth of the sandbox plant's steam empties its boiler in five minutes, as nothing there makes up for lost water.
+- **Mending** is the job `mend` with the fault's name as data. `MendStanding` and `MendBelow` say when it is possible; a joint can be tightened only with the steam off it. Repairing a broken machine does away with what broke it. Moving a machine or undoing its removal mends nothing.
+- **For views, sounds and rules:** `Faults.Value(entity, name)` (0 to 1000, no memory taken), `Of`, `Worst`, `Pace`, the event `StageChanged`, in rules the event `<handle>.fault` and `fault('pump', 'dry_bearing')`. Pictures, sounds and texts all go by the same name.
+
+Saved in the block `machines.faults`, only if something is wrong or warm. The networks know only what ails a node (`Slowed`, `Leaking`), not why.
+
 ### In a level
 
 `LevelNetworks.Register(factories, sim)` reads `pipe`, `machine`, `gauge` and `control`. The plant of the tests (`Sim.Tests/PlantTests.cs`), a closed circuit from coal to light:
