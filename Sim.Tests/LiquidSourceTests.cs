@@ -213,6 +213,69 @@ public class LiquidSourceTests
         Assert.Throws<ArgumentException>(() => sim.Liquids.Add("beach", "sand", Sea, 1));
     }
 
+    /// <summary>Tide, surge and ebb are a sum, and the sum moves in ripples like a course alone.</summary>
+    [Fact]
+    public void WhatIsAddedOnTopGoesWithTheCourseAndIsSavedOnTheWay()
+    {
+        var sim = House();
+        var sea = sim.Liquids.Add("sea", "water", Sea, 1.2);
+        sea.Follow([(0, 1.2), (60, 2.2), (120, 1.2)], repeats: true);
+        sea.AddOnTop(2, seconds: 20);
+        Run(sim, 600);
+        Assert.Equal((M, 2 * M), (sea.Added, sea.AddedTarget));
+        Assert.Equal(1.2 + 10 / 60.0 + 1, sea.Metres, 1);
+        Assert.InRange(sea.Shown, sea.Level - LiquidSource.Ripple, sea.Level);
+        Assert.False(sim.Liquids.Settled);
+        // Both go on as they would have.
+        var again = LoadHouse(Save(sim));
+        Assert.Equal((sea.Level, sea.Added, sea.AddedTarget), (again.Liquids["sea"].Level, again.Liquids["sea"].Added, again.Liquids["sea"].AddedTarget));
+        foreach (var s in new[] { sim, again })
+        {
+            Run(s, 900);
+            Assert.Equal((2 * M, 1.2 + 25 / 60.0 + 2), (s.Liquids["sea"].Added, Math.Round(s.Liquids["sea"].Metres, 2)), (a, b) => a.Item1 == b.Item1 && Math.Abs(a.Item2 - b.Item2) < 0.02);
+            s.Liquids["sea"].AddOnTop(-0.5, 10); // from where it is
+            Run(s, 300);
+            Assert.InRange(s.Liquids["sea"].Added, 190, 192);
+        }
+        Assert.Equal(Save(sim), Save(again));
+        // The course ends, what is added stays, and the other way round.
+        Run(sim, 300);
+        sea.SetLevel(2);
+        Assert.Equal(2 * M - 128, sea.Level);
+        Calm(sim);
+        Assert.Equal(sea.Level, sea.Shown);
+        LevelIn(sim, new(5, 1, 1), new(9, 6, 7), sea.Level);
+        sea.AddOnTop(0);
+        Assert.Equal((0, 2 * M), (sea.Added, sea.Level));
+        sea.MoveTo(3, 5);
+        sea.AddOnTop(LiquidSource.MaxHeight);
+        Run(sim, 300);
+        Assert.Equal(LiquidSource.MaxHeight * M, sea.Level);
+        Assert.Equal(Save(sim), Save(LoadHouse(Save(sim))));
+        Assert.Throws<ArgumentOutOfRangeException>(() => sea.AddOnTop(double.NaN));
+        Assert.Throws<ArgumentOutOfRangeException>(() => sea.AddOnTop(1, -1));
+        sea.AddOnTop(0);
+        Calm(sim);
+        Assert.Equal((3 * M, 3 * M), (sea.Level, sea.Shown));
+    }
+
+    [Fact]
+    public void ABoxWithoutAnotherIsAllThatIsLeft()
+    {
+        var random = new Random(3);
+        for (int i = 0; i < 300; i++)
+        {
+            Box3 all = Any(), hole = Any();
+            var left = all.Without(hole).ToArray();
+            Assert.InRange(left.Length, 0, 6);
+            Assert.All(left, b => Assert.True(b.IsValid));
+            var cells = left.SelectMany(b => b.Cells()).ToArray();
+            Assert.Equal(cells.Length, cells.Distinct().Count());
+            Assert.True(cells.ToHashSet().SetEquals(all.Cells().Where(c => !hole.Contains(c))));
+        }
+        Box3 Any() => Box3.Of(new(random.Next(6), random.Next(6), random.Next(6)), new(random.Next(6), random.Next(6), random.Next(6)));
+    }
+
     [Fact]
     public void TheEdgeOfTheWorldIsAWallWhereItIsSaidToBeOne()
     {
@@ -449,6 +512,7 @@ public class LiquidSourceTests
 
         var sim = House();
         sim.Liquids.Add("sea", "water", Sea, 2).Follow([(0, 2.0), (30, 3.0), (60, 1.0)], repeats: true);
+        sim.Liquids["sea"].AddOnTop(0.5, 100);
         Run(sim, 700);
         byte[] good = sim.World.CollectState().Single(b => b.Key == LiquidSources.StateKey).Bytes;
         int damaged = 0;
@@ -841,10 +905,16 @@ public class LiquidSourceTests
         Assert.Equal(2.5, sea.Metres, 2);
         Assert.Equal(M, Water(sim, new(0, 1, 0)));
         Assert.Equal(WorldSides.North | WorldSides.East, Build(Text.Replace("object edge 0,0,0", "object edge 0,0,0 walls=n,e")).Materials.LiquidWalls);
+        // All round the house, and shut until the game opens it.
+        var round = Build(Text.Replace("0,1,0..3,4,4", "0,1,0..11,4,4\nzone house 4,1,1..8,4,3").Replace("zone=@sea", "zone=@sea without=@house closed=true"));
+        Assert.Equal(12 * 5 * 4 - 5 * 3 * 4, round.Liquids["sea"].Mouth.Sum(b => b.CellCount));
+        Assert.Equal((false, 0), (round.Liquids["sea"].Open, Total(round)));
+        Assert.True(Total(sim) > 0);
         foreach (var (from, to, says) in new[]
         {
             ("liquid=water", "liquid=stone", "no liquid 'stone'"), ("name=sea ", "", "needs name="), ("speed=5", "speed=0", "speed=0"), ("speed=5", "level=2", "either"),
             ("course=0:1.5,10:2.5,20:1.5", "", "either"), ("10:2.5", "10", "second:metres"), ("10:2.5", "0:2.5", "one another"), ("10:2.5", "10:9e9", "number"), ("speed=5", "spede=5", "no spede="),
+            ("speed=5", "without=@house", "'@house'"), ("speed=5", "without=house", "without=@"), ("speed=5", "without=@sea", "1 to 1024 boxes"),
             ("object edge 0,0,0", "object edge 0,0,0 walls=x", "'x'"),
         })
         {

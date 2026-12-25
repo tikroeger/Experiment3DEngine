@@ -24,6 +24,20 @@ public readonly record struct Box3(Int3 Min, Int3 Max)
         new Int3(Math.Min(Min.X, b.Min.X), Math.Min(Min.Y, b.Min.Y), Math.Min(Min.Z, b.Min.Z)),
         new Int3(Math.Max(Max.X, b.Max.X), Math.Max(Max.Y, b.Max.Y), Math.Max(Max.Z, b.Max.Z)));
 
+    /// <summary>What is left of the box without the cells of another: up to six boxes that have no cell in common. The world without the house is all round the house.</summary>
+    public IEnumerable<Box3> Without(Box3 hole)
+    {
+        Int3 low = new(Math.Max(Min.X, hole.Min.X), Math.Max(Min.Y, hole.Min.Y), Math.Max(Min.Z, hole.Min.Z));
+        Int3 high = new(Math.Min(Max.X, hole.Max.X), Math.Min(Max.Y, hole.Max.Y), Math.Min(Max.Z, hole.Max.Z));
+        if (!new Box3(low, high).IsValid) { yield return this; yield break; }
+        if (low.Y > Min.Y) yield return this with { Max = Max with { Y = low.Y - 1 } };
+        if (high.Y < Max.Y) yield return this with { Min = Min with { Y = high.Y + 1 } };
+        if (low.Z > Min.Z) yield return new(new(Min.X, low.Y, Min.Z), new(Max.X, high.Y, low.Z - 1));
+        if (high.Z < Max.Z) yield return new(new(Min.X, low.Y, high.Z + 1), new(Max.X, high.Y, Max.Z));
+        if (low.X > Min.X) yield return new(new(Min.X, low.Y, low.Z), new(low.X - 1, high.Y, high.Z));
+        if (high.X < Max.X) yield return new(new(high.X + 1, low.Y, low.Z), new(Max.X, high.Y, high.Z));
+    }
+
     /// <summary>Every cell, by y, then z, then x.</summary>
     public IEnumerable<Int3> Cells()
     {

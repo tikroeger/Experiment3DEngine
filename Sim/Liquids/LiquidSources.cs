@@ -95,7 +95,7 @@ public sealed class LiquidSources
         get
         {
             if (_unsettled) return false;
-            foreach (var source in _sources) if (source.Level != source.Shown || source.Course.Count > 0) return false;
+            foreach (var source in _sources) if (source.Level != source.Shown || source.Course.Count > 0 || source.Adding) return false;
             return true;
         }
     }

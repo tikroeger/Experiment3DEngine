@@ -30,10 +30,15 @@ public sealed class LiquidSource
     private LevelPoint[] _course = Array.Empty<LevelPoint>();
     private int _speed;
     private bool _open = true;
+    /// <summary>Where <see cref="SetLevel"/> or the course has it, in units.</summary>
+    private int _base;
+    /// <summary>What is added goes from one height to another in so many ticks, of which some are over. At rest it is at the second, and both numbers of ticks are 0.</summary>
+    private int _addedFrom, _addedTo;
+    private long _addedTicks, _addedElapsed;
 
     internal LiquidSource(LiquidSources owner, string name, ushort liquid, Box3[] mouth, int level, int speed, bool open)
     {
-        (_owner, Name, Liquid, _mouth, Boxes, Level, Shown, _speed, _open) = (owner, name, liquid, mouth, mouth, level, level, speed, open);
+        (_owner, Name, Liquid, _mouth, Boxes, _base, Shown, _speed, _open) = (owner, name, liquid, mouth, mouth, level, level, speed, open);
     }
 
     public string Name { get; }
@@ -44,8 +49,8 @@ public sealed class LiquidSource
     /// <summary>What of the mouth lies within the bounds. There may be nothing left of it.</summary>
     internal Box3[] Boxes { get; private set; }
 
-    /// <summary>Where the level is now, in units.</summary>
-    public int Level { get; private set; }
+    /// <summary>Where the level is now, in units: what it was set to or its course says, and <see cref="Added"/> on top.</summary>
+    public int Level => Math.Clamp(_base + Added, -MaxHeight * Metre, MaxHeight * Metre);
     /// <summary><see cref="Level"/> in metres.</summary>
     public double Metres => Level / (double)Metre;
     /// <summary>Where the liquid at the mouth stands: <see cref="Level"/>, or less than <see cref="Ripple"/> units away from it while that moves; further only while it catches up with a jump.</summary>
@@ -90,12 +95,32 @@ public sealed class LiquidSource
     /// <summary>How far along its course the level is, in ticks.</summary>
     public long Elapsed { get; private set; }
 
+    /// <summary>How much stands on top of the course now, in units; below 0 it is taken away from it.</summary>
+    public int Added => _addedTicks == 0 ? _addedTo : _addedFrom + (int)((_addedTo - (long)_addedFrom) * _addedElapsed / _addedTicks);
+    /// <summary>Where <see cref="Added"/> is going, in units; the same if it is at rest.</summary>
+    public int AddedTarget => _addedTo;
+
+    /// <summary>
+    /// Puts something on top of the level, whatever course that follows: a surge over a tide, or below 0 an ebb. It goes evenly from
+    /// what is added now to so many metres, within so many seconds of simulated time or at once, and stays there; it takes the place of what was
+    /// added before. <see cref="SetLevel"/>, <see cref="MoveTo"/> and <see cref="Follow"/> do not touch it.
+    /// </summary>
+    public void AddOnTop(double metres, double seconds = 0)
+    {
+        int to = Units(metres);
+        long ticks = Ticks(seconds);
+        (_addedFrom, _addedTo, _addedTicks, _addedElapsed) = (ticks == 0 ? 0 : Added, to, ticks, 0);
+    }
+
+    /// <summary>Is <see cref="Added"/> on its way?</summary>
+    internal bool Adding => _addedTicks > 0;
+
     /// <summary>Puts the level somewhere at once and ends its course. The mouth goes there by up to a metre a step of the world (10 a second), everything else follows by <see cref="Speed"/>.</summary>
     public void SetLevel(double metres)
     {
         int level = Units(metres);
         EndCourse();
-        Level = level;
+        _base = level;
     }
 
     /// <summary>Lets the level go evenly from where it is to somewhere else, within so many seconds of simulated time.</summary>
@@ -104,7 +129,7 @@ public sealed class LiquidSource
         int level = Units(metres);
         long ticks = Ticks(seconds);
         if (ticks == 0) SetLevel(metres);
-        else SetCourse([new(0, Level), new(ticks, level)], repeats: false);
+        else SetCourse([new(0, _base), new(ticks, level)], repeats: false);
     }
 
     /// <summary>
@@ -126,7 +151,7 @@ public sealed class LiquidSource
     private void SetCourse(LevelPoint[] course, bool repeats)
     {
         (_course, Repeats, Elapsed) = (course, repeats, 0);
-        Level = LevelAt(0);
+        _base = LevelAt(0);
     }
 
     private void EndCourse() => (_course, Repeats, Elapsed) = (Array.Empty<LevelPoint>(), false, 0);
@@ -150,9 +175,15 @@ public sealed class LiquidSource
         {
             Elapsed += ticks;
             if (Repeats) Elapsed %= _course[^1].Tick;
-            Level = LevelAt(Elapsed);
+            _base = LevelAt(Elapsed);
             moving = Moving(Elapsed);
             if (!Repeats && Elapsed >= _course[^1].Tick) EndCourse();
+        }
+        if (Adding)
+        {
+            _addedElapsed += ticks;
+            if (_addedElapsed >= _addedTicks) (_addedFrom, _addedTicks, _addedElapsed) = (0, 0, 0);
+            else moving |= _addedFrom != _addedTo;
         }
         if (Level == Shown || moving && Math.Abs(Level - Shown) < Ripple) return false;
         // One layer of cells in a step: a jump of many metres over a wide sea would be too much for one.
@@ -231,7 +262,7 @@ public sealed class LiquidSource
         }
         w.Write((byte)_speed);
         w.Write(_open);
-        w.Write(Level);
+        w.Write(_base);
         w.Write(Shown);
         w.Write(Given);
         w.Write(Taken);
@@ -243,6 +274,11 @@ public sealed class LiquidSource
         }
         w.Write(Repeats);
         w.Write(Elapsed);
+        w.Write(_addedTo);
+        w.Write(_addedTicks);
+        if (!Adding) return;
+        w.Write(_addedFrom);
+        w.Write(_addedElapsed);
     }
 
     private static void Write(BinaryWriter w, Int3 c)
@@ -283,9 +319,15 @@ public sealed class LiquidSource
         bool sound = repeats <= 1 && (points == 0 ? repeats == 0 && elapsed == 0
             : CourseProblem(course, repeats == 1) == null && elapsed >= 0 && elapsed < Math.Max(course[^1].Tick, 1));
         if (!sound) throw LiquidSources.Damaged($"the course of '{name}'");
+        int addedTo = r.ReadInt32(), addedFrom = 0;
+        long addedTicks = r.ReadInt64(), addedElapsed = 0;
+        if (addedTicks != 0) (addedFrom, addedElapsed) = (r.ReadInt32(), r.ReadInt64());
+        if (addedTicks is < 0 or > MaxTicks || addedElapsed < 0 || addedElapsed >= Math.Max(addedTicks, 1)
+            || Math.Abs((long)addedTo) > MaxHeight * Metre || Math.Abs((long)addedFrom) > MaxHeight * Metre) throw LiquidSources.Damaged($"what is added to '{name}'");
         var source = new LiquidSource(owner, name, liquid, boxes, level, speed, open == 1)
         {
             Shown = shown, Given = given, Taken = taken, _course = course, Repeats = repeats == 1, Elapsed = elapsed,
+            _addedFrom = addedFrom, _addedTo = addedTo, _addedTicks = addedTicks, _addedElapsed = addedElapsed,
         };
         if (points > 0 && source.LevelAt(elapsed) != level) throw LiquidSources.Damaged($"the level of '{name}'");
         return source;

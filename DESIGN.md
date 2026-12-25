@@ -1472,7 +1472,7 @@ Not yet: machines that a fire or an explosion damages by itself; the turn of a h
 `sim.Liquids.Add("sea", "water", box, 2.5)`: a name, a liquid, one or more boxes (the *mouth*, always filled to the level) and a level in metres above y = 0. The mouth is full as soon as the source is made, so the first picture shows the sea (`open: false` makes one that is shut and gives nothing yet); what of it lies outside `Bounds` does not count. What cannot be put into water, a mover of full blocks or a piece somebody builds, is put there first. From the mouth the liquid goes on through every open face, sideways, down, and up out of full cells, so rooms fill one after another. It respects what fill respects: full blocks, walls, floors, shut doors and hatches (section 7), movers, the edge.
 
 - **Speed**: every reached cell gains or loses at most `Speed` units (of 255) a world step, by default 2, a cell in about 13 s. In a cell on dry ground the liquid must first stand before it goes on, so a long row of rooms takes longer than a short one.
-- **The level moves** with `SetLevel(m)` at once (a layer of cells a world step), `MoveTo(m, seconds)` evenly, or `Follow(points, repeats)` along a curve in time: a tide. `Metres` is where it is now. `Open = false` shuts the source: what is there stays and behaves as ordinary liquid.
+- **The level moves** with `SetLevel(m)` at once (a layer of cells a world step), `MoveTo(m, seconds)` evenly, or `Follow(points, repeats)` along a curve in time: a tide. `AddOnTop(m, seconds)` puts something on top of whichever of these, a surge or below 0 an ebb, evenly from what is added now; `Added` and `AddedTarget` (in units) tell where that stands and where it goes, and the other three do not touch it. There is one such addition: a game with several adds them up itself. `Metres` is where it is now. `Open = false` shuts the source: what is there stays and behaves as ordinary liquid.
 - **Exactly level, then calm.** Every connected cell ends at the level to the unit, and then nothing is worked out until something near changes. `Settled` says so.
 - **Ebb.** What a source flooded runs back to the last drop when its level sinks. What a sill cuts off stays, as in a real cellar.
 - **Books.** `Given` and `Taken` count what came in and went out. Everything in the grid is that difference, less what drained or was destroyed.
@@ -1493,13 +1493,13 @@ Not yet: machines that a fire or an explosion damages by itself; the turn of a h
 
 ### In a level and a scenario
 
-`object source 0,0,0 name=sea liquid=water zone=@sea level=2.5 speed=2`, or `course=0:1.5,60:3,120:1.5 repeat=true` (second:metres) for `level`, and `closed=true`. `object edge 0,0,0 walls=n,e,s,w` (all four if left out); it takes the size of the level for `Bounds` where the program has set none. Both need `LevelLiquids.Register(factories, sim)`. Levels are heights in the world, also in a prefab that is stamped higher up.
+`object source 0,0,0 name=sea liquid=water zone=@sea level=2.5 speed=2`, or `course=0:1.5,60:3,120:1.5 repeat=true` (second:metres) for `level`, `without=@house` to leave the boxes of another zone out of the mouth (`Box3.Without` in code: "all round the house"), and `closed=true`. `object edge 0,0,0 walls=n,e,s,w` (all four if left out); it takes the size of the level for `Bounds` where the program has set none. Both need `LevelLiquids.Register(factories, sim)`. Levels are heights in the world, also in a prefab that is stamped higher up.
 
 A trigger moves a level with `{"level": "sea", "to": 310, "over": "90s"}`, and a condition reads it with `level('sea')`, both in centimetres. `level` is a reserved word in conditions since then.
 
 ### Saves and cost
 
-Block `liquids`, version 1, only written when there is a source: the sources with the name of their liquid and their courses, the cells they flooded and the wet ground under them. A damaged block fails the load and changes nothing.
+Block `liquids`, version 1, only written when there is a source: the sources with the name of their liquid, their courses and what is added on top, the cells they flooded and the wet ground under them. A damaged block fails the load and changes nothing.
 
 A calm sea costs nothing and allocates nothing. While the level moves, each world step in which it changes touches the surface of the mouth, in rows of 16 cells at a time; the material step is only woken where something can flow, at shores and gates and not in the middle of a flat sea. So the cost goes with the area. Release build, own time of the thread (on a machine that is busy, waiting for a processor comes on top, up to 70 ms were seen), level moving 1 m in 10 s, a house with rooms in the sea:
 
@@ -1508,11 +1508,15 @@ A calm sea costs nothing and allocates nothing. While the level moves, each worl
 | 14,800 columns | 1.4 ms | 3.0 ms | 1.8 ms |
 | 64,000 columns | 3.8 ms | 6.0 ms | 4.6 ms |
 
-A jump (`SetLevel`) goes up or down by at most one layer of cells a world step, so 3 m take 0.3 s. A new source fills its mouth when it is made (3.8 ms for the wider sea). Worlds in which something can freeze go cell by cell and cost up to about three times as much. What the view needs to draw a surface that changes comes on top and is not in these figures.
+A jump (`SetLevel`) goes up or down by at most one layer of cells a world step, so 3 m take 0.3 s. A new source fills its mouth when it is made (3.8 ms for the wider sea). Worlds in which something can freeze go cell by cell and cost about three and a half times as much; a handler of `World.Changed` makes it two to three times dearer. What the view needs to draw a surface that changes comes on top and is not in these figures.
 
 ### Left out
 
 - Connected vessels without a source. That needs a pressure worked out for each body of liquid; a small source is the way to get it.
 - Trapped air: a closed cellar fills to its ceiling if the level is above it. Whether water that fills a cell right under a ceiling is drawn as touching it is a matter for the view.
 - An event for reaching a level: a condition on `level('sea')` with a timer does it.
+- When the sea falls fast below the lower end of a pipe that dips, the room behind keeps its height, and not only what stands under the lip: 3.8 m stayed over a lip at 1 m. This matters for a pit with drains.
+- Snow and the sea: snow that floats holds the level down below freezing, and snow under the sea at the edge of the world can carry water out for ever, since snow has no wall there.
+- A trickle under 8 units over a sill onto ground that takes it up never rests.
+- What is added on top has no curve of its own and no word in a trigger; an action that calls the game does it.
 - Currents, waves, and people or things carried along.

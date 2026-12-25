@@ -7,7 +7,8 @@ namespace Sim.Levels;
 /// <list type="bullet">
 /// <item><c>object source 0,0,0 name=sea liquid=water zone=@sea level=0.8 speed=2 course=0:0.8,45:1.05,210:2 repeat=true closed=true</c>: a
 /// <see cref="LiquidSource"/> whose mouth are the boxes of the zone. Heights are metres above the bottom of the cells with
-/// Y = 0, also in a prefab that is put higher up. <c>course</c> is a list of second:metres and takes the place of <c>level</c>.</item>
+/// Y = 0, also in a prefab that is put higher up. <c>course</c> is a list of second:metres and takes the place of <c>level</c>.
+/// <c>without=@house</c> leaves the boxes of another zone out of the mouth.</item>
 /// <item><c>object edge 0,0,0 walls=n,e,s,w</c>: these sides of the level hold liquids (<see cref="MaterialSim.LiquidWalls"/>),
 /// all of them without <c>walls</c>. It sets <see cref="MaterialSim.Bounds"/> to those of the level if they are not set yet. Neither is saved:
 /// a game that loads a file sets them itself.</item>
@@ -24,9 +25,16 @@ public static class LevelLiquids
 
     private static void BuildSource(Simulation sim, LevelObject o)
     {
-        Only(o, "name", "liquid", "zone", "level", "speed", "course", "repeat", "closed");
+        Only(o, "name", "liquid", "zone", "without", "level", "speed", "course", "repeat", "closed");
         string name = Need(o, "name"), liquid = Need(o, "liquid"), zone = o.Data.Ref("zone") ?? throw Wrong(o, "a source needs zone=@…, where it comes from");
         if (!sim.World.Zones.TryGet(zone, out var mouth)) throw Wrong(o, $"there is no zone '{zone}'");
+        IEnumerable<Box3> boxes = mouth.Boxes;
+        if (o.Data.ContainsKey("without"))
+        {
+            string left = o.Data.Ref("without") ?? throw Wrong(o, "without= names one zone, without=@…");
+            if (!sim.World.Zones.TryGet(left, out var house)) throw Wrong(o, $"there is no zone '{left}'");
+            foreach (var hole in house.Boxes) boxes = boxes.SelectMany(b => b.Without(hole));
+        }
         if (!sim.World.Materials.TryId(liquid, out ushort id) || sim.World.Materials[id].Kind != MaterialKind.Liquid) throw Wrong(o, $"there is no liquid '{liquid}'");
         if (sim.Liquids.Find(name) != null) throw Wrong(o, $"there is already a source '{name}'");
         var course = new List<(double, double)>();
@@ -42,10 +50,11 @@ public static class LevelLiquids
         int speed = 2;
         if (o.Data.Text("speed") is { } text && (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out speed) || speed is < 1 or > LiquidSource.Metre))
             throw Wrong(o, $"speed={text} should be a whole number from 1 to {LiquidSource.Metre}");
+        var open = boxes.ToArray();
         bool repeat = o.Data.Flag("repeat");
         // Looked at before there is a source, as with it there is water.
-        if (LiquidSources.Problem(mouth.Boxes, level, course, repeat) is { } wrong) throw Wrong(o, wrong);
-        var source = sim.Liquids.Add(name, liquid, mouth.Boxes, level, open: !o.Data.Flag("closed"));
+        if (LiquidSources.Problem(open, level, course, repeat) is { } wrong) throw Wrong(o, wrong);
+        var source = sim.Liquids.Add(name, liquid, open, level, open: !o.Data.Flag("closed"));
         source.Speed = speed;
         if (course.Count > 0) source.Follow(course, repeat);
     }
