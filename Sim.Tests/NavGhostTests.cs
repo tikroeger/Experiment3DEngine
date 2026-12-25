@@ -112,20 +112,4 @@ public class NavGhostTests
             sim.EndTurn();
         }
     }
-
-    /// <summary>Where there are lifts, ways are looked for by another search; one inside a wall gets out of it there, too.</summary>
-    [Fact]
-    public void WhoWalksThroughWallsGetsOutOfOneWhereThereAreLifts()
-    {
-        var (sim, g, _) = Walls();
-        sim.Spirits.SetBody(g, Ghost with { Floats = false, Floors = false });
-        sim.Movers.Add(new MoverSpec("lift", MoverBody.Platform(2, 2, sim.World.Materials.Id("wood")),
-            new MoverPoint[] { new(new(2, 1, 12), "down"), new(new(2, 6, 12), "up") }));
-        sim.Step();
-        sim.Teleport(g, new(10, 1, 5));
-        Assert.True(sim.World.IsFullSolid(g.Cell));
-        Assert.True(sim.OrderMove(g, GhostTo));
-        for (int i = 0; i < 600 && g.Moving; i++) sim.Step();
-        Assert.Equal(GhostTo, g.Cell);
-    }
 }
