@@ -100,6 +100,28 @@ public class WorksTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>The crankshaft lies across a cylinder that lies: the shaft leaves at the side, however the engine is turned, and never in line with the piston.</summary>
+    [Theory]
+    [InlineData("slide_engine", 1, 1)] [InlineData("mill_engine", 3, 2)]
+    public void ALyingEngineTurnsAShaftAtItsSide(string name, int crank, int beside)
+    {
+        for (int rotation = 0; rotation < 4; rotation++)
+        {
+            var sim = PlantBuildTests.Yard();
+            PlantMachines.AddTo(sim, works: true);
+            sim.Building.Funds = null;
+            var engine = PlantBuildTests.Put(sim, name, new(10, 1, 10), rotation);
+            var shaft = sim.Building.Connections(name, engine.Cell, rotation).Where(c => c.Medium == "rotation").ToArray();
+            Assert.Single(shaft);
+            Assert.True(sim.Building.Build(new BuildOrder(new BuildItem("shaft", shaft[0].Beyond))).Ok);
+            var node = sim.Machines.Of(engine)!.Node!;
+            var port = node.Def.Ports.Single(p => p.Medium == "rotation");
+            Assert.Equal(shaft[0].Beyond, node.Cell + port.Offset);
+            if (rotation == 0) Assert.Equal(new Int3(crank, 0, beside), port.Offset);
+            Assert.True(sim.Networks.NetworkAt(shaft[0].Beyond, sim.Networks.Catalog.KindId("shaft")) >= 0);
+        }
+    }
+
     private double Yield(int boils, bool vacuum, double load, params string[] row)
     {
         var full = new Bench(boils, vacuum, 5000, row);
