@@ -227,8 +227,8 @@ public sealed partial class MoverSim
                 var deck = Awaited(m);
                 if (deck.Contains(from - o))
                 {
-                    // On its way off, or to its place on the deck. Any other goes along from where it stands.
-                    if (m.Spec.Carries && deck.Contains(to - o) && agent.Path is { } path && path.Count > agent.Next + 1) return true;
+                    // On its way off, or to its place on the deck. Any other goes along from where it stands; or down, if it carries nobody.
+                    if (deck.Contains(to - o) && agent.Path is { } path && (!m.Spec.Carries || path.Count > agent.Next + 1)) return true;
                     continue;
                 }
                 if (deck.Contains(to - o)) return true;
@@ -691,7 +691,9 @@ public sealed partial class MoverSim
             {
                 _sim.CutToStep(a);
                 Forget(a);
-                walking = true;
+                // One that was held back in the middle of its cell stands there now, and is dealt with at once: by the
+                // next tick it may have been told to walk again, and then the mover would wait for it for ever.
+                walking |= a.Path != null;
             }
             if (walking) continue; // once these have ended their step
             if (d.Y == 0 && inFront && NoRoom(m, o, a.Cell, d, onSlab: false) == null)

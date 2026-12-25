@@ -19,6 +19,7 @@ public class PartsTogetherTests(ITestOutputHelper output)
     // ---- traps and movers: a trap waits for nobody, and a mover gets away from a crowd ----
 
     [Theory]
+    [InlineData("slide wall 7,1,2..7,2,5 by=4,0,0 speed=1", false)]
     [InlineData("slide hatch 6,1,2..8,1,5 by=0,-3,0 side=down speed=6 drops=true", true)]
     public void WhatATrapSlidesLeavesACrowdThatKeepsComing(string line, bool pit)
     {
