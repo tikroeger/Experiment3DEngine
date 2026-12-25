@@ -800,11 +800,22 @@ public sealed partial class NetworkSim
 
     private const int FullPace = 1_000_000;
 
+    /// <summary>Does it run as many cycles in every step as it is open for?</summary>
+    private static bool KeepsNoPace(NetworkNode node) =>
+        node.Def is { Rises: 0, Falls: 0, Period: <= 1, Ram: null } && node.Slowed == 0;
+
+    /// <summary>The pace it is set to, less what faults take of it.</summary>
+    private static int AimOf(NetworkNode node)
+    {
+        int aim = (int)((long)FullPace * node.Throttle / Math.Max(1, node.Def.MaxCycles) * node.Opening / NetworkNode.Wide);
+        return node.Slowed > 0 ? (int)((long)aim * (1000 - node.Slowed) / 1000) : aim;
+    }
+
     /// <summary>Cycles of a machine that is throttled, takes time to get going, or needs several steps for one.</summary>
     private int Paced(NetworkNode node, int unhurried)
     {
         var def = node.Def;
-        if (def.Rises == 0 && def.Falls == 0 && def.Period <= 1 && node.Slowed == 0 && def.Ram == null)
+        if (KeepsNoPace(node))
         {
             node.Pace = 0; // (it was slowed by something, and is not any more)
             return Math.Min(unhurried, (int)(((long)node.Throttle * node.Opening + NetworkNode.Wide - 1) / NetworkNode.Wide));
@@ -815,8 +826,7 @@ public sealed partial class NetworkSim
         {
             if (node.Ports[p].Role is NetworkPortRole.Input or NetworkPortRole.Output) able = Math.Min(able, Able(node, p));
         }
-        int aim = able == 0 ? 0 : (int)((long)FullPace * node.Throttle / Math.Max(1, def.MaxCycles) * node.Opening / NetworkNode.Wide);
-        if (node.Slowed > 0) aim = (int)((long)aim * (1000 - node.Slowed) / 1000);
+        int aim = able == 0 ? 0 : AimOf(node);
         if (def.Ram != null) aim = (int)((long)aim * RamShare(node) / 1000);
         if (def.Fire != null) aim = (int)((long)aim * BurnShare(node) / 1000);
         if (aim > node.Pace) node.Pace = def.Rises == 0 ? aim : Math.Min(aim, node.Pace + Math.Max(1, FullPace / def.Rises));

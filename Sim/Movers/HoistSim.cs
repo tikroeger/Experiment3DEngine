@@ -209,8 +209,11 @@ public sealed class HoistSim
     private void Remember(Hoist h, NetworkNode node)
     {
         if (h.PowerLasts > 0) h.PowerLasts--;
-        if (DriveOf(node) is >= 0 and var p && node.Enabled && _sim.Networks.IsWire(node, p) && _sim.Networks.SupplyAt(node, p, out int every) > 0)
-            h.PowerLasts = Math.Max(h.PowerLasts, Math.Clamp(every, PowerLasts, MostPowerLasts));
+        int p = DriveOf(node), every = 1, most = 0;
+        bool power = p >= 0 && node.Enabled && _sim.Networks.IsWire(node, p) && _sim.Networks.SupplyAt(node, p, out every, out most) > 0;
+        if (power) h.PowerLasts = Math.Max(h.PowerLasts, Math.Min(every, MostPowerLasts));
+        // No longer than one of those that are left on the wire may take: the slowest may be off or gone.
+        h.PowerLasts = Math.Clamp(h.PowerLasts, power ? PowerLasts : 0, Math.Max(PowerLasts, most));
     }
 
     /// <summary>The port that drives a node, -1 if none does.</summary>
@@ -231,7 +234,7 @@ public sealed class HoistSim
         int p = DriveOf(node);
         if (p < 0 || !node.Enabled || node.Opening == 0) return false;
         var port = node.Def.Ports[p];
-        int reading = nets.SupplyAt(node, p, out _);
+        int reading = nets.SupplyAt(node, p, out _, out _);
         if (reading == 0 && h.PowerLasts > 0 && h.NodeId == node.Id && nets.IsWire(node, p)) reading = 1000;
         if (reading <= 0 || reading < port.From) return false;
         if (port.Full <= 0) return true;
