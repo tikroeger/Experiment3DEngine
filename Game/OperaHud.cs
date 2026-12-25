@@ -235,6 +235,7 @@ public partial class OperaHud : Control
             {
                 HandTask.Idle => "is free", HandTask.Walk => "walks",
                 HandTask.Tend when _game.AgentOf(hand).Moving => $"to {Weak.Of(hand.Thing).Name}",
+                HandTask.Tend when _game.IsBroken(hand.Thing) && !_game.IsMending(hand) => $"too late at {Weak.Of(hand.Thing).Name}",
                 HandTask.Tend when hand.Done > 0 => $"mends {Weak.Of(hand.Thing).Name}",
                 HandTask.Tend => $"watches {(hand.Thing == Weak.Singer ? "over Ilaria" : Weak.Of(hand.Thing).Name)}",
                 HandTask.Relight => _game.AgentOf(hand).Moving ? "to a lamp" : "is at a lamp", _ => "calms people",
@@ -333,7 +334,7 @@ public partial class OperaHud : Control
         if (_game.Phase != Phase.Show) return "";
         if (State.Held != null) return $"Time stands still. Read what it says on the right, then {Tint(Good, "click to go on")}.";
         if (_game.Looming is { } left)
-            return Tint(Bad, $"{_game.Purpose.Looms}!  {left:0} s to put one of the things right" + (_game.Spares > 0 || _game.IsBroken(Weak.Singer) ? "." : ", and there is no spare part left."));
+            return Tint(Bad, $"{_game.Purpose.Looms}!  " + (_game.CanAvert ? $"{left:0} s: click one of the red crosses to put it right." : $"{left:0} s, and there is no spare part left to put anything right."));
         if (_game.CanBind && _game.Stirring.Count == 0)
             return Tint(new Color(0.70f, 0.95f, 1f), "The last act: It can be laid to rest.") + (_game.RuledOut.Count >= Relic.All.Count - 1
                 ? $" It lives in {Relic.All.First(r => !_game.RuledOut.Contains(r.Key)).Name}. Wait until that stirs, then point the lime light at it ({Key("L")})."
@@ -415,7 +416,7 @@ public partial class OperaHud : Control
         + $"{Tint(Gold, "In the morning")} you build, and time stands still. The {Tint(Blue, "dark haze")} shows what nobody will see tonight. An eye hangs over everything It can tamper with: "
         + $"{Tint(Good, "open")} if somebody will see it, {Tint(Blue, "shut")} if nobody will. Seats bring money, and guests see what lies before them. Ushers see where nobody sits. Lamps, mirrors and gaps in the walls let people see more.\n\n"
         + $"{Tint(Gold, "In the evening")} you have three people to send about. Whatever trembles with a {Tint(Bad, "red ring")} is being tampered with: "
-        + $"[b]click it[/b], and whoever is nearest runs there. If anybody sees it in time, It lets go. If not, it is done, and only one thing can be repaired each evening.\n\n"
+        + $"[b]click it[/b], and whoever is nearest runs there. If anybody sees it in time, It lets go. If not, it is done. There is one spare part each evening: click what is done to put it right, or keep the part for the last moment.\n\n"
         + $"Once three of the five things It needs are done, it happens. It must not come to that."
         + GoOn("Click to begin"));
 
@@ -447,7 +448,7 @@ public partial class OperaHud : Control
             "sign" => $"{Tint(Bad, "Something trembles!")} When the red ring is full, it is done. [b]Click it now:[/b] whoever is nearest runs there and looks.",
             "deed" => $"{Tint(Bad, "It has acted.")} The lines show whose view was missing: {Tint(Gold, "gold")} for those who had turned round for a noise, {Tint(Violet, "violet")} where it was too dark, grey where nobody looks at all. Tomorrow morning you can do something about that.",
             "cue" => $"{Tint(Gold, "The piece needs somebody.")} Click the gold ring: whoever is there in time earns applause; if nobody is, the audience hisses.",
-            _ => $"{Tint(Bad, "Three things are done, and It is about to have what it wants.")} Put one of them right before the time runs out: click a red cross. You have one spare part each evening.",
+            _ => $"{Tint(Bad, "Three things are done, and It is about to have what it wants.")} Put one of them right before the time runs out: click a red cross. That takes the spare part, and you have one each evening; without it nothing can be put right.",
         } + $"\n[center]{Tint(Good, "Click to go on")}[/center]");
         _lessonBox.ResetSize();
         (_lessonBox.OffsetBottom, _lessonBox.OffsetTop) = (-110, -110 - _lessonBox.Size.Y);

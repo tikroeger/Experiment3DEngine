@@ -471,7 +471,7 @@ public sealed partial class OperaGame
         if (all)
         {
             _loomTicks = (int)(LoomSeconds * TicksPerSecond);
-            Tell(NewsKind.Looms, $"{Purpose.Looms}! Put one of the things right before it is too late.");
+            Tell(NewsKind.Looms, $"{Purpose.Looms}! " + (CanAvert ? "Put one of the things right before it is too late." : "There is no spare part left to put anything right."));
             return;
         }
         _loomTicks = -1;

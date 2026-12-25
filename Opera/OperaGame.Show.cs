@@ -188,10 +188,12 @@ public sealed partial class OperaGame
     {
         _cues.Clear();
         int n = Tonight.Cues;
+        // Only what is in play has a sign over it and a line in the list.
+        var machines = Machines.Where(InPlay.Contains).ToArray();
         string last = "";
         for (int i = 0; i < n; i++)
         {
-            var open = Machines.Where(m => m != last).ToArray();
+            var open = machines.Where(m => m != last).ToArray();
             last = open[Npcs.NextRandom(open.Length)];
             int from = (int)((6 + i * 34.0 / n + Npcs.NextRandom(6)) * TicksPerSecond);
             _cues.Add(new() { Thing = last, From = from, Until = from + (int)(CueSeconds * TicksPerSecond) });

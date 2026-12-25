@@ -251,8 +251,8 @@ public partial class OperaMain
     {
         bool Goes(string key) => _game.Hands.Any(h => h.Task == HandTask.Tend && h.Thing == key);
         string? key = _game.Signs.FirstOrDefault(k => !Goes(k));
-        if (_game.Looming != null) key ??= _game.Purpose.Things.FirstOrDefault(k => _game.IsBroken(k) && _game.CanMend(k) && !Goes(k));
-        key ??= _game.Cues.Where(c => c.Left < 13 && !Goes(c.Cue.Thing) && (!_game.IsBroken(c.Cue.Thing) || _game.CanMend(c.Cue.Thing))).Select(c => c.Cue.Thing).FirstOrDefault(k => _game.InPlay.Contains(k));
+        if (_game.Looming != null) key ??= _game.Purpose.Things.FirstOrDefault(k => _game.IsBroken(k) && _game.CanMend(k) && !_game.Hands.Any(_game.IsMending));
+        key ??= _game.Cues.Where(c => c.Left < 13 && !Goes(c.Cue.Thing) && !_game.IsBroken(c.Cue.Thing)).Select(c => c.Cue.Thing).FirstOrDefault(k => _game.InPlay.Contains(k));
         if (key == null && _game.IsBroken(Weak.Singer) && !Goes(Weak.Singer)) key = Weak.Singer;
         if (key == null) return;
         // Time stands still for the hand, as it may for a player: how fast the machine draws must not decide the season.

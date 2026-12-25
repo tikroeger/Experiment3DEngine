@@ -196,6 +196,78 @@ public class OperaTests
     }
 
     [Fact]
+    public void Whoever_comes_too_late_leaves_the_spare_part_to_the_player()
+    {
+        var game = New(3);
+        string? late = null;
+        long sign = 0;
+        game.News += n =>
+        {
+            if (n.Kind == NewsKind.Sign && late == null && game.Signs.FirstOrDefault() is { } key) (late, sign) = (key, game.Sim.Time);
+        };
+        game.StartShow();
+        void Run(double seconds, Func<bool>? until = null)
+        {
+            for (int i = 0; i < seconds * 60 && until?.Invoke() != true; i++) game.Step();
+        }
+        Run(120, () => late != null && game.Sim.Time >= sign + 4.8 * 60);
+        Assert.NotNull(late);
+        var hand = game.Hands.OrderByDescending(h => Math.Abs(game.AgentOf(h).Cell.X - game.PlaceOf(late).X) + Math.Abs(game.AgentOf(h).Cell.Z - game.PlaceOf(late).Z)).First();
+        Assert.False(game.IsBroken(late));
+        Assert.True(game.SendToThing(hand, late).IsNone);
+        Run(OperaGame.MendSeconds + 14);
+        Assert.True(game.IsThere(hand));
+        Assert.True(game.IsBroken(late), "it was mended without an order");
+        Assert.Equal(OperaGame.SparesEachEvening, game.Spares);
+        // The player's click on what is broken is the order to put it right.
+        Assert.True(game.SendToThing(hand, late).IsNone);
+        Run(OperaGame.MendSeconds + 2);
+        Assert.False(game.IsBroken(late));
+        Assert.Equal(OperaGame.SparesEachEvening - 1, game.Spares);
+    }
+
+    /// <summary>"Put one of the things right" is said only when that can be done, and whoever does it in time is spared.</summary>
+    [Fact]
+    public void The_last_moment_can_be_averted()
+    {
+        int looms = 0, averted = 0;
+        for (ulong seed = 1; seed <= 4; seed++)
+        {
+            var game = New(seed);
+            var bot = new OperaBot(BotStyle.Nothing);
+            game.News += n =>
+            {
+                if (n.Kind == NewsKind.Averted) averted++;
+                if (n.Kind != NewsKind.Looms) return;
+                looms++;
+                Assert.Equal(game.CanAvert, n.Text.Contains("Put one of the things right"));
+            };
+            bot.Play(game);
+        }
+        Assert.True(looms >= 4, $"it loomed only {looms} times");
+        Assert.True(averted * 3 >= looms, $"averted {averted} of {looms}");
+    }
+
+    [Fact]
+    public void The_piece_asks_only_for_what_is_shown()
+    {
+        int cues = 0, late = 0;
+        for (ulong seed = 1; seed <= 4; seed++)
+        {
+            var game = New(seed);
+            game.News += n =>
+            {
+                if (n.Kind != NewsKind.Cue) return;
+                cues++;
+                if (game.EveningIndex >= 2) late++;
+                Assert.All(game.Cues, c => Assert.True(game.InPlay.Contains(c.Cue.Thing), $"evening {game.EveningIndex + 1}: {c.Cue.Thing} is asked for and neither ringed nor listed"));
+            };
+            new OperaBot(BotStyle.Ushers).Play(game);
+        }
+        Assert.True(cues > 20 && late > 10, $"{cues} cues, {late} of them from the third evening on");
+    }
+
+    [Fact]
     public void With_all_eyes_on_it_in_the_last_act_it_is_laid_to_rest()
     {
         // Whoever clears the season with ushers and finds the right thing out ends it for good, now and then.

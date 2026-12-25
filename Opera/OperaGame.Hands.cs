@@ -19,6 +19,8 @@ public sealed class Hand
     /// <summary>For <see cref="HandTask.Relight"/>: the lamp.</summary>
     public int LampId { get; internal set; } = -1;
     public Int3 Target { get; internal set; }
+    /// <summary>For <see cref="HandTask.Tend"/>: the order was to put it right. Whoever was sent to watch a thing and comes too late only stands there.</summary>
+    public bool Mends { get; internal set; }
     /// <summary>Ticks of work done there.</summary>
     public int Done { get; internal set; }
     /// <summary>The way to look when there and not at work.</summary>
@@ -77,7 +79,7 @@ public sealed partial class OperaGame
         if (Phase != Phase.Show) return new Reason("no show").Saying("They wait for the evening");
         var result = Sim.OrderMove(AgentOf(hand), to);
         if (!result) return else_ ?? new Reason("no way").Saying($"{hand.First} finds no way there");
-        (hand.Task, hand.Target, hand.Done, hand.HasLook, hand.Thing, hand.LampId) = (task, target, 0, false, "", -1);
+        (hand.Task, hand.Target, hand.Done, hand.HasLook, hand.Thing, hand.LampId, hand.Mends) = (task, target, 0, false, "", -1, false);
         return Reason.None;
     }
 
@@ -89,13 +91,16 @@ public sealed partial class OperaGame
         return why;
     }
 
-    /// <summary>Sends somebody to a thing: to keep an eye on it, and to put it right if it is not.</summary>
+    /// <summary>
+    /// Sends somebody to a thing: to keep an eye on it, or, if it is broken when the order is given, to put it right. There is one spare part an
+    /// evening, and what it is used for is decided by an order, never by somebody who only came too late.
+    /// </summary>
     public Reason SendToThing(Hand hand, string key)
     {
         if (key == Weak.Singer && Act > 0 && !_singerScared && RoomAt(Singer.Cell) == RoomAt(Marker("singer_mark"))) return new Reason("on stage").Saying("Ilaria is on the stage, where everybody sees her");
         if (SpotBy(PlaceOf(key), AgentOf(hand).Cell) is not { } spot) return new Reason("no way").Saying($"{hand.First} finds no way there");
         var why = Send(hand, HandTask.Tend, spot, PlaceOf(key));
-        if (why.IsNone) hand.Thing = key;
+        if (why.IsNone) (hand.Thing, hand.Mends) = (key, IsBroken(key));
         return why;
     }
 
@@ -170,7 +175,7 @@ public sealed partial class OperaGame
         double seconds;
         switch (hand.Task)
         {
-            case HandTask.Tend when IsBroken(hand.Thing) && CanMend(hand.Thing): seconds = MendSeconds; break;
+            case HandTask.Tend when IsMending(hand): seconds = MendSeconds; break;
             case HandTask.Relight when World.Entities.Get(hand.LampId) is { IsOn: false }: seconds = RelightSeconds; break;
             case HandTask.Calm: seconds = CalmSeconds; break;
             default: return false; // it is all right: keep an eye on it
@@ -181,6 +186,7 @@ public sealed partial class OperaGame
         {
             case HandTask.Tend:
                 SetBroken(hand.Thing, false);
+                hand.Mends = false;
                 if (hand.Thing != Weak.Singer) Spares--;
                 _bill!.Repairs += hand.Thing == Weak.Singer ? 0 : RepairCosts;
                 Tell(NewsKind.Mended, $"{hand.First}: {Weak.Of(hand.Thing).Mended}.", PlaceOf(hand.Thing));
@@ -207,6 +213,12 @@ public sealed partial class OperaGame
     public const int SparesEachEvening = 1;
     /// <summary>Can this be put right tonight? Ilaria needs no spare part, only somebody who stays with her for a while.</summary>
     public bool CanMend(string key) => key == Weak.Singer || Spares > 0;
+
+    /// <summary>Has somebody been sent to put right what is broken, and can it be done?</summary>
+    public bool IsMending(Hand hand) => hand.Task == HandTask.Tend && IsBroken(hand.Thing) && CanMend(hand.Thing) && (hand.Mends || hand.Thing == Weak.Singer);
+
+    /// <summary>Is there anything that could still keep It from what it is out for: something done that can be put right?</summary>
+    public bool CanAvert => Purpose.Things.Any(k => IsBroken(k) && CanMend(k));
 
     private void FollowSinger(Hand hand, Agent agent)
     {

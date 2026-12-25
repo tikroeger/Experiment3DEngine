@@ -225,7 +225,7 @@ public sealed class OperaBot(BotStyle style)
         }
         // What the piece asks for comes before keeping an eye on things.
         foreach (var (cue, left) in game.Cues)
-            if (left < OperaGame.CueSeconds - 1 && (!game.IsBroken(cue.Thing) || game.CanMend(cue.Thing)) && !game.Hands.Any(h => h.Task == HandTask.Tend && h.Thing == cue.Thing) && Free(game, game.PlaceOf(cue.Thing)) is { } called)
+            if (left < OperaGame.CueSeconds - 1 && !game.IsBroken(cue.Thing) && !game.Hands.Any(h => h.Task == HandTask.Tend && h.Thing == cue.Thing) && Free(game, game.PlaceOf(cue.Thing)) is { } called)
             {
                 game.SendToThing(called, cue.Thing);
                 return;
@@ -256,7 +256,7 @@ public sealed class OperaBot(BotStyle style)
 
     private static Hand? Free(OperaGame game, Int3 cell) =>
         game.Hands.Where(h => h.Task == HandTask.Idle
-                || h.Task == HandTask.Tend && !game.AgentOf(h).Moving && !(game.IsBroken(h.Thing) && game.CanMend(h.Thing)) && !game.Cues.Any(c => c.Cue.Thing == h.Thing)
+                || h.Task == HandTask.Tend && !game.AgentOf(h).Moving && !game.IsMending(h) && !game.Cues.Any(c => c.Cue.Thing == h.Thing)
                 || h.Task == HandTask.Relight && !game.AgentOf(h).Moving && game.World.Entities.Get(h.LampId) is { IsOn: true })
             .OrderBy(h => Far(game, h, cell)).FirstOrDefault();
 

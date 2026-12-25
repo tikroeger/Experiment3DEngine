@@ -5,7 +5,7 @@ namespace Opera;
 public sealed partial class OperaGame
 {
     private const string SaveKey = "opera";
-    private const int SaveVersion = 1;
+    private const int SaveVersion = 2;
 
     /// <summary>
     /// The house, everybody in it, what they carry out and the light are saved by whoever they belong to. This block holds the evening:
@@ -13,7 +13,7 @@ public sealed partial class OperaGame
     /// </summary>
     private void SetUpSaving()
     {
-        World.AttachState(SaveKey, SaveVersion, Write, (r, _) => Read(r));
+        World.AttachState(SaveKey, SaveVersion, Write, Read);
         World.Loaded += () =>
         {
             FindThings();
@@ -129,7 +129,7 @@ public sealed partial class OperaGame
         w.Write(_singerId);
         foreach (var h in _hands)
         {
-            w.Write(h.AgentId); w.Write((byte)h.Task); w.Write(h.Thing); w.Write(h.LampId); Write(w, h.Target); w.Write(h.Done); w.Write(h.Looks); w.Write(h.HasLook);
+            w.Write(h.AgentId); w.Write((byte)h.Task); w.Write(h.Thing); w.Write(h.LampId); Write(w, h.Target); w.Write(h.Done); w.Write(h.Looks); w.Write(h.HasLook); w.Write(h.Mends);
         }
         foreach (var s in _shades)
         {
@@ -150,7 +150,7 @@ public sealed partial class OperaGame
         foreach (var b in _bills) Write(w, b);
     }
 
-    private Action Read(BinaryReader r)
+    private Action Read(BinaryReader r, int version)
     {
         ulong seed = r.ReadUInt64();
         var (phase, ending, evening, light) = (Kind<Phase>(r), Kind<Ending>(r), r.ReadByte(), Kind<HouseLight>(r));
@@ -170,7 +170,8 @@ public sealed partial class OperaGame
         var noise = (Cell(r), r.ReadInt64(), r.ReadInt64(), r.ReadInt32());
         var lime = (r.ReadInt32(), Cell(r), r.ReadInt64(), r.ReadInt64());
         int singer = r.ReadInt32();
-        var hands = _hands.Select(_ => (Id: r.ReadInt32(), Task: Kind<HandTask>(r), Thing: r.ReadString(), Lamp: r.ReadInt32(), Target: Cell(r), Done: r.ReadInt32(), Looks: r.ReadDouble(), HasLook: r.ReadBoolean())).ToArray();
+        var hands = _hands.Select(_ => (Id: r.ReadInt32(), Task: Kind<HandTask>(r), Thing: r.ReadString(), Lamp: r.ReadInt32(), Target: Cell(r), Done: r.ReadInt32(), Looks: r.ReadDouble(), HasLook: r.ReadBoolean(),
+            Mends: version < 2 || r.ReadBoolean())).ToArray(); // before version 2 whoever stood at a broken thing mended it
         foreach (var h in hands) if (h.Task == HandTask.Tend) Named(Weak.All, x => x.Key, h.Thing);
         var shades = _shades.Select(s => ReadShade(r, s.Index)).ToArray();
         var (voiceNext, glimpseNext, loom, bound, eyes, alsoStirs) = (r.ReadInt64(), r.ReadInt64(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadString());
@@ -194,7 +195,7 @@ public sealed partial class OperaGame
             Fill(_guests, guests); Fill(_ushers, ushers); Fill(_coming, coming); Fill(_cues, cues);
             (_rig, _noise, _lime, _singerId) = (rig, noise, lime, singer);
             for (int i = 0; i < _hands.Length; i++)
-                (_hands[i].AgentId, _hands[i].Task, _hands[i].Thing, _hands[i].LampId, _hands[i].Target, _hands[i].Done, _hands[i].Looks, _hands[i].HasLook) = hands[i];
+                (_hands[i].AgentId, _hands[i].Task, _hands[i].Thing, _hands[i].LampId, _hands[i].Target, _hands[i].Done, _hands[i].Looks, _hands[i].HasLook, _hands[i].Mends) = hands[i];
             for (int i = 0; i < _shades.Length; i++) _shades[i] = shades[i];
             (_voiceNext, _glimpseNext, _loomTicks, _bound, _eyesOnIt, _alsoStirs) = (voiceNext, glimpseNext, loom, bound, eyes, alsoStirs);
             _begun.Clear();
