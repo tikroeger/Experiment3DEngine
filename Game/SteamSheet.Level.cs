@@ -30,7 +30,12 @@ public sealed partial class SteamSheet
         _ails = false;
         _tried.Clear();
         var sim = _game.Sim; // it brings its faults with it
-        for (int i = 0; i < Skip * 60; i++) Step();
+        bool crew = OS.GetCmdlineUserArgs().Contains("--crew"); // both hands, as soon as they can be had
+        for (int i = 0; i < Skip * 60; i++)
+        {
+            Step();
+            if (crew && i % 60 == 0) _game.Hire();
+        }
         if (OS.GetCmdlineUserArgs().Contains("--ail")) Ail(600);
         if (OS.GetCmdlineUserArgs().Contains("--turned")) Turned();
         if (OS.GetCmdlineUserArgs().Contains("--vacuum")) Vacuum();
@@ -90,7 +95,7 @@ public sealed partial class SteamSheet
         _stage.AddChild(_steam = SteamView.Create(sim, things, _pipes, _puffs));
         foreach (var agent in sim.Agents)
         {
-            var person = AgentView.Create(agent, new(0.30f, 0.20f, 0.13f), _game.World, Outfits.Plain(new(0.30f, 0.20f, 0.13f)) with { Hat = HatStyle.FlatCap });
+            var person = AgentView.Create(agent, new(0.30f, 0.20f, 0.13f), _game.World, SteamCrew.Of(agent.Name));
             _stage.AddChild(person);
             people.Add(person);
         }
