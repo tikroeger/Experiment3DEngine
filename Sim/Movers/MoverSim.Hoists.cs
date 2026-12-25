@@ -60,9 +60,9 @@ public sealed partial class MoverSim
             {
                 var result = b == null ? BeginStep(a) : BeginBoth(a, b);
                 if (result != StepResult.Done) { Halt(result == StepResult.Blocked); return; }
-                a.BlockedBy = null;
-                a.CrushWait = 0;
-                if (b != null) (b.BlockedBy, b.CrushWait) = (null, 0);
+                LookPast(a);
+                if (b != null) LookPast(b);
+                if (a.Offset == 0) h.AgreeOnCalls();
                 _insisted = 0;
             }
             long take = Math.Min(left, Unit - a.Offset % Unit);
@@ -123,7 +123,10 @@ public sealed partial class MoverSim
     {
         m.Velocity = 0;
         if (!m.InGrid && m.Offset == 0 && m.Points[m.At].IsStop && (h.Braked || h.Loose)) Dock(m); // (one that was stopped stays as it is: see Stop)
+        else LookPast(m); // it wants nowhere, so nothing is in its way
     }
+
+    private static void LookPast(Mover m) => (m.BlockedBy, m.CrushWait) = (null, 0);
 
     /// <summary>Up (1) or down (-1) from here.</summary>
     private void Turn(Mover m, int way)
@@ -141,6 +144,8 @@ public sealed partial class MoverSim
     private StepResult BeginBoth(Mover a, Mover b)
     {
         var result = Examine(a);
+        if (result == StepResult.Done) LookPast(a);
+        else if (result == StepResult.Blocked) LookPast(b); // nobody has looked whether that still holds
         LetGoOfPushed(a);
         if (a.InGrid) a.Entities.Clear();
         if (result != StepResult.Done || (result = BeginStep(b)) != StepResult.Done || (result = BeginStep(a)) == StepResult.Done) return result;
