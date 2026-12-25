@@ -41,6 +41,8 @@ public sealed partial class SteamGame
 {
     /// <summary>From here on the needle is high enough to do something about it; the valve blows a little above 4 bar.</summary>
     private const int HighNeedle = 330;
+    /// <summary>A glass under this is an emergency; a damper at this keeps the fire alive and no more.</summary>
+    private const int Dry = 120, Embers = 100;
     /// <summary>Under the first the engines get slow; from the second on there is little to say.</summary>
     private const int SinkingNeedle = 150, GoodNeedle = 180;
     /// <summary>So far below zero, in cents, the advice would let an evening end.</summary>
@@ -74,6 +76,7 @@ public sealed partial class SteamGame
 
     private Func<Reason> Opens(string name, int to) => () => Find(name) is { } e ? SetOpening(e, to) : NotNow;
     private int OpeningOf(string name) => Find(name) is { } e ? OpeningAsked(e) : 0;
+    private bool IsHeldAt(Entity e) => Sim.Machines.Of(e) is { } m && HolderOf(m) != null;
     private bool IsHeld(string name) => Find(name) is { } e && Sim.Machines.Of(e) is { } m && HolderOf(m) != null;
 
     /// <summary>
@@ -96,6 +99,21 @@ public sealed partial class SteamGame
         if (level < 200 && pressure < 25 && OpeningOf("cock") == 0)
             return new("Fill the boiler by hand", "There is no steam to drive the pump. Open the filling cock: the town main fills a boiler that has no pressure.", At("cock"), Opens("cock", 1000), true);
         if (OpeningOf("cock") > 0 && (level > 550 || pressure > 150)) return new("Shut the filling cock", "The pump can do it again.", At("cock"), Opens("cock", 0));
+        if (level < Dry && pressure >= 25)
+        {
+            // One order, the same as the news gives: less fire and more water, both at once.
+            var hot = fires.Where(f => OpeningAsked(f) > Embers && !IsHeldAt(f)).ToList();
+            bool thirsty = OpeningOf("pump") < 1000 && !IsHeld("pump");
+            if (hot.Count > 0 || thirsty)
+                return new("The boiler runs dry!", "It bursts if it is fired without water. Shut the damper of the firebox and open the pump all the way.", At("pump"), () =>
+                {
+                    if (thirsty && Opens("pump", 1000)() is { IsNone: false } not) return not;
+                    foreach (var fire in hot)
+                        if (SetOpening(fire, Embers) is { IsNone: false } no) return no;
+                    return Reason.None;
+                }, true, Act: "Do both");
+            return new("Wait for water", $"The glass shows {level / 10} %. The pump gives all it has: leave the fire low until a quarter is there again.", At("glass"), Urgent: true);
+        }
         if (level < 250 && !IsHeld("pump") && OpeningOf("pump") < 1000 && pressure >= 25)
             return new("Water!", "The boiler is nearly empty, and it will burst if it runs dry. Open the pump all the way.", At("pump"), Opens("pump", 1000), true);
         foreach (var fire in fires)
@@ -114,7 +132,7 @@ public sealed partial class SteamGame
             return new("Coal on the fire", "Click the firebox, then \"Shovel coal\".", hungry.Cell, () => Stoke(hungry));
         if (open)
             foreach (var fire in fires)
-                if (pressure < 250 && OpeningAsked(fire) < 1000 && Sim.Machines.Of(fire) is { Node: not null } m && HolderOf(m) == null)
+                if (pressure < 250 && level >= 250 && OpeningAsked(fire) < 1000 && Sim.Machines.Of(fire) is { Node: not null } m && HolderOf(m) == null)
                     return new("Open the damper", "More air, more fire. Click the firebox and open it all the way.", fire.Cell, () => SetOpening(fire, 1000));
         if (OpeningOf("main") < 1000 && pressure >= 120 && Find("main") is { } main)
         {
@@ -145,6 +163,10 @@ public sealed partial class SteamGame
         if (_customers.FirstOrDefault(c => ComingUp(c) != null) is { } turns && ComingUp(turns) is var (runs, needs))
             return new("The engine comes up to speed", $"{runs} turns a minute, and the {turns.Def.Title.ToLowerInvariant()} wants {needs}. The wheel is heavy: give it half a minute, and good pressure.", turns.Def.Cell);
         if (_customers.Where(c => c is { Signed: true, Open: true, Away: false, CutOff: false } && c.Share < Steam.Customer.Enough && c.WantedToday > 10 * StepsASecond * c.Def.Wants).ToList() is { Count: > 0 } less) return Short(less);
+        // Before the needle: an engine that drinks and does not help is often the reason why it is low.
+        if (Rests() is { } old)
+            return new("Let the old engine rest", "The new one turns the shaft alone, and makes two thirds more of the steam. Shut the throttle of the old one."
+                + (Of(SteamDefs.Heater).Any() ? " The heater on top of it then has nothing to warm with: it only helps while the old engine runs." : ""), old.Cell, () => SetOpening(old, 0), Act: "Shut its throttle");
         if (open && pressure < SinkingNeedle) return LowNeedle();
         var shop = Level.Sets.Where(s => IsOpen(s) && !IsBuilt(s)).ToList();
         long due = DueTonight, spare = (Purse.Cents - due + Overdraft) / 100;
@@ -157,8 +179,6 @@ public sealed partial class SteamGame
             return new("What to buy first?", now + (dear == null ? "" : $" {Capital(dear.Said)} needs {CostOf(dear) - Purse.Free} crowns more: is it worth waiting for?") + " On the right you can read what each is good for.",
                 pays[0].Pieces[0].Corners[0], () => Place(pays[0]), Act: "Show the places", Buys: pays[0]);
         }
-        if (Rests() is { } old)
-            return new("Let the old engine rest", "The new one turns the shaft alone, and makes two thirds more of the steam. Shut the throttle of the old one.", old.Cell, () => SetOpening(old, 0), Act: "Shut its throttle");
         if (_customers.FirstOrDefault(IsOffered) is { } eager)
             return new($"{eager.Def.Title}: too much for now", $"They would like {eager.Def.Wants} of power. That makes {Peak(eager)} at the busiest hour, and the works make about {Makes}. Buy something first, or sign and see who goes short.", eager.Def.Cell);
         if (open && pressure < GoodNeedle) return LowNeedle();

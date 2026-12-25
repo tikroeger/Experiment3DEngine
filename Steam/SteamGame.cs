@@ -275,7 +275,7 @@ public sealed partial class SteamGame
     {
         string kind = Sim.Networks.Catalog.Kinds[alarm.Kind].Name.Replace('_', ' ');
         if (alarm.What == NetworkAlarmKind.Burst) Record($"The {kind} has burst!", alarm.Cell, true);
-        else if (alarm.What == NetworkAlarmKind.Dry) Say($"The {kind} is running dry. Shut the fire down, then pump.", alarm.Cell, true);
+        else if (alarm.What == NetworkAlarmKind.Dry) Say($"The {kind} is running dry. Shut the damper and open the pump all the way.", alarm.Cell, true);
         else if (alarm.What == NetworkAlarmKind.Creaking) Say($"The {kind} creaks. It cannot stand this for long.", alarm.Cell, true);
     }
 

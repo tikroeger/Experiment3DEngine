@@ -385,14 +385,15 @@ public partial class SteamMain : Node3D
             _advice = advice;
             _hud.Advise(advice);
             _sounds.Hall.Warnings(_warnings);
-            _hud.Hear(_warnings.Where(IsPlain).OrderByDescending(w => w.Strength * w.Gain).Select(CaptionOf).Distinct().Take(2).ToList());
+            _hud.Hear(_warnings.Where(w => IsPlain(w) && !_game.IsHushed(w.Condition)).OrderByDescending(w => w.Strength * w.Gain).Select(CaptionOf).Distinct().Take(2).ToList());
             _hud.Status();
             _hud.Shop(_marks.Shown, _cursor.Tool == BuildTool.Build ? _cursor.Def!.Name : "");
             _hud.About(SheetOf(_selected), _selected is { Alive: true } e ? HandlesOf(e) : Array.Empty<SteamHud.Handle>());
             _machineTags.Clear();
             // The main valve's own hangs over the cock behind it, as the camera sees it. The boiler's number stands on the gauge at the bottom, whose needle is slower: two that differ are one too many.
             _machineTags.AddRange(_machines.Tags().Where(t => t.Text != "main valve").Select(t => t.Text.StartsWith("boiler ") && t.Text.EndsWith(" bar") ? t with { Text = "boiler" } : t));
-            if (_game.Find("main") is { } main) _machineTags.Add(new(Middle(main) + new Vector3(0.45f, 0.25f, 0.45f), "main valve", Ui.Colours.Accent, 1));
+            if (_game.Find("main") is { } main) _machineTags.Add(new(Middle(main) + new Vector3(0.9f, 0.95f, 0), "main valve", Ui.Colours.Accent, 1)); // beside its wheel: the steam pump stands right in front of it
+            if (_game.Find("pump") is { } pump) _machineTags.Add(new(Middle(pump) + Vector3.Down * 0.65f, "steam pump", Ui.Colours.Text, 1));
             if (_game.Find("cock") is { } cock) _machineTags.Add(new(Middle(cock) + Vector3.Up * 0.5f, "filling cock", Ui.Colours.Dim, 0));
             foreach (var errand in _game.Errands)
                 if (_sim.Entities.Get(errand.Thing) is { Alive: true } thing) _machineTags.Add(new(Middle(thing) + Vector3.Up * 0.7f, $"{TitleOf(thing)}: {(errand.Fault != "" ? "to be mended" : errand.Opening == 0 ? "to be shut" : $"to {errand.Opening / 10} %")}", Ui.Colours.Aim, 2));

@@ -400,6 +400,31 @@ public class SteamDayTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ABoilerThatRunsDryIsSavedByDoingWhatTheCardSays()
+    {
+        var game = Busy();
+        foreach (var regulator in game.Of("regulator").ToList()) game.Sim.Machines.Switch(regulator.Entity!, false);
+        var (pump, fire) = (game.Find("pump")!, game.Find("fire")!);
+        game.SetOpening(pump, 0);
+        game.SetOpening(fire, 1000);
+        for (int i = 0; game.WaterLevel >= 100; i++) { Assert.True(i < 60 * 600); game.Step(); }
+        var card = game.Advise();
+        Assert.Equal("The boiler runs dry!", card.Title);
+        Assert.True(card.Urgent);
+        Assert.True(card.Do!().IsNone);
+        Assert.Equal((1000, 100), (game.OpeningAsked(pump), game.OpeningAsked(fire)));
+        for (int i = 0; game.WaterLevel < 260; i++)
+        {
+            Assert.True(i < 60 * 300, $"{game.WaterLevel} after five minutes");
+            game.Step();
+            var now = game.Advise();
+            // Nothing else is said meanwhile that would undo it.
+            Assert.DoesNotContain(now.Title, new[] { "Open the damper", "Keep it steady", "The needle is high" });
+            Assert.False(game.Find("boiler") is { } b && game.Sim.Machines.Of(b)!.Broken);
+        }
+    }
+
+    [Fact]
     public void TheCockIsNotOpenedWhenThereIsWaterEnough()
     {
         var game = new SteamGame();
