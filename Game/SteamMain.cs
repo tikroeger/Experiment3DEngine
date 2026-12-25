@@ -143,6 +143,7 @@ public partial class SteamMain : Node3D
         _hud.SignAsked += Sign;
         _hud.CustomerClicked += c => { _selected = game.Find(c.Name); GoTo(c.Def.Cell); };
         _hud.SetChosen += Choose;
+        _hud.HandAsked += () => Act("A second hand", _game.Hire);
         _hud.PieceChosen += name => { _marks.Shown = null; _cursor.Choose(name); };
         _layer.AddChild(_hud);
         _cursor.Said += text => { _hud.Say(text); _journal.Write(_game, "said", text); };
@@ -169,8 +170,9 @@ public partial class SteamMain : Node3D
 
     private void OnNews(SteamNews news)
     {
-        _hud.Say(news.Text);
-        _journal.Write(_game, news.Bad ? "trouble" : "news", news.Text);
+        // News without words: something can be heard that the player knows. Time slows down, and the ear has some seconds before the eye is told.
+        if (news.Text != "") _hud.Say(news.Text);
+        _journal.Write(_game, news.Bad ? "trouble" : news.Text == "" ? "to be heard" : "news", news.Text);
         if (_byPlayer) return;
         if (news.Bad) _sounds.Ring("ui_warning");
         if (news.Bad || news.Calls) SlowDown(news.Text);
@@ -377,7 +379,12 @@ public partial class SteamMain : Node3D
             _hud.Shop(_marks.Shown, _cursor.Tool == BuildTool.Build ? _cursor.Def!.Name : "");
             _hud.About(SheetOf(_selected), _selected is { Alive: true } e ? HandlesOf(e) : Array.Empty<SteamHud.Handle>());
             _machineTags.Clear();
-            _machineTags.AddRange(_machines.Tags());
+            _machineTags.AddRange(_machines.Tags().Where(t => t.Text != "main valve")); // that one hangs over the cock behind it, as the camera sees it
+            if (_game.Find("main") is { } main) _machineTags.Add(new(Middle(main) + new Vector3(0.45f, 0.25f, 0.45f), "main valve", Ui.Colours.Accent, 1));
+            if (_game.Find("cock") is { } cock) _machineTags.Add(new(Middle(cock) + Vector3.Up * 0.5f, "filling cock", Ui.Colours.Dim, 0));
+            foreach (var errand in _game.Errands)
+                if (_sim.Entities.Get(errand.Thing) is { Alive: true } thing) _machineTags.Add(new(Middle(thing) + Vector3.Up * 0.7f, $"{TitleOf(thing)}: {(errand.Fault != "" ? "to be mended" : errand.Opening == 0 ? "to be shut" : $"to {errand.Opening / 10} %")}", Ui.Colours.Aim, 2));
+            foreach (var agent in _sim.Agents) _machineTags.Add(new(new Vector3(agent.Cell.X + 0.5f, agent.Cell.Y + 2.1f, agent.Cell.Z + 0.5f), agent.Name, Ui.Colours.Text, 1));
             foreach (var fire in _game.Of("firebox")) if (!fire.Broken) _machineTags.Add(new(Middle(fire.Entity!) + Vector3.Down * 0.3f, "firebox", Ui.Colours.Text, 1));
             foreach (string name in new[] { SteamDefs.SmallEngine, SteamDefs.NewEngine })
                 foreach (var engine in _game.Of(name))

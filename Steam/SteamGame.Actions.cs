@@ -6,7 +6,7 @@ namespace Steam;
 public sealed partial class SteamGame
 {
     public static readonly Reason NoCoal = new("there is no coal in the box"), GrateFull = new("there is coal enough on it"), NotNow = new("not now"),
-        NotOffered = new("nobody has offered that"), NoMoney = new("there is not enough money");
+        NotOffered = new("nobody has offered that"), NoMoney = new("there is not enough money"), WaterEnough = new("there is water enough in the boiler; the pump does the rest");
 
     private readonly List<(int Agent, int Since)> _workers = new();
 
@@ -30,10 +30,13 @@ public sealed partial class SteamGame
         return Reason.None;
     }
 
-    /// <summary>How far a valve, a damper or an engine is open, 0 to 1000.</summary>
+    /// <summary>How far a valve, a damper or an engine is to be open, 0 to 1000. A player alone sets it at once; later somebody goes there and does it (SteamGame.Errands.cs).</summary>
     public Reason SetOpening(Entity thing, int opening)
     {
         if (Sim.Machines.Of(thing)?.Node is not { } node || Customers.Any(c => c.Thing == thing)) return NotNow;
+        // Cold water from the street into a boiler that is half full and hot would only kill the fire's work.
+        if (thing.Def.Name == SteamDefs.Cock && opening > 0 && WaterLevel > 550) return WaterEnough;
+        if (_workers.Count > 0 && Phase == SteamPhase.Day) return Send(new(thing.Id, "", opening));
         node.Opening = opening;
         return Reason.None;
     }
@@ -42,21 +45,31 @@ public sealed partial class SteamGame
 
     /// <summary>Somebody can be hired as soon as the first money has come in.</summary>
     public bool CanHire => _workers.Count == 0 && _customers.Any(c => c.Served >= 60);
+    /// <summary>A second one can be had from the second day on.</summary>
+    public bool CanHireAnother => _workers.Count == 1 && Day > 1 && Phase == SteamPhase.Day;
+    public const string Stoker = "Ada", Helper = "Emil";
 
     /// <summary>A stoker comes: from now on coal and ashes are carried without the player.</summary>
     public Reason Hire()
     {
-        if (!CanHire) return NotNow;
-        var agent = Sim.Spawn("Ada", World.Markers["stoker"].Cell);
+        if (!CanHire && !CanHireAnother) return NotNow;
+        bool first = _workers.Count == 0;
+        var agent = Sim.Spawn(first ? Stoker : Helper, World.Markers[first ? "stoker" : "fitter"].Cell);
         Sim.Crew.Enlist(agent);
         _workers.Add((agent.Id, Day));
         TendFires();
-        Say("Ada takes the shovel. Coal and ashes look after themselves from now on.", agent.Cell);
+        Say(first ? "Ada takes the shovel. She stokes, carries the ashes and sets the valves for you: one thing after the other." : "Emil has come: four hands from now on.", agent.Cell);
         return Reason.None;
     }
 
     /// <summary>Nobody goes down into the yard for fewer scuttles of ash than this; a pan holds 20.</summary>
     private const int AshTrip = 8;
+
+    /// <summary>
+    /// The stoker puts on fresh coal when there is no more than this on the grate, and so many scuttles at once. That is half a minute of a full fire: whoever sends the only
+    /// stoker down into the yard at a busy hour sees it on the needle.
+    /// </summary>
+    private const int LowFire = 1, FreshCoal = 2;
 
     /// <summary>Every fire gets its coal and every pan is emptied, also those built later.</summary>
     private void TendFires()
@@ -65,7 +78,7 @@ public sealed partial class SteamGame
         var (coal, ash) = (World.EntityDefs["coal"], World.EntityDefs["ash"]);
         if (Find("coal") is { } box)
             foreach (var fire in Of("firebox").ToList())
-                if (!Sim.Crew.Hauls.Any(h => h.Good == coal.Name && h.To.EntityId == fire.Id)) Sim.Crew.Add(coal, 3, box, fire.Entity!, 2, keep: true);
+                if (CoalOn(fire.Entity!) <= LowFire && !Sim.Crew.Hauls.Any(h => h.Good == coal.Name && h.To.EntityId == fire.Id)) Sim.Crew.Add(coal, FreshCoal, box, fire.Entity!, 2);
         if (Find("ashes") is { } heap)
             foreach (var pan in Of("ash_pan").ToList())
                 if (Sim.Machines.CountOf(pan.Entity!, ash) is >= AshTrip and var lies && !Sim.Crew.Hauls.Any(h => h.Good == ash.Name && h.From.EntityId == pan.Id)) Sim.Crew.Add(ash, lies, pan.Entity!, heap, 1);
