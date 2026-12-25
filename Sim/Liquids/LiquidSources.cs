@@ -318,12 +318,16 @@ public sealed class LiquidSources
     /// </summary>
     internal void StandAgain(List<Standing> all)
     {
-        foreach (var (c, source, amount) in all)
+        // (Counted when all of it stands: should something that listens in throw before, the room is put back and nothing was taken.)
+        var over = new int[all.Count];
+        for (int i = 0; i < over.Length; i++)
         {
+            var (c, source, amount) = all[i];
             var (mat, there) = _world.GetFill(c);
-            if (_world.IsFullSolid(c) || _world.ClaimedByMover(c) || there > 0 && mat != source.Liquid) source.Taken += amount;
+            if (_world.IsFullSolid(c) || _world.ClaimedByMover(c) || there > 0 && mat != source.Liquid) over[i] = amount;
             else if (there < amount) _world.SetFill(c, source.Liquid, amount);
         }
+        for (int i = 0; i < over.Length; i++) all[i].Source.Taken += over[i];
     }
 
     // ---- ground that takes up liquid ----

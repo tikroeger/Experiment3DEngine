@@ -148,7 +148,11 @@ public sealed class RoomSim
                 foreach (var e in things) World.Entities.Unplace(e);
                 names = TakeNames(r, r.Variants.GetValueOrDefault(before), owed);
                 if (kept != null) there = kept.Things.Where(s => World.Entities.Get(s.Thing) is { Placement: EntityPlacement.None }).ToList();
-                stands = Build(World, r, variant, kept, id => World.Entities.Get(id), owed);
+                if (Build(World, r, variant, kept, id => World.Entities.Get(id), owed))
+                {
+                    if (sea.Count > 0) _sim.Liquids.StandAgain(sea);
+                    stands = true;
+                }
             }
             finally
             {
@@ -168,7 +172,6 @@ public sealed class RoomSim
                 }
             }
             if (!stands) return;
-            if (sea.Count > 0) _sim.Liquids.StandAgain(sea);
             if (!_states.TryGetValue(room, out var state)) state = _states[room] = new State();
             state.Away.Remove(variant);
             state.Away[before] = old;
