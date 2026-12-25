@@ -31,7 +31,7 @@ public sealed class StoreysSite
         PlantFaults.AddTo(Sim);
         Sim.Machines.Add(new MachineDef("box") { Slots = 6 });
         // What is left of the steam goes into the open at the top of its pipe, and the water with it.
-        var head = new NetworkNodeDef("exhaust_head", 0, NetworkPortDef.Through(PlantKit.Steam), NetworkPortDef.Vent(PlantKit.Steam, Int3.Up)) { Link = new(200) };
+        var head = PlantKit.ExhaustHead();
         Sim.Networks.Catalog.AddNode(head);
         Sim.Machines.Add(new MachineDef("exhaust_head") { Node = head });
         // Water for the large boiler comes from the town, so that the hall runs by itself.

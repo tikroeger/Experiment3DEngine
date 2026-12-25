@@ -124,17 +124,57 @@ public static partial class SteamProps
             b.Rod(Brass, new(-1f, 0.5f, 0), new(-0.94f, 0.5f, 0), 0.34f, 28);
             b.Rod(Copper, new(0.84f, 0.5f, 0), new(1f, 0.5f, 0), 0.11f, 20);
             b.Rod(Brass, new(0.95f, 0.5f, 0), new(1f, 0.5f, 0), 0.17f, 20);
-            // The gauge for the vacuum, on top where one sees it.
-            b.Rod(Brass, new(0, 0.90f, 0.10f), new(0, 1.02f, 0.10f), 0.018f, 8);
-            Dial(b, new(0, 1.10f, 0.12f), 0.11f, good: 0.14f, red: false);
+            // The gauge for the vacuum, on top where one sees it, and large: it is what one goes by.
+            b.Rod(Brass, new(0, 0.90f, 0.10f), new(0, 1.02f, 0.14f), 0.026f, 10);
+            Dial(b, new(0, 1.19f, 0.16f), 0.20f, good: 0.14f, red: false);
         }));
         // To the left of the middle: less than the air outside.
-        model.With(Needle(new(0, 1.10f, 0.145f), 0.095f), (n, s, t) => Point(n, 0.5f - 0.42f * s["vacuum"] + 0.004f * Mathf.Sin(t * 7)));
+        model.With(Needle(new(0, 1.19f, 0.195f), 0.17f), (n, s, t) => Point(n, 0.5f - 0.42f * s["vacuum"] + (0.004f + 0.02f * s.Seen("air_leak")) * Mathf.Sin(t * 7)));
+        return DrawsAir(model, new(-0.94f, 0.5f, 0), 0.34f);
+    }
+
+    /// <summary>
+    /// Shows "air_leak" at a flange around X: threads of red wool are tied to it, as the crews did it. They hang while it is tight, and are drawn to the gap and flutter when it takes in air; then pale streaks run
+    /// into it from all sides as well. Steam blows out of a leak and this goes in, so the two are not taken for one another.
+    /// </summary>
+    private static SteamModel DrawsAir(SteamModel model, Vector3 at, float radius)
+    {
+        const int threads = 7;
+        for (int i = 0; i < threads; i++)
+        {
+            float angle = Mathf.Lerp(-2.0f, 2.0f, i / (threads - 1f)); // from the top to both sides
+            var way = new Vector3(0, Mathf.Cos(angle), Mathf.Sin(angle));
+            float own = i * 1.7f;
+            var thread = Part($"Thread{i}", b => PropKit.Curve(b, b.Paint(new(0.75f, 0.10f, 0.07f), 0.9f), 0.011f, default, new(0, -0.07f, 0.008f), new(0, -0.15f, 0)), at + way * (radius + 0.012f));
+            model.With(thread, (n, s, t) =>
+            {
+                // Hanging it points down; drawn in it lies along the pipe towards the gap.
+                float drawn = Mathf.Clamp(1.6f * s.Seen("air_leak"), 0, 1);
+                n.Rotation = new(0, 0, -(1.35f * drawn + (0.05f + 0.22f * drawn) * Mathf.Sin(t * (2 + 21 * drawn) + own)));
+            });
+        }
+        const int streaks = 9;
+        for (int i = 0; i < streaks; i++)
+        {
+            float angle = Mathf.Tau * i / streaks, own = i * 0.37f;
+            var way = new Vector3(0, Mathf.Cos(angle), Mathf.Sin(angle));
+            var paint = new StandardMaterial3D { AlbedoColor = new(0.92f, 0.94f, 0.96f, 0), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
+            var streak = new MeshInstance3D { Name = $"Streak{i}", Mesh = ModelKit.Box(paint, new(0.006f, 0.24f, 0.006f), 0.002f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
+            model.With(streak, (n, s, t) =>
+            {
+                float seen = s.Seen("air_leak"), on = Mathf.PosMod(t * (0.9f + 1.3f * seen) + own, 1);
+                n.Visible = seen > 0;
+                paint.AlbedoColor = paint.AlbedoColor with { A = (0.15f + 0.35f * seen) * Mathf.Sin(on * Mathf.Pi) };
+                var from = at + way * (radius + 0.42f) + Vector3.Right * 0.16f;
+                n.Transform = new(new Basis(Vector3.Right, angle) * new Basis(Vector3.Back, 0.35f), from.Lerp(at + way * (radius + 0.02f), on * on));
+            });
+        }
         return model;
     }
 
     /// <summary>
-    /// An air pump on one cell: a stout barrel with its rod, moved by a crank at the shaft behind it or by a motor. Water from -X to +X at half a metre.
+    /// An air pump on one cell: a broad dark red barrel under an open hood in which one sees the bucket go up and down, moved by a crank at the shaft behind it or by a motor.
+    /// Nothing else is as broad and as low, so it is not taken for a steam pump, which is slim, green and has its steam cylinder on top. Water from -X to +X at half a metre.
     /// </summary>
     public static SteamModel AirPump(bool electric)
     {
@@ -143,24 +183,26 @@ public static partial class SteamProps
         model.With(Part("Body", b =>
         {
             Steps(b, Stone, default, new(0.92f, 0.10f, 0.92f), 2, 0.03f);
-            Turned(b, Green, new(0, 0.10f, 0.12f), default, 32, (0.27f, 0), (0.27f, 0.05f), (0.21f, 0.07f), (0.21f, 0.52f), (0.27f, 0.54f), (0.27f, 0.60f), (0.08f, 0.62f), (0.07f, 0.68f), (0, 0.68f));
-            foreach (float y in new[] { 0.24f, 0.50f }) b.Add(Hoop(Brass, 0.222f, 0.19f, 0.03f, 32), new(0, y, 0.12f));
-            Studs(b, Brass, new(0, 0.70f, 0.12f), Vector3.Up, 0.235f, 12, 0.014f);
+            var red = Stuff.Enamel(Oxblood, 0.34f);
+            Turned(b, red, new(0, 0.10f, 0.13f), default, 40, (0.33f, 0), (0.33f, 0.05f), (0.24f, 0.13f), (0.28f, 0.22f), (0.28f, 0.56f), (0.33f, 0.58f), (0.33f, 0.62f), (0.25f, 0.62f), (0.25f, 0.50f), (0, 0.50f));
+            foreach (float y in new[] { 0.36f, 0.62f }) b.Add(Hoop(Brass, 0.292f, 0.25f, 0.035f, 40), new(0, y, 0.13f));
+            b.Add(Hoop(Brass, 0.335f, 0.25f, 0.018f, 40), new(0, 0.725f, 0.13f));
+            b.Add(ModelKit.Disc(b.Paint(new(0.05f, 0.08f, 0.09f), 0.08f), 0.25f, 0.01f, 0.002f, 32), new(0, 0.61f, 0.13f)); // the water over the bucket
             foreach (int s in new[] { -1, 1 })
             {
-                b.Rod(Copper, new(s * 0.16f, 0.5f, 0.10f), new(s * 0.40f, 0.5f, 0), 0.08f, 16);
+                b.Rod(Copper, new(s * 0.22f, 0.5f, 0.10f), new(s * 0.40f, 0.5f, 0), 0.08f, 16);
                 b.Rod(Copper, new(s * 0.40f, 0.5f, 0), new(s * 0.5f, 0.5f, 0), 0.08f, 16);
                 b.Rod(Brass, new(s * 0.45f, 0.5f, 0), new(s * 0.5f, 0.5f, 0), 0.13f, 18);
                 // Guides for the crosshead.
-                b.Rod(Steel, new(s * 0.13f, 0.70f, 0.12f), new(s * 0.13f, 1.22f, 0.12f), 0.018f, 8);
+                b.Rod(Steel, new(s * 0.13f, 0.62f, 0.12f), new(s * 0.13f, 1.22f, 0.12f), 0.018f, 8);
             }
             b.Add(ModelKit.Box(Green, new(0.34f, 0.06f, 0.10f), 0.015f), new(0, 1.22f, 0.12f));
             if (!electric) return;
             // The motor of about 1900: a ring with its coils and a brush holder.
-            b.Add(ModelKit.Disc(Iron, 0.21f, 0.26f, 0.03f, 28), new(0.12f, shaft, back), AlongX);
-            foreach (float x in new[] { 0.02f, 0.22f }) b.Add(Hoop(Copper, 0.17f, 0.10f, 0.05f, 24), new(x, shaft, back), AlongX);
-            b.Add(ModelKit.Box(Iron, new(0.30f, 0.20f, 0.30f), 0.02f), new(0.12f, 0.20f, back + 0.02f));
-            foreach (float x in new[] { 0.06f, 0.18f }) b.Add(SoftMesh.Ball(Brass, 0.025f, 0.03f, 0.025f, 10), new(x, shaft + 0.24f, back));
+            b.Add(ModelKit.Disc(Iron, 0.24f, 0.28f, 0.03f, 32), new(0.18f, shaft + 0.10f, back + 0.04f), AlongX);
+            foreach (float x in new[] { 0.05f, 0.31f }) b.Add(Hoop(Copper, 0.21f, 0.12f, 0.07f, 28), new(x, shaft + 0.10f, back + 0.04f), AlongX);
+            b.Add(ModelKit.Box(Iron, new(0.34f, 0.34f, 0.24f), 0.02f), new(0.18f, 0.24f, back + 0.02f));
+            foreach (float x in new[] { 0.12f, 0.24f }) b.Add(SoftMesh.Ball(Brass, 0.032f, 0.038f, 0.032f, 10), new(x, shaft + 0.37f, back + 0.04f));
         }));
         const float throwOf = 0.09f;
         model.With(Part("Wheel", b =>

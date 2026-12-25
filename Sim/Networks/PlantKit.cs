@@ -149,6 +149,27 @@ public static class PlantKit
     }
 
     /// <summary>
+    /// An engine of the kit built smaller or larger, for a boiler of another size: every stroke takes and gives <paramref name="part"/> / <paramref name="of"/> as much, and its flywheel is that much
+    /// lighter or heavier. Pressures, speeds, what it makes out of its steam and how long it takes to get going are as they were. (All goes by whole units: a very small one loses up to one of work in every step.) Give it to <see cref="NetworkCatalog.AddNode"/> before the kit, and the machine of that name is built with it.
+    /// </summary>
+    /// <param name="exhaustToWorld">Its steam goes out into the cell above it, without a pipe.</param>
+    public static NetworkNodeDef InSize(NetworkNodeDef engine, int part, int of, bool exhaustToWorld = false)
+    {
+        if (part < 1 || of < 1) throw new ArgumentOutOfRangeException(nameof(part));
+        int Scaled(int amount, string what) => (long)amount * part % of == 0 ? checked((int)((long)amount * part / of))
+            : throw new ArgumentException($"{engine.Name} at {part}/{of}: {amount} {what} a stroke do not come out whole");
+        var sized = engine with { UsesHeat = Scaled(engine.UsesHeat, "of heat") };
+        for (int p = 0; p < engine.Ports.Count; p++)
+        {
+            var port = engine.Ports[p];
+            port = port with { Amount = Scaled(port.Amount, port.Medium), Flywheel = (int)((long)port.Flywheel * part / of), Capacity = (int)((long)port.Capacity * part / of), MaxRate = port.MaxRate == 0 ? 0 : Math.Max(1, (int)((long)port.MaxRate * part / of)) };
+            if (exhaustToWorld && port is { Role: NetworkPortRole.Output, Medium: Steam }) port = port with { World = true, UpTo = 0, Kind = null };
+            sized = sized.With(p, port);
+        }
+        return sized;
+    }
+
+    /// <summary>
     /// The engines of <see cref="AddWorksTo"/>. A slide engine is small and cheap and wastes steam, most of all at half load. A mill engine is the thriftiest with one cylinder and at every load, large and slow. A fast
     /// engine is up to speed in two seconds, for lamps that all want light at once. The three cylinders are put in a row, each with its steam pipe to the next: high and low are a compound engine, with the middle one it is
     /// triple expansion, and that is what high pressure is for. A great turbine is for full load and a very good vacuum.

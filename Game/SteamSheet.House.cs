@@ -83,8 +83,8 @@ public sealed partial class SteamSheet
         // Steam along under the roof and down to the small cylinder; the spent steam goes away through the floor.
         Put(SteamProps.SteamPipe(0.13f, V(6.3f, 10.73f, 2.9f), V(7.4f, 10.73f, 2.9f), V(7.4f, 12.3f, 2.9f), V(15.5f, 12.3f, 2.9f), V(15.5f, 12.3f, 7.16f), V(15.5f, 8.2f, 7.16f), V(14.7f, 8.2f, 7.16f)), 0, 0, 0);
         Put(SteamProps.SteamPipe(0.24f, V(12.5f, 8.0f, 5.65f), V(12.5f, 8.0f, 3.4f), V(11.5f, 8.0f, 3.4f), V(11.5f, 2.05f, 3.4f)), 0, 0, 0);
-        Put(SteamProps.SteamPipe(0.10f, V(1.3f, 7.9f, 9.6f), V(1.3f, 7.9f, 1.35f), V(19f, 7.9f, 1.35f)), 0, 0, 0);
-        Put(SteamProps.SteamPipe(0.07f, V(1.3f, 7.6f, 9.6f), V(1.3f, 7.6f, 1.30f), V(19f, 7.6f, 1.30f)), 0, 0, 0);
+        Put(SteamProps.SteamPipe(0.10f, V(1.3f, 1.95f, 10.4f), V(1.3f, 7.9f, 10.4f), V(1.3f, 7.9f, 1.35f), V(20.3f, 7.9f, 1.35f), V(20.3f, 1.95f, 1.35f)), 0, 0, 0);
+        Put(SteamProps.SteamPipe(0.07f, V(1.3f, 1.95f, 10.1f), V(1.3f, 7.6f, 10.1f), V(1.3f, 7.6f, 1.30f), V(20.0f, 7.6f, 1.30f), V(20.0f, 1.95f, 1.30f)), 0, 0, 0);
         // The rails of the crane: along the wall, and in front, where the wall is left out, on posts.
         foreach (float z in new[] { 1.2f, 9.55f }) Put(SteamHall.Girder(wide - 0.2f), 1 + wide / 2f, 13.2f, z);
         Posts(Ground, 13.2f - Ground, (1.4f, 9.55f), (20.6f, 9.55f));
@@ -163,16 +163,24 @@ public sealed partial class SteamSheet
         // Pipes wherever there is room.
         Put(SteamProps.SteamPipe(0.11f, V(0.1f, 4.75f, 1.6f), V(6.2f, 4.75f, 1.6f), V(6.2f, 4.75f, 2.6f), V(6.2f, 3.75f, 2.6f)), 0, 0, 0);
         Put(SteamProps.SteamPipe(0.16f, V(3.45f, 3.35f, 2.0f), V(3.45f, 3.35f, 1.60f), V(3.45f, 2.05f, 1.60f), V(3.45f, 2.05f, 1.15f)), 0, 0, 0);
-        Put(SteamProps.SteamPipe(0.09f, V(0.1f, 4.45f, 1.55f), V(8.9f, 4.45f, 1.55f)), 0, 0, 0);
-        Put(SteamProps.SteamPipe(0.08f, V(8.0f, 1.5f, 1.95f), V(8.75f, 1.5f, 1.95f), V(8.75f, 1.5f, 1.0f), V(8.75f, 4.2f, 1.0f), V(6.8f, 4.2f, 1.0f)), 0, 0, 0);
+        Put(SteamProps.SteamPipe(0.09f, V(0.1f, 5.16f, 1.55f), V(9.0f, 5.16f, 1.55f)), 0, 0, 0);
+        Put(SteamProps.SteamPipe(0.08f, V(8.0f, 1.5f, 1.95f), V(8.75f, 1.5f, 1.95f), V(8.75f, 1.5f, 1.0f), V(8.75f, 5.6f, 1.0f)), 0, 0, 0);
         Put(SteamProps.SteamPipe(0.06f, V(7.2f, 1.5f, 1.95f), V(7.0f, 1.5f, 1.95f), V(7.0f, 1.5f, 1.02f), V(6.6f, 1.5f, 1.02f)), 0, 0, 0);
-        foreach (int i in new[] { 0, 1, 2 }) Put(SteamProps.SteamPipe(0.05f, V(0.1f, 4.95f - 0.16f * i, 0.62f), V(8.9f, 4.95f - 0.16f * i, 0.62f)), 0, 0, 0);
+        foreach (int i in new[] { 0, 1, 2 }) Put(SteamProps.SteamPipe(0.05f, V(0.1f, 4.95f - 0.16f * i, 0.62f), V(9.0f, 4.95f - 0.16f * i, 0.62f)), 0, 0, 0);
         Put(SteamProps.SteamPump(), 7.5f, 1, 1.95f);
         Put(SteamProps.SteamPump(), 7.5f, 1, 3.45f);
+        // The front one draws from the bilge and gives to the deck; both pipes go on beyond the cut or the floor, so that none ends in the air.
+        Put(SteamProps.SteamPipe(0.06f, V(7.0f, 1.5f, 3.45f), V(6.75f, 1.5f, 3.45f), V(6.75f, 0.95f, 3.45f)), 0, 0, 0);
+        Put(SteamProps.SteamPipe(0.06f, V(8.0f, 1.5f, 3.45f), V(9.0f, 1.5f, 3.45f)), 0, 0, 0);
+        // On the left what is left of the floor: the heater for the feed water, and a small boiler for the harbour.
+        Put(SteamProps.UprightBoiler(), 1.95f, 1, 3.55f);
+        Put(SteamProps.ExhaustHeater(), 1.75f, 1, 1.1f);
+        Put(SteamProps.SteamPipe(0.06f, V(1.25f, 1.5f, 1.1f), V(0.75f, 1.5f, 1.1f), V(0.75f, 1.5f, 0.7f), V(0.75f, 2.9f, 0.7f)), 0, 0, 0);
+        Put(SteamProps.SteamPipe(0.06f, V(2.25f, 1.5f, 1.1f), V(2.45f, 1.5f, 1.1f)), 0, 0, 0);
         Put(SteamProps.StopValve(), 1.6f, 3.6f, 0.9f);
         foreach (float x in new[] { 2.2f, 5.2f, 8.0f }) Put(SteamHall.Sconce(1.0f), x, 4.15f, 0.42f);
         Put(SteamHall.Pendant(0.5f, 2.0f, shadows: true), 8.9f, 5.3f, 3.4f);
         Put(CharacterModel.Create(Worker(new(0.10f, 0.14f, 0.20f))), 5.2f, 1, 3.95f, 200);
-        Put(CharacterModel.Create(Worker(new(0.30f, 0.20f, 0.13f))), 7.5f, up, 1.0f, 20);
+        Put(CharacterModel.Create(Worker(new(0.30f, 0.20f, 0.13f))), 7.6f, up, 1.12f, 20);
     }
 }
