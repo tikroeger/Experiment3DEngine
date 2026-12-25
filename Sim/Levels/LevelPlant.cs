@@ -32,6 +32,7 @@ public static class LevelPlant
         var rest = new List<LevelObject>();
         var hauls = new List<LevelObject>(); // last, for they name things that may be listed after them
         int loads = level.World.LoadCount;
+        using var telling = level.World.Telling();
         foreach (var obj in level.ObjectsToBuild())
         {
             if (level.World.LoadCount != loads) break;

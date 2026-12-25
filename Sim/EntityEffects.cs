@@ -83,7 +83,7 @@ public sealed partial class Simulation
         World.Loaded += () =>
         {
             foreach (var e in store.All)
-                if (e.Def.ShinesAsItBurns) RefreshEffects(e);
+                if (e.Def.ShinesAsItBurns || e.Placement == EntityPlacement.None && e.Def.IsLamp) RefreshEffects(e);
         };
         foreach (var e in store.All) RefreshEffects(e);
     }
@@ -116,6 +116,12 @@ public sealed partial class Simulation
             if (held[i].Def.IsLamp) RefreshEffects(held[i]);
     }
 
+    /// <summary>The light of something that has begun to fly, has come into another cell on its way, or flies no more.</summary>
+    internal void RefreshFlying(Entity e)
+    {
+        if (e.Def.IsLamp) RefreshEffects(e);
+    }
+
     /// <summary>The same for everybody, when a file has replaced the agents.</summary>
     private void RefreshCarried()
     {
@@ -134,7 +140,8 @@ public sealed partial class Simulation
         }
 
         bool held = e.Placement == EntityPlacement.Held;
-        if (!e.Alive || !(held || e.Placement is EntityPlacement.Cells or EntityPlacement.Face)) return;
+        var flying = e.Placement == EntityPlacement.None && e.Def.IsLamp ? _flights?.CellOf(e.Id) : null;
+        if (!e.Alive || !(held || flying != null || e.Placement is EntityPlacement.Cells or EntityPlacement.Face)) return;
         if (held && !e.Def.IsLamp) return;
         // A lamp in the world or in a hand, lit or not, is what brings the light map into being.
         if (e.Def.IsLamp && _lights == null)
@@ -151,6 +158,11 @@ public sealed partial class Simulation
             if (bearer.Lamps?.Map != _lights) bearer.Lamps = new CarriedLamps(_lights);
             bearer.Lamps!.Ids.Add(id);
             _effects[e.Id] = (place, null, MaterialTable.Air, 0, id, bearer);
+            return;
+        }
+        if (flying is { } passing)
+        {
+            if (radius > 0) _effects[e.Id] = (passing, null, MaterialTable.Air, 0, _lights!.AddLamp(passing, radius, intensity), null);
             return;
         }
         if (SwitchedOff(e)) return;

@@ -336,4 +336,40 @@ public class MoverTripTests
         }
         Assert.InRange(Ride(true) - Ride(false), -6, 6);
     }
+
+    [Fact]
+    public void WhoIsStuckBetweenTwoStopsGivesUpAfterTwoMinutesAndStaysThere()
+    {
+        var (sim, lift) = Lift();
+        var a = sim.Spawn("a", new(2, 1, 5));
+        var goal = new Int3(12, 6, 5);
+        var failed = new List<(Int3, Reason)>();
+        sim.Movers.TripFailed += (_, to, why) => failed.Add((to, why));
+        Assert.True(sim.OrderMove(a, goal));
+        Until(sim, () => sim.Movers.TripOf(a)?.Stage == TripStage.Riding && !lift.InGrid);
+        Run(sim, 30);
+        sim.Movers.Stop(lift);
+        Run(sim, MoverSim.MaxTripWait - 60);
+        Assert.Empty(failed);
+        sim = Load(Save(sim)); // in the middle of the wait
+        lift = sim.Movers.Find("lift")!;
+        a = sim.Agents[0];
+        sim.Movers.TripFailed += (_, to, why) => failed.Add((to, why));
+        Run(sim, 120);
+        Assert.Equal((goal, Reason.WaitedTooLong), Assert.Single(failed));
+        Assert.Null(sim.Movers.TripOf(a));
+        Assert.Contains(a.Id, lift.Riders);
+        // It can be told again, and then goes on with the lift.
+        Assert.True(sim.OrderMove(a, goal));
+        sim.Movers.Start(lift);
+        Until(sim, () => a.Cell == goal);
+
+        // A ride of more than two minutes is no wait.
+        (sim, lift) = Lift(with: s => s with { Speed = 30 });
+        a = sim.Spawn("a", new(2, 1, 5));
+        sim.Movers.TripFailed += (_, to, why) => failed.Add((to, why));
+        Assert.True(sim.OrderMove(a, goal));
+        Assert.InRange(Until(sim, () => a.Cell == goal, 20000), MoverSim.MaxTripWait + 600, 20000);
+        Assert.Single(failed);
+    }
 }

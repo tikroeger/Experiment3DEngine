@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Sim;
 using Sim.Levels;
 
@@ -27,18 +26,8 @@ public class LevelReviewTests
     }
 
     /// <summary>Runs something that must come to an end on its own.</summary>
-    private static void Within(int seconds, Action work)
-    {
-        Exception? failure = null;
-        var thread = new Thread(() =>
-        {
-            try { work(); }
-            catch (Exception e) { failure = e; }
-        }) { IsBackground = true };
-        thread.Start();
-        Assert.True(thread.Join(seconds * 1000), $"still running after {seconds} s");
-        if (failure != null) throw new Exception(failure.GetType().Name + ": " + failure.Message, failure);
-    }
+    private static void Within(int seconds, Action work) =>
+        WorkTime.Limit(seconds, work, () => $"still running after {seconds} s of work");
 
     // ---- saves ----
 
@@ -192,13 +181,13 @@ public class LevelReviewTests
         var w = NewWorld();
         w.Zones.Set(new Zone("map", new[] { Box(0, 0, 0, side - 1, 255, side - 1) }));
         long before = GC.GetAllocatedBytesForCurrentThread();
-        var clock = Stopwatch.StartNew();
+        var clock = WorkTime.StartNew();
         var found = new List<Zone>();
         w.Zones.At(new(1, 1, 1), found);
         long megabytes = (GC.GetAllocatedBytesForCurrentThread() - before) >> 20;
         Assert.Single(found);
         Assert.True(megabytes < 64, $"the first lookup took {megabytes} MB");
-        Assert.True(clock.ElapsedMilliseconds < 3000, $"the first lookup took {clock.ElapsedMilliseconds} ms");
+        Assert.True(clock.Milliseconds < 3000, $"the first lookup took {clock.Milliseconds} ms");
     }
 
     [Fact]

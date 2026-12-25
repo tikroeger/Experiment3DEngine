@@ -312,8 +312,11 @@ public sealed partial class NetworkSim
         }
     }
 
-    /// <summary>More heat than this no network can have, whatever its size; of a damaged file the rest is let go, so that the sums of a game that goes on from it stay readable.</summary>
-    private const long MostHeat = 1L << 50;
+    /// <summary>
+    /// Of a damaged file that says there is more heat than this in a network or a buffer the rest is let go (and booked as vented), so that the next save
+    /// can be read again. Two hundred thousand cells of water in the largest volume and the heaviest walls, at the greatest heat, are below it.
+    /// </summary>
+    private const long MostHeat = 1L << 58;
     private readonly List<Net> _converted = new();
 
     /// <summary>

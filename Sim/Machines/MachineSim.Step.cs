@@ -31,11 +31,16 @@ public sealed partial class MachineSim
                 _unwired = true; // a pipe that a gauge was waiting for
                 Wire();
             }
+            List<Entity>? apart = null;
             for (int i = 0; i < _all.Count; i++)
             {
-                if (relaid && _all[i].Joined && _all[i].Type != null) LookForLost(_all[i]);
-                StepOne(_all[i]);
+                var m = _all[i];
+                if (relaid && m.Joined && m.Type != null) LookForLost(m);
+                // One of these that is broken all the same has lost a piece, here or before it was moved.
+                if (m is { Broken: true, Def.FallsApart: true, Entity: { } e }) (apart ??= new()).Add(e);
+                else StepOne(m);
             }
+            if (apart != null) foreach (var e in apart) Destroy(e);
             for (int i = _homeless.Count - 1; i >= 0; i--)
                 if (Spill(_homeless[i])) Forget(_homeless[i]);
             // The rules of a scenario know it before anybody is told anything, and so could save.

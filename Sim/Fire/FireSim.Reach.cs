@@ -59,9 +59,9 @@ public sealed partial class FireSim
     /// needs air. For a block the open neighbours, for a half block its own cell, for a thin
     /// wall or floor both sides, for fill its own cell or, if that is full to the brim, the one
     /// above; for an entity the cells it stands in or, on a face, the side it is mounted on, and for
-    /// one that is carried the cell of its bearer's head.
+    /// one that is carried the cell of its bearer's head. <paramref name="side"/> leaves out one side of a thin piece.
     /// </summary>
-    private void AirCells(FireTarget t, Entity? entity, List<Int3> into)
+    private void AirCells(FireTarget t, Entity? entity, List<Int3> into, FaceSide side = FaceSide.Both)
     {
         switch (t.Part)
         {
@@ -98,8 +98,8 @@ public sealed partial class FireSim
                 {
                     foreach (var f in _world.Entities.FacesOf(entity))
                     {
-                        if (entity.Side != FaceSide.Negative) AddOnce(f.Cell);
-                        if (entity.Side != FaceSide.Positive) AddOnce(f.Opposite);
+                        if (entity.Side != FaceSide.Negative && side != FaceSide.Negative) AddOnce(f.Cell);
+                        if (entity.Side != FaceSide.Positive && side != FaceSide.Positive) AddOnce(f.Opposite);
                     }
                 }
                 else
@@ -109,8 +109,8 @@ public sealed partial class FireSim
                 into.Sort(static (a, b) => a.Y != b.Y ? b.Y.CompareTo(a.Y) : a.Z != b.Z ? a.Z.CompareTo(b.Z) : a.X.CompareTo(b.X));
                 break;
             default:
-                AddOnce(t.Cell);
-                AddOnce(new FaceRef(t.Cell, t.Axis).Opposite);
+                if (side != FaceSide.Negative) AddOnce(t.Cell);
+                if (side != FaceSide.Positive) AddOnce(new FaceRef(t.Cell, t.Axis).Opposite);
                 break;
         }
 
@@ -131,10 +131,10 @@ public sealed partial class FireSim
         return (int)Math.Min(sum, int.MaxValue);
     }
 
-    private bool HasAir(FireTarget t, Flammability burn, Entity? entity)
+    private bool HasAir(FireTarget t, Flammability burn, Entity? entity, FaceSide side)
     {
         var air = Rent();
-        AirCells(t, entity, air);
+        AirCells(t, entity, air, side);
         bool any = false;
         foreach (var c in air) any |= Displaced(c) < burn.ChokeAt * World.GasScale;
         Return(air);
@@ -184,10 +184,12 @@ public sealed partial class FireSim
 
     /// <summary>
     /// Everything of a kind that can burn that is in a cell or on one of its faces; with
-    /// <paramref name="neighbours"/> also the blocks and the fill below that border on it.
+    /// <paramref name="neighbours"/> also the blocks and the fill below that border on it. Added to
+    /// what the list holds; what was found from another cell is added again, as it may show this one another side.
     /// </summary>
     private void Exposed(Int3 p, List<FireTarget> into, bool neighbours)
     {
+        int first = into.Count;
         if (_cursor.Find(p) is { } own)
         {
             int i = World.LocalIndex(p);
@@ -225,7 +227,7 @@ public sealed partial class FireSim
         {
             if (e.Def.Burn == null) return;
             var t = FireTarget.Of(e);
-            if (!into.Contains(t)) into.Add(t);
+            if (into.IndexOf(t, first) < 0) into.Add(t);
         }
     }
 
@@ -238,7 +240,7 @@ public sealed partial class FireSim
         {
             if (f.Choked || !Resolve(t, out var burn, out ushort mat, out _, out var entity) || mat != f.Mat || !burn.LightsGas) continue;
             air.Clear();
-            AirCells(t, entity, air);
+            AirCells(t, entity, air, SideNow(t, f, entity));
             if (IsHeld(entity) && !air.Contains(f.Cell)) air.Add(f.Cell); // what lies on the ground too
             into.AddRange(air);
         }
@@ -275,7 +277,7 @@ public sealed partial class FireSim
             {
                 if (!Resolve(t, out var burn, out ushort mat, out _, out var entity) || mat != f.Mat || burn.LightRadius == 0) continue;
                 if (entity is { Def.BurnsInHand: true }) continue; // a lamp: see Simulation.LightOf
-                Add(PlaceOf(t, entity), burn.LightRadius, burn.LightIntensity);
+                Add(CellOf(t, f, entity), burn.LightRadius, burn.LightIntensity);
             }
             if (Gas is { BurningCount: > 0 } gas)
                 foreach (var flame in gas.Burning)

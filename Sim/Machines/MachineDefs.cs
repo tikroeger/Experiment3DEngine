@@ -177,3 +177,7 @@ public static class Turning
     /// <summary>One step in the direction something faces: 0 north (−z), 1 east, 2 south, 3 west.</summary>
     public static Int3 Ahead(int rotation) => (rotation & 3) switch { 0 => new(0, 0, -1), 1 => new(1, 0, 0), 2 => new(0, 0, 1), _ => new(-1, 0, 0) };
 }
+
+/// <summary>What a machine has suffered: what is kept of it while it is not there, so that it comes back as it was.</summary>
+/// <param name="Lost">Per part: has it burst? Empty if none has.</param>
+internal sealed record MachineWear(int Damage, bool Broken, bool[] Lost);

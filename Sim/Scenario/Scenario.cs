@@ -39,6 +39,8 @@ public enum ScenarioEventKind : byte
     Entity,
     /// <summary>The progress of an objective changed. Name is the objective, Value the progress, Old what it was.</summary>
     Progress,
+    /// <summary>Something happened to a trap. Name is the trap, Value the <see cref="TrapNewsKind"/>, Text its name in lower case (see Scenario.Traps.cs).</summary>
+    Trap,
 }
 
 /// <summary>Something that happened, with a small payload. Agent is an agent id, or -1.</summary>
@@ -46,7 +48,7 @@ public readonly record struct ScenarioEvent(ScenarioEventKind Kind, string Name,
 
 public enum ScenarioOutcome : byte { None, Won, Lost }
 
-internal enum NameKind { Flag, Counter, Text, Zone, Probe, Timer, Trigger, Objective, Stage, Action, Condition, Evaluator, Good, Building }
+internal enum NameKind { Flag, Counter, Text, Zone, Probe, Timer, Trigger, Objective, Stage, Action, Condition, Evaluator, Good, Building, Trap }
 
 /// <summary>Answers whether a name of some kind exists: the live scenario, or a scenario plus a file being checked.</summary>
 internal interface INames
@@ -221,6 +223,7 @@ public sealed partial class Scenario : INames
         sim.ModeChanged += m => PostFromSim(new ScenarioEvent(ScenarioEventKind.Mode, m == TimeMode.TurnBased ? "turns" : "realtime", Value: m == TimeMode.TurnBased ? 1 : 0));
         AttachSave();
         AttachEntities();
+        AttachTraps();
         sim.World.Reloaded += ResetRun;
         sim.World.Loaded += OnWorldLoaded;
         // The first step after a load is a step like any other: what waited is handled before anybody moves.
@@ -419,6 +422,7 @@ public sealed partial class Scenario : INames
         NameKind.Evaluator => Probes.HasEvaluator(name),
         NameKind.Building => Sim.BuildingIfAny?.DefOf(name) != null,
         NameKind.Good => Sim.World.EntityDefs.TryGet(name, out var good) && good.Carriable,
+        NameKind.Trap => Sim.TrapNamed(name) != null || _loadPending,
         _ => false,
     };
 

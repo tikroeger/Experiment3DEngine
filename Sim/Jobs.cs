@@ -266,6 +266,8 @@ public sealed class WorkOrder
 
     /// <summary>The way ends before the place of work, because the action points do.</summary>
     internal bool Short;
+    /// <summary>On its way there with a lift or another mover, also while it stands waiting for it or rides: see <see cref="Simulation.Movers"/> and <see cref="MoverSim.TripOf"/>.</summary>
+    public bool Away { get; internal set; }
     /// <summary>Its effect is happening right now: whatever ends the job meanwhile is not a failure of it.</summary>
     internal bool Completing;
     /// <summary>Why it was ended while <see cref="Completing"/>.</summary>
@@ -308,6 +310,8 @@ public static class JobNames
     public const string Supply = "supply";
     /// <summary>Working at a planned building until it stands, or at one that is to be taken down until it is gone. See <see cref="Simulation.OrderBuild"/>.</summary>
     public const string Build = "build";
+    /// <summary>Throwing something one carries at a cell, a thing or somebody (whose id is the job's data); see <see cref="Simulation.OrderThrow(Agent, Entity, Int3)"/>.</summary>
+    public const string ThrowAt = "throw at";
 }
 
 /// <summary>The kinds of work a simulation knows, by name.</summary>

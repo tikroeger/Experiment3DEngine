@@ -51,11 +51,28 @@ public sealed partial class World
     {
         var scope = new ActingScope(this, _acting);
         _acting = agent;
+        _scopes++;
         return scope;
     }
 
     internal readonly struct ActingScope(World world, Agent? before) : IDisposable
     {
-        public void Dispose() => world._acting = before;
+        public void Dispose()
+        {
+            world._acting = before;
+            world._scopes--;
+        }
     }
+
+    /// <summary>
+    /// Around every place where the engine calls the game's code before its own work is done, above
+    /// all where an event is raised: until what this returns is disposed of, something is under
+    /// way, and <see cref="Simulation.AtSavePoint"/> waits. Changes nothing about who is acting.
+    /// (<see cref="As"/>, for verbs, jobs and news of the world, does the same by itself.)
+    /// </summary>
+    internal ActingScope Telling() => As(_acting);
+
+    private int _scopes;
+    /// <summary>Is a change being made, or the game's code being called from the middle of something?</summary>
+    internal bool UnderWay => _scopes > 0 || _holding > 0 || _raisingHeld;
 }

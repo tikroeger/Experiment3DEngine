@@ -234,6 +234,48 @@ public class LevelStampTests
         Assert.Equal(level.Routes["east.rounds"].Points, again.Routes["east.rounds"].Points);
     }
 
+    private const string Storey = """
+        level 1
+        size 20 4 6
+        prefab storey
+        size 5 3 5
+        object door 1,0,1 name=left_door
+        object lever 2,0,1 opens=@left_door with=@post
+        object chest 3,0,1 name=chest holds=key,key holds.2.name=spare label="An old chest"
+        object lamp 4,0,1
+        marker post 0,0,0
+        end prefab
+
+        """;
+
+    [Fact]
+    public void ObjectsOfTwoCopiesHaveNamesOfTheirOwn()
+    {
+        var level = LevelReader.Read(Storey + "stamp storey 0,0,0 as=s1\nstamp storey 6,0,0 as=s2 rot=90\nstamp storey 12,0,0");
+        string[] Of(string type, string key) => level.ObjectsOfType(type).Select(o => o.Data.Text(key) ?? "-").ToArray();
+        Assert.Equal(new[] { "s1.left_door", "s2.left_door", "left_door" }, Of("door", "name"));
+        Assert.Equal(new[] { "@s1.left_door", "@s2.left_door", "@left_door" }, Of("lever", "opens"));
+        Assert.Equal(new[] { "-", "-", "-" }, Of("lamp", "name"));
+        Assert.Equal(new[] { "s1.chest", "s2.chest", "chest" }, Of("chest", "name"));
+        Assert.Equal(new[] { "s1.spare", "s2.spare", "spare" }, Of("chest", "holds.2.name"));
+        Assert.Equal(new[] { "-", "-", "-" }, Of("chest", "holds.1.name"));
+        Assert.All(Of("chest", "label"), l => Assert.Equal("An old chest", l));
+        Assert.Empty(level.BrokenReferences());
+        string text = LevelWriter.Write(level);
+        Assert.Equal(text, LevelWriter.Write(LevelReader.Read(text)));
+    }
+
+    [Fact]
+    public void ObjectsKeepSharedNamesIfTheStampSaysSo()
+    {
+        var level = LevelReader.Read(Storey + "stamp storey 0,0,0 as=s1 names=shared\nstamp storey 6,0,0 as=s2 names=shared\nstamp storey 12,0,0 as=s3 names=own");
+        Assert.Equal(new[] { "left_door", "left_door", "s3.left_door" }, level.ObjectsOfType("door").Select(o => o.Data.Text("name")));
+        Assert.Equal(new[] { "@left_door", "@left_door", "@s3.left_door" }, level.ObjectsOfType("lever").Select(o => o.Data.Text("opens")));
+        Assert.Equal(new[] { "s1.post", "s2.post", "s3.post" }, level.ObjectsOfType("lever").Select(o => o.Data.Ref("with")));
+        Assert.Contains("names= goes with as=", Assert.Throws<LevelFormatException>(() => LevelReader.Read(Storey + "stamp storey 0,0,0 names=shared")).Message);
+        Assert.Contains("names=own", Assert.Throws<LevelFormatException>(() => LevelReader.Read(Storey + "stamp storey 0,0,0 as=a names=both")).Message);
+    }
+
     [Fact]
     public void MergeLeavesWhatTheFragmentDoesNotCoverAndReplaceCutsItsWholeBox()
     {

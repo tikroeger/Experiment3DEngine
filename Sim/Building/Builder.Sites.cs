@@ -156,7 +156,7 @@ public sealed partial class Builder
             {
                 if (thing != null)
                 {
-                    var back = Refund(site.Player, k.Def); // the game's answer first: it may fail
+                    var back = Refund(site.Player, thing with { Def = k.Def }); // the game's answer first: it may fail
                     RemoveOne(thing, site.Player, news);
                     foreach (var (good, count) in back)
                         if (IsGoods(good)) LayDown(_world.EntityDefs[good], count, thing.Item.Cell, news);

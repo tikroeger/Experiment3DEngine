@@ -166,6 +166,8 @@ public static class LevelReader
         public bool OriginGiven;
         public readonly SortedDictionary<string, string> Settings = new(StringComparer.Ordinal);
         public readonly List<(string Name, int Line, int Col)> References = new();
+        /// <summary>For each trap the line it came from: its own, or the one that stamped it.</summary>
+        public readonly Dictionary<string, (int Line, int Col)> Traps = new(StringComparer.Ordinal);
     }
 
     private sealed class Parser
@@ -321,6 +323,7 @@ public static class LevelReader
                         break;
                     case "stamp":
                         ParseStamp(Ensure(body, head), toks);
+                        foreach (var t in body.Level!.Traps) body.Traps.TryAdd(t.Name, (LineNo, toks[1].Col));
                         break;
                     case "zone":
                         ParseZone(body, Ensure(body, head), toks);
@@ -334,9 +337,12 @@ public static class LevelReader
                     case "object":
                         ParseObject(body, Ensure(body, head), toks);
                         break;
+                    case "trap":
+                        ParseTrap(body, Ensure(body, head), toks);
+                        break;
                     default:
                         throw Error(head, $"unknown statement '{head.Text}'; expected one of: name, size, origin, ambient, set, material, legend, " +
-                                          "layer, plan, fill, box, wall, stairs, prefab, stamp, zone, marker, route, object");
+                                          "layer, plan, fill, box, wall, stairs, prefab, stamp, zone, marker, route, object, trap");
                 }
             }
             if (body.PrefabName != null)
@@ -358,7 +364,27 @@ public static class LevelReader
             }
             foreach (var (name, line, col) in body.References)
                 if (!body.Level!.HasName(name))
-                    throw Error(line, col, $"'@{name}' refers to nothing: there is no marker, zone or route named '{name}'{Known(body.Level)}");
+                    throw Error(line, col, $"'@{name}' refers to nothing: there is no marker, zone, route or object named '{name}'{Known(body.Level)}");
+            if (body.PrefabName == null && !_prefabFile) CheckTraps(body);
+        }
+
+        /// <summary>In the finished level the names in its traps have to mean something. (A prefab may speak of what the level has.)</summary>
+        private void CheckTraps(Body body)
+        {
+            var level = body.Level!;
+            if (level.Traps.Count == 0) return;
+            var handles = level.Objects.SelectMany(LevelTraps.Handles).ToHashSet(StringComparer.Ordinal);
+            foreach (var trap in level.Traps)
+            {
+                var (line, col) = body.Traps[trap.Name];
+                foreach (string name in TrapText.Entities(trap))
+                    if (!handles.Contains(name) && !level.World.EntityDefs.TryGet(name, out _))
+                        throw Error(line, col, $"trap '{trap.Name}' speaks of '{name}', but no object has name={name} and none is of that type" +
+                                               (handles.Count == 0 ? "" : $" (there are: {string.Join(", ", handles.Order(StringComparer.Ordinal).Take(30))}{(handles.Count > 30 ? ", …" : "")})"));
+                foreach (var e in trap.Do.Concat(trap.Back))
+                    if (e.Kind == TrapEffectKind.Trap && !level.HasTrap(e.Name))
+                        throw Error(line, col, $"trap '{trap.Name}' speaks of trap '{e.Name}', which the level does not have (traps: {string.Join(", ", level.Traps.Select(t => t.Name).Take(30))})");
+            }
         }
 
         private static string Known(Level level)
@@ -409,6 +435,7 @@ public static class LevelReader
             (float R, float G, float B)? color = null;
             bool? destructible = null;
             byte? repose = null, wade = null, conductivity = null, drain = null;
+            int? insulation = null;
             foreach (var (key, value, t) in Pairs(null, toks, 2, usage))
             {
                 switch (key)
@@ -436,8 +463,12 @@ public static class LevelReader
                     case "wade": wade = ByteOf(t, value, 255); break;
                     case "drain": drain = ByteOf(t, value, 255); break;
                     case "conductivity": conductivity = ByteOf(t, value, MaxConductivity); break;
+                    case "insulation":
+                        insulation = int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int times) && times is >= 1 and <= ThermalSim.MaxInsulation
+                            ? times : throw Error(t, $"expected insulation=<whole number from 1 to {ThermalSim.MaxInsulation}>, found '{value}'");
+                        break;
                     default:
-                        throw Error(t, $"unknown material setting '{key}'; expected kind, color, destructible, repose, wade, conductivity or drain");
+                        throw Error(t, $"unknown material setting '{key}'; expected kind, color, destructible, repose, wade, conductivity, insulation or drain");
                 }
             }
 
@@ -460,6 +491,7 @@ public static class LevelReader
             if (wade is { } wl) def = def with { WadeLimit = wl };
             if (drain is { } dr) def = def with { Drain = dr };
             if (conductivity is { } cd) def = def with { Conductivity = cd };
+            if (insulation is { } ins) def = def with { Insulation = ins };
             if (exists) _shared.Override(def);
             else _shared.Add(def);
         }
@@ -773,7 +805,7 @@ public static class LevelReader
 
         private void ParseStamp(Level level, List<Token> toks)
         {
-            const string usage = "stamp <prefab> <x>,<y>,<z> [rot=0|90|180|270] [mirror=x|z] [as=<prefix>] [mode=merge|replace]";
+            const string usage = "stamp <prefab> <x>,<y>,<z> [rot=0|90|180|270] [mirror=x|z] [as=<prefix>] [names=own|shared] [mode=merge|replace]";
             if (toks.Count < 3) throw ErrorAtEnd($"expected '{usage}'");
             var nameTok = toks[1];
             var prefab = FindPrefab(nameTok);
@@ -781,6 +813,8 @@ public static class LevelReader
             int turns = 0;
             bool mirror = false;
             string? prefix = null;
+            Token? names = null;
+            bool shared = false;
             var mode = StampMode.Merge;
             foreach (var (key, value, t) in Pairs(null, toks, 3, usage))
             {
@@ -799,17 +833,22 @@ public static class LevelReader
                         if (!IsName(value)) throw Error(t, $"'{value}' cannot be used as a name prefix");
                         prefix = value;
                         break;
+                    case "names":
+                        shared = value switch { "own" => false, "shared" => true, _ => throw Error(t, $"expected names=own (objects are renamed as the prefix says) or names=shared (they keep their names), found '{value}'") };
+                        names = t;
+                        break;
                     case "mode":
                         mode = value switch { "merge" => StampMode.Merge, "replace" => StampMode.Replace, _ => throw Error(t, $"expected mode=merge or mode=replace, found '{value}'") };
                         break;
                     default:
-                        throw Error(t, $"unknown stamp setting '{key}'; expected rot, mirror, as or mode");
+                        throw Error(t, $"unknown stamp setting '{key}'; expected rot, mirror, as, names or mode");
                 }
             }
+            if (names is { } given && prefix == null) throw Error(given, "names= goes with as=<prefix>; without a prefix nothing is renamed");
             StampResult result;
             try
             {
-                result = level.Stamp(prefab, at, new LevelTransform(turns % 4, mirror), mode, prefix);
+                result = level.Stamp(prefab, at, new LevelTransform(turns % 4, mirror), mode, prefix, shared);
             }
             catch (ArgumentException ex)
             {
@@ -945,6 +984,52 @@ public static class LevelReader
                 else data[key] = value;
             }
             level.Add(new LevelObject(type, cell, facing, face, data) { Line = LineNo });
+        }
+
+        private void ParseTrap(Body body, Level level, List<Token> toks)
+        {
+            int first = LineNo, col = toks[0].Col;
+            if (toks.Count < 2) throw ErrorAtEnd($"expected '{TrapText.Usage}'");
+            var places = new TrapPlaces(level.World, level.Bounds, Types: _shared.Options.NewWorld != null);
+            List<TrapEffect> doing = new(), back = new();
+            List<TrapEffect>? into = null;
+            TrapDef def;
+            try
+            {
+                string name = toks[1].Text;
+                def = TrapText.ReadHead(name, toks[1].Col, Words(toks), 2, places) with { Line = first };
+                if (level.HasTrap(name)) throw Error(toks[1], $"trap '{name}' already exists");
+                foreach (string value in def.Data.Values)
+                foreach (string named in NamedData.References(value)) body.References.Add((named, first, col));
+                while (true)
+                {
+                    if (++_li >= _lines.Length)
+                    {
+                        _li = first - 1;
+                        throw Error(first, col, $"trap '{name}' is never closed: 'end' is missing");
+                    }
+                    var line = Tokenize();
+                    if (line.Count == 0) continue;
+                    if (line[0].Text == "end" && line.Count == 1) break;
+                    if (line[0].Text == "back")
+                    {
+                        Count(line, 1, 1, "back");
+                        if (into == back) throw Error(line[0], "'back' is given twice");
+                        into = back;
+                    }
+                    else if (line[0].Text is "end" or "object" or "zone" or "marker" or "route" or "stamp" or "prefab" or "layer" or "plan")
+                        throw Error(line[0], $"'{line[0].Text}' inside trap '{name}', which began in line {first}: is its 'end' missing?");
+                    else (into ?? doing).Add(TrapText.ReadEffect(Words(line), places));
+                }
+            }
+            catch (TrapTextException e) { throw Error(LineNo, e.Column, e.Message); }
+            try { def = TrapText.Finish(def with { Do = doing.ToArray(), Back = back.ToArray() }, col); }
+            catch (TrapTextException e) { throw Error(first, e.Column, e.Message); }
+            if (TrapText.Clash(def, level.Traps) is { } clash) throw Error(first, col, clash);
+            level.Add(def);
+            body.Traps[def.Name] = (first, col);
+
+            static List<TrapWord> Words(List<Token> line) => line.ConvertAll(t => new TrapWord(t.Text, t.Col, t.Eq));
         }
 
         // ---- pieces ----

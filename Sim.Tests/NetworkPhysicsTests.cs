@@ -493,6 +493,63 @@ public class NetworkPhysicsTests
         }
     }
 
+    /// <summary>
+    /// Water comes to rest, whatever valves join the pipes: also between hot ones that are nearly empty, where one unit
+    /// turns to steam and raises the pressure beyond that of where it came from. These are some of the seeds with which it ran for ever.
+    /// </summary>
+    [Theory]
+    [InlineData(4)]
+    [InlineData(52)]
+    [InlineData(70)]
+    [InlineData(119)]
+    [InlineData(157)]
+    [InlineData(168)]
+    [InlineData(174)]
+    [InlineData(268)]
+    public void WaterComesToRestInRingsOfValves(int seed)
+    {
+        var random = new Random(seed);
+        var net = Net();
+        int count = 3 + random.Next(3);
+        string[] kinds = { "water_pipe", "thin_water_pipe", "tank" };
+        for (int i = 0; i < count; i++)
+        {
+            int length = 1 + random.Next(8);
+            ushort kind = Lay(net, kinds[random.Next(3)], new(3 * i, 0, 0), length, Axis.Y);
+            net.Put(new(3 * i, 0, 0), kind, "water", random.Next(40 * length), 100 + random.Next(150), beyond: true);
+        }
+        for (int i = 0; i < 2 * count; i++)
+        {
+            int from = i % count, to = random.Next(count);
+            if (from == to) continue;
+            net.AddNode(new NetworkNodeDef("link" + i, 0, NetworkPortDef.Through("water"), NetworkPortDef.Through("water", new(3 * (to - from), 0, 0)))
+                { Link = new NetworkLinkDef(1 + random.Next(2000)) { OneWay = random.Next(3) == 0 } }, new(3 * from, 0, 0));
+        }
+        Steps(net, 3000);
+        long flows = 0;
+        for (int i = 0; i < 100; i++)
+        {
+            Steps(net, 1);
+            foreach (var n in net.Nodes) flows += Math.Abs(n.Flow(0));
+        }
+        Assert.Equal(0, flows);
+        Books(net);
+    }
+
+    [Fact]
+    public void AValveDoesNotLiftWater()
+    {
+        var net = Net();
+        ushort low = Lay(net, "tank", new(0, 0, 0), 3), high = Lay(net, "tank", new(0, 4, 5), 3);
+        net.Put(new(0, 0, 0), low, "water", 400);
+        net.AddNode(new NetworkNodeDef("steep", 0, NetworkPortDef.Through("water"), NetworkPortDef.Through("water", new(0, 4, 5))) { Link = new NetworkLinkDef(40) }, new(0, 0, 0));
+        Steps(net, 200);
+        Assert.Equal(0, net.StateAt(new(0, 4, 5), high).Liquid);
+        net.Put(new(0, 4, 5), high, "water", 300);
+        Steps(net, 300);
+        Assert.InRange(net.StateAt(new(0, 4, 5), high).Liquid, 0, 5); // down it runs
+    }
+
     [Fact]
     public void AVeryHighLimitIsAsGoodAsNone()
     {
