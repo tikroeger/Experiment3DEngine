@@ -144,6 +144,8 @@ public class RoomTests
         Assert.Throws<ArgumentException>(() => sim.Rooms.Define("a", new(0, 0, 0), "plain", [plain, Variant("b", "level 1\nsize 5 4 3\n")]));
         Assert.Throws<ArgumentException>(() => sim.Rooms.Define("a", new(6, 0, 9), "plain", [plain])); // over the other
         Assert.Throws<ArgumentException>(() => sim.Rooms.Define("a", new(14, 0, 14), "plain", [Variant("plain", "level 1\nsize 2 2 2\nbox # 0,0,0\nobject coin 0,0,0\n".Replace("size 2 2 2\n", "size 2 2 2\nlegend\n# = solid stone\nend\n"))]));
+        // A door two cells high whose upper half would be above the room.
+        Assert.Throws<ArgumentException>(() => sim.Rooms.Define("a", new(14, 0, 14), "a", [Variant("a", "level 1\nsize 3 2 3\n" + "legend\n# = solid stone\nend\nbox # 0,0,0..2,0,2\nobject door 1,1,1 face=e\n")]));
         Assert.Throws<ArgumentException>(() => sim.Rooms.Exchange("unknown", "plain"));
         Assert.Throws<ArgumentException>(() => sim.Rooms.Exchange("hall", "unknown"));
     }
@@ -181,5 +183,204 @@ public class RoomTests
             Define(copy);
         }
         Assert.True(done > 5);
+    }
+
+    private static byte[] Saved(Simulation sim) => ScenarioKit.Saved(sim.World);
+
+    private static Simulation Again(Simulation sim)
+    {
+        var into = NewSim(new World(MaterialTable.CreateDefault(), sim.World.Entities.Defs));
+        WorldSerializer.LoadInto(into.World, new MemoryStream(Saved(sim)));
+        Define(into);
+        return into;
+    }
+
+    [Theory]
+    [InlineData(7, true)] // half beside the room, which is z 8 to 10
+    [InlineData(8, false)]
+    [InlineData(9, false)]
+    [InlineData(10, true)]
+    public void AWideGateHalfBesideTheRoomIsInTheWay(int z, bool half)
+    {
+        var (sim, _) = Make();
+        var w = sim.World;
+        w.Entities.Remove(Find(sim, "door"));
+        w.Entities.Defs.Add(new EntityDef("gate") { FaceMounted = true, BlocksMovement = true, Openable = true, Size = new(2, 2, 1) });
+        var gate = w.Entities.SpawnOnFace("gate", new(10, 1, z), Axis.X)!;
+        byte[] before = Saved(sim);
+        Assert.Equal(half ? Reason.NoRoom : Reason.None, sim.Rooms.Exchange("hall", "walled"));
+        if (half) Assert.Equal(before, Saved(sim));
+        else
+        {
+            var into = Again(sim);
+            Assert.Equal(Saved(sim), Saved(into));
+            Assert.Equal(Reason.None, into.Rooms.Exchange("hall", "plain"));
+            Assert.Equal(new Int3(10, 1, z), Find(into, "gate").Cell);
+        }
+        Assert.Equal(half ? EntityPlacement.Face : EntityPlacement.None, gate.Placement);
+    }
+
+    [Fact]
+    public void ADoorHalfBelowARoomUpstairsIsInTheWay()
+    {
+        var (sim, _) = Make();
+        const string text = "level 1\nsize 4 3 3\n" + "legend\nw = solid wood\nend\nbox w 0,0,0..3,0,2\n";
+        sim.World.SetSolidBox(new(14, 2, 14), new(17, 2, 16), sim.World.Materials.Id("wood"));
+        sim.Rooms.Define("up", new(14, 2, 14), "a", [Variant("a", text), Variant("b", text)]);
+        sim.World.Entities.SpawnOnFace("door", new(18, 1, 15), Axis.X);
+        Assert.Equal(Reason.NoRoom, sim.Rooms.Exchange("up", "b"));
+        Assert.Equal(Saved(sim), Saved(Again(sim)));
+    }
+
+    [Theory]
+    [InlineData("save")]
+    [InlineData("throw")]
+    public void WhoHearsOfAZoneFindsTheWholeRoom_AndMaySaveOrFail(string way)
+    {
+        var (sim, _) = Make();
+        var (door, chest) = (Find(sim, "door"), Find(sim, "chest"));
+        Assert.Equal(Reason.None, sim.Rooms.Exchange("hall", "walled"));
+        var heard = new List<string>();
+        byte[]? file = null;
+        void Hear(string name)
+        {
+            Assert.True(sim.World.IsWhole);
+            Assert.Equal((EntityPlacement.Cells, EntityPlacement.Face, "plain"), (chest.Placement, door.Placement, sim.Rooms.Current("hall")));
+            Assert.True(sim.World.Zones.Has("hall.end") && sim.World.Markers.Has("hall.spot") && !sim.World.Zones.Has("hall.middle"));
+            heard.Add(name);
+            if (way == "throw") throw new InvalidOperationException("boom");
+            file ??= Saved(sim);
+        }
+        sim.World.Zones.Changed += Hear;
+        sim.World.Markers.Changed += Hear;
+        sim.Rooms.Exchanged += (_, variant) => heard.Add(variant);
+        if (way == "throw") Assert.Contains("boom", Assert.ThrowsAny<Exception>(() => sim.Rooms.Exchange("hall", "plain")).ToString());
+        else Assert.Equal(Reason.None, sim.Rooms.Exchange("hall", "plain"));
+        Assert.Equal(["hall.end", "hall.middle", "hall.spot", "plain"], heard.Order());
+        Assert.Equal((EntityPlacement.Cells, EntityPlacement.Face), (chest.Placement, door.Placement));
+        if (file != null) Assert.Equal(file, Saved(sim));
+        Assert.Equal(Saved(sim), Saved(Again(sim)));
+    }
+
+    [Theory]
+    [InlineData("zone")]
+    [InlineData("marker")]
+    [InlineData("route")]
+    public void ANameTheGameHasTakenIsInTheWay(string kind)
+    {
+        var (sim, _) = Make();
+        var named = Variant("named", "level 1\nsize 6 4 3\n" + Legend + "zone z 1,1,0..2,2,2\nmarker m 1,1,1\nroute r 1,1,1 2,1,1\n");
+        sim.Rooms.Define("hall", At, "plain", [Variant("plain", Plain), named]);
+        var w = sim.World;
+        if (kind == "zone") w.Zones.Set(new Zone("hall.z", [Box3.Of(new(1, 1, 1), new(2, 1, 2))]));
+        else if (kind == "marker") w.Markers.Set(new Marker("hall.m", new(1, 1, 1)));
+        else w.Routes.Set(new Route("hall.r", [new RoutePoint(new(1, 1, 1)), new RoutePoint(new(2, 1, 1))]));
+        byte[] before = Saved(sim);
+        Assert.Equal(Reason.NameTaken, sim.Rooms.WhyNot("hall", "named"));
+        Assert.Equal(Reason.NameTaken, sim.Rooms.Exchange("hall", "named"));
+        Assert.Equal(before, Saved(sim));
+        w.Zones.Remove("hall.z"); w.Markers.Remove("hall.m"); w.Routes.Remove("hall.r");
+        Assert.Equal(Reason.None, sim.Rooms.Exchange("hall", "named"));
+        // The names of the one that goes are no hindrance.
+        sim.Rooms.Define("hall", At, "plain", [Variant("plain", Plain), named, named with { Name = "other" }]);
+        Assert.Equal(Reason.None, sim.Rooms.Exchange("hall", "other"));
+    }
+
+    [Fact]
+    public void AnExchangeThatFailsHalfwayLeavesTheRoomAsItWas()
+    {
+        int failed = 0;
+        for (int at = 1; at < 40; at++)
+        {
+            var (sim, _) = Make();
+            var w = sim.World;
+            if (at % 2 == 0) Assert.Equal(Reason.None, sim.Rooms.Exchange("hall", "walled"));
+            if (at % 4 == 0) Assert.Equal(Reason.None, sim.Rooms.Exchange("hall", "plain"));
+            w.SetSolid(new(8, 0, 9), MaterialTable.Air);
+            w.Entities.Spawn("coin", new(6, 1, 10));
+            string from = sim.Rooms.Current("hall"), to = from == "plain" ? "walled" : "plain";
+            string before = Look(sim);
+            // Something breaks at some point after the old room was taken away: no handler of a game can do that, only the engine itself.
+            int count = 0;
+            bool away = false;
+            Action<Int3> fail = _ => { if ((away |= w.Entities.All.All(e => e.Placement is EntityPlacement.None or EntityPlacement.Contained)) && ++count == 1 + at / 4) throw new InvalidOperationException("boom"); };
+            w.ChangedNow += fail;
+            bool threw = false;
+            try { sim.Rooms.Exchange("hall", to); }
+            catch (InvalidOperationException) { threw = true; }
+            w.ChangedNow -= fail;
+            if (!threw) continue;
+            failed++;
+            Assert.Equal(from, sim.Rooms.Current("hall"));
+            Assert.Equal(before, Look(sim));
+            Assert.Equal(Reason.None, sim.Rooms.Exchange("hall", to));
+            Assert.Equal(Reason.None, sim.Rooms.Exchange("hall", from));
+            Assert.Equal(before, Look(sim));
+        }
+        Assert.True(failed > 10, $"{failed}");
+
+        static string Look(Simulation sim)
+        {
+            var text = new System.Text.StringBuilder();
+            var w = sim.World;
+            foreach (var c in Box3.Of(new(2, -1, 6), new(12, 6, 13)).Cells())
+                text.Append($"{w.GetSolid(c)}{w.GetFill(c)}{w.GetFace(c, Axis.X)},{w.GetFace(c, Axis.Y)},{w.GetFace(c, Axis.Z)};");
+            foreach (var e in w.Entities.All) text.Append($"\n{e.Id} {e.Def.Name} {e.Placement} {e.Cell} {e.Rotation} {e.Side} {e.HolderId}");
+            foreach (var z in w.Zones.All) text.Append("\n" + z.Name);
+            foreach (var m in w.Markers.All) text.Append("\n" + m.Name);
+            return text.ToString();
+        }
+    }
+
+    [Fact]
+    public void ADoorWhosePlaceIsTakenKeepsItsRoomAway()
+    {
+        var (sim, _) = Make();
+        var door = Find(sim, "door");
+        Assert.Equal(Reason.None, sim.Rooms.Exchange("hall", "walled"));
+        var picture = sim.World.Entities.SpawnOnFace("painting", new(10, 1, 9), Axis.X, FaceSide.Positive)!; // from outside, where the door was
+        byte[] before = Saved(sim);
+        Assert.Equal(Reason.NoRoom, sim.Rooms.WhyNot("hall", "plain"));
+        Assert.Equal(Reason.NoRoom, sim.Rooms.Exchange("hall", "plain"));
+        Assert.Equal(before, Saved(sim));
+        sim.World.Entities.Remove(picture);
+        Assert.Equal(Reason.None, sim.Rooms.Exchange("hall", "plain"));
+        Assert.Equal(new Int3(10, 1, 9), door.Cell);
+        Assert.Equal(EntityPlacement.Face, door.Placement);
+    }
+
+    [Fact]
+    public void SomebodyTakenOutIsNotInTheWay()
+    {
+        var (sim, _) = Make();
+        var ann = sim.Spawn("Ann", new(6, 1, 9));
+        Assert.Equal(Reason.Occupied, sim.Rooms.WhyNot("hall", "walled"));
+        sim.TakeOut(ann);
+        Assert.Equal(Reason.None, sim.Rooms.Exchange("hall", "walled"));
+        Assert.True(sim.BringBack(ann, new(4, 1, 12)));
+    }
+
+    [Fact]
+    public void PipesInTheWayAreNamed_AndNotTorn()
+    {
+        var (sim, _) = Make();
+        var third = Variant("third", "level 1\nsize 6 4 3\nlegend\n# = solid stone\nend\nbox # 0,0,0..5,0,2\nbox # 0,1,0..0,1,2\n");
+        sim.Rooms.Define("hall", At, "plain", [Variant("plain", Plain), Variant("walled", Walled), third]);
+        var net = sim.Networks;
+        net.Catalog.AddMedium(new NetworkMediumDef("steam") { Material = "steam" });
+        ushort pipe = net.Catalog.AddKind(new NetworkKindDef("pipe", "steam") { Capacity = 50 });
+        for (int x = 2; x < 13; x++) Assert.True(net.AddSegment(new(x, 1, 10), pipe));
+        int torn = 0;
+        net.SegmentDestroyed += _ => torn++;
+        Assert.Equal(Reason.PipeInTheWay, sim.Rooms.WhyNot("hall", "third"));
+        Assert.Equal(Reason.PipeInTheWay, sim.Rooms.Exchange("hall", "third"));
+        Assert.Equal(Reason.None, sim.Rooms.Exchange("hall", "walled")); // through thin walls it may run
+        // One laid where somebody has dug, in both rooms, stays when the other comes back, although the prefab is solid there.
+        sim.World.SetSolid(new(5, 0, 9), MaterialTable.Air);
+        Assert.Equal(Reason.None, sim.Rooms.Exchange("hall", "plain"));
+        sim.World.SetSolid(new(5, 0, 9), MaterialTable.Air);
+        Assert.True(net.AddSegment(new(5, 0, 9), pipe));
+        Assert.Equal(Reason.None, sim.Rooms.Exchange("hall", "walled"));
+        Assert.Equal((12, 0), (net.SegmentCount, torn));
     }
 }
