@@ -239,6 +239,17 @@ public partial class HauntMain
         await ClickThing(HauntDefs.KitchenTable, HauntVerbs.Read);
         await Read("09-card");
 
+        // Saved here; what happens until the load has not happened.
+        await Press(Key.F5);
+        double saved = _game.Seconds;
+        await ToTheFire(Key.Key3, 23, 7);
+        await Press(Key.X);
+        await Until("the mirror put down", () => _game.InHand(_game.Visitors[2]) == null);
+        await Press(Key.F9);
+        if (Math.Abs(_game.Seconds - saved) > 0.5 || !_game.Has(_game.Visitors[2], HauntDefs.HandMirror) || !_game.Story.State.Flag("card_read") || _game.RoomAt(_game.Visitors[2].Cell) != "kitchen")
+            throw new InvalidOperationException($"the load did not go back to where it was saved: {saved:0.0} s, now {_game.Seconds:0.0}; Imre in the {_game.RoomAt(_game.Visitors[2].Cell)} with {_game.InHand(_game.Visitors[2])?.Def.Name}, card read {_game.Story.State.Flag("card_read")}");
+        await Shot("09b-loaded");
+
         // Tobit plays, does not look round, and reads.
         await Press(Key.Key2);
         await ClickThing(HauntDefs.Piano, HauntVerbs.Play);

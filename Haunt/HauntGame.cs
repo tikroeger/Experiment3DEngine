@@ -111,7 +111,7 @@ public sealed partial class HauntGame
     }
 
     /// <summary>The name of the room somebody is in, "" outside.</summary>
-    public string RoomAt(Int3 cell) => World.Zones.FirstAt(cell, HauntKeys.Label)?.Data.Text(HauntKeys.Label) ?? "";
+    public string RoomAt(Int3 cell) => World.Zones.All.FirstOrDefault(z => z.Contains(cell) && z.Data.Text(HauntKeys.Label) is { Length: > 0 })?.Data.Text(HauntKeys.Label) ?? "";
 
     // ---- hands ----
 

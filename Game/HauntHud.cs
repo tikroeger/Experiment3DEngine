@@ -113,9 +113,32 @@ public partial class HauntHud : Control
         _sheetBox.Visible = false;
     }
 
-    /// <summary>A line, shown for a while: what somebody says, or what the game has to say.</summary>
+    private readonly Queue<(int Who, string Text)> _waiting = new();
+    private double _shownFor;
+    private int _length;
+
+    /// <summary>
+    /// A line, shown for a while: what somebody says, or what the game has to say. Words of the three wait until those before
+    /// them could be read; the game's own come at once.
+    /// </summary>
     public void Say(Agent? who, string text)
     {
+        if (who != null && _messageLeft > 0 && _shownFor < ReadingTime) _waiting.Enqueue((HauntProps.IndexOf(_game, who), text));
+        else Show(who, text);
+    }
+
+    private double ReadingTime => 1 + _length * 0.04;
+
+    /// <summary>Nobody says anything more.</summary>
+    public void Hush()
+    {
+        _waiting.Clear();
+        _messageLeft = 0;
+    }
+
+    private void Show(Agent? who, string text)
+    {
+        (_shownFor, _length) = (0, text.Length);
         _message.Text = who == null ? $"[center]{Tint(Dim, text)}[/center]" : $"[center]{Tint(HauntProps.Colors[HauntProps.IndexOf(_game, who)], who.Name)}   {text}[/center]";
         _messageLeft = 4 + text.Length * 0.05;
         _messageBox.ResetSize();
@@ -170,7 +193,7 @@ public partial class HauntHud : Control
         + $"{Key("Left click")}  walk there, or do what the words beside the mouse say\n{Key("Right click")}  everything that can be done there\n"
         + $"{Key("1  2  3")}  choose one of the three (or click them, or their cards)      {Key("4")}  all three\n"
         + $"{Key("X")}  put down what is in the hand: each has one hand free, for a lamp or something else\n"
-        + $"{Key("N")}  notebook: what you have read\n"
+        + $"{Key("N")}  notebook: what you have read, and a hint what to try next\n"
         + $"{Key("T")}  turn by turn, or real time again      {Key("Enter")}  end the turn\n\n"
         + $"{Key("W A S D")}  move the view      {Key("Q  E")}  turn it      {Key("Mouse wheel")}  nearer or farther\n"
         + $"{Key("Space")}  back to whoever is chosen      {Key("B")}  walls up or down\n"
@@ -195,7 +218,7 @@ public partial class HauntHud : Control
             text += $"His name: {Tint(Gold, _game.HisName)}\n\n";
             text += string.Join("\n\n", known.Select(k => $"[b]{Tint(Gold, Papers.All[k].Title)}[/b]\n{(k == "rent_book" ? Papers.All[k].Text.Replace("\n\n", "\n") : Papers.All[k].Text.Split("\n\n")[^1])}"));
         }
-        Sheet(text + GoOn());
+        Sheet(text + $"\n\n{Tint(Good, "What to try next: ")}{_game.Advice.Words}" + GoOn());
     }
 
     public void ShowEnd()
@@ -211,7 +234,12 @@ public partial class HauntHud : Control
 
     public override void _Process(double delta)
     {
-        if (!SheetShown) _messageLeft -= delta;
+        if (!SheetShown)
+        {
+            _messageLeft -= delta;
+            _shownFor += delta;
+            if (_waiting.Count > 0 && (_messageLeft <= 0 || _shownFor >= ReadingTime) && _waiting.Dequeue() is var (speaker, words)) Show(_game.Visitors[speaker], words);
+        }
         _messageBox.Visible = _messageLeft > 0 && !SheetShown;
         _messageBox.Modulate = new Color(1, 1, 1, (float)Math.Clamp(_messageLeft * 2, 0, 1));
         _hour.Text = _game.Story.Clock.TimeText;

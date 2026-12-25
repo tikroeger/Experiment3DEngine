@@ -108,6 +108,7 @@ object lamp 11,2,8 face=w name=hall_lamp label="lamp"
 object lamp 12,2,10 face=n name=passage_lamp label="lamp"
 object lamp 16,2,10 face=n name=passage_lamp label="lamp"
 object lamp 19,2,10 face=n name=passage_lamp label="lamp"
+object lamp 18,2,4 face=n name=parlour_lamp label="lamp"
 object lamp 25,2,12 face=e name=study_lamp label="lamp"
 object hearth 25,1,6 facing=w name=hearth label="fire"
 

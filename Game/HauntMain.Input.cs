@@ -35,7 +35,7 @@ public partial class HauntMain
 
     private void UpdateHover()
     {
-        bool idle = _hud.SheetShown || _menu.Visible || Pointer.OverControls(_layer, _mouse);
+        bool idle = _hud.SheetShown || _game.Over || _menu.Visible || Pointer.OverControls(_layer, _mouse);
         if (idle) _pointer.Clear();
         else _pointer.Update(_camera, _mouse);
         _things.Highlight = Pointed?.Id;
@@ -52,14 +52,16 @@ public partial class HauntMain
     /// <summary>What a click on a thing does: the first thing one of the chosen can do; or the reason why not.</summary>
     private (Agent Who, HauntAction Action)? Offer(Entity e)
     {
-        (Agent, HauntAction)? refused = null;
+        (Agent, HauntAction)? refused = null, last = null;
         foreach (var who in Chosen.OrderBy(a => Math.Abs(a.X - e.Cell.X) + Math.Abs(a.Z - e.Cell.Z)))
         foreach (var action in _game.ActionsFor(who, e))
         {
-            if (action.Possible) return (who, action);
-            refused ??= (who, action);
+            // To clear the table again is a thing to do on purpose, not the answer to a click on the card there.
+            if (action.Verb == HauntVerbs.Pack && e.Get(HauntKeys.OnTable).AsText == Table.Laid) last ??= (who, action);
+            else if (action.Possible) return (who, action);
+            else refused ??= (who, action);
         }
-        return refused;
+        return refused ?? last;
     }
 
     private static string Tint(string color, string text) => $"[color={color}]{text}[/color]";

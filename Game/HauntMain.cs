@@ -21,7 +21,8 @@ public partial class HauntMain : Node3D
     private static readonly Look HouseLook = Look.Night with
     {
         Name = "haunt",
-        AmbientEnergy = 0.42f, Saturation = 0.86f, Contrast = 1.12f, Weather = null,
+        BackgroundTop = new Color(0.030f, 0.036f, 0.060f), BackgroundBottom = new Color(0.012f, 0.014f, 0.024f),
+        AmbientEnergy = 0.55f, Saturation = 0.90f, Contrast = 1.08f, Weather = null,
         Sun = Look.Night.Sun with { Energy = 0.30f },
         Fog = new FogLook(new Color(0.04f, 0.05f, 0.08f), Strength: 0.7f, Near: 6, Far: 40),
     };
@@ -38,6 +39,7 @@ public partial class HauntMain : Node3D
     private IsoCamera _camera = null!;
     private CanvasLayer _layer = null!;
     private HauntHud _hud = null!;
+    private HauntMarks _marks = null!;
     private GroundMarker _cursor = null!;
     private ChoiceMenu _menu = null!;
     private readonly List<AgentView> _people = new();
@@ -65,6 +67,9 @@ public partial class HauntMain : Node3D
     }
 
     private ulong? _seed;
+    /// <summary>How much of the light is taken off rooms nobody is looking into: one still finds one's way in them.</summary>
+    private const float PlanCover = 0.42f;
+    private const float WallLampEnergy = 2.4f;
 
     /// <summary>A new night, in place of the one on show.</summary>
     private void Begin()
@@ -101,7 +106,7 @@ public partial class HauntMain : Node3D
         _stage.AddChild(_turns);
         // The plan of the house is known; what nobody sees now is as good as dark.
         var unseen = new Color(0.020f, 0.024f, 0.040f);
-        _dark = FogView.Create(sim, new FogStyle { Unseen = unseen, UnseenCover = 0.66f, Remembered = unseen, RememberedCover = 0.66f, DarkCover = 0.62f, Dark = new Color(0.012f, 0.016f, 0.036f) });
+        _dark = FogView.Create(sim, new FogStyle { Unseen = unseen, UnseenCover = PlanCover, Remembered = unseen, RememberedCover = PlanCover, DarkCover = 0.55f, Dark = new Color(0.012f, 0.016f, 0.036f) });
         _stage.AddChild(_dark);
         _dark.FogOfWar = true;
         _dark.Darkness = true;
@@ -128,6 +133,10 @@ public partial class HauntMain : Node3D
         strip.Conceals = a => !_game.IsVisitor(a);
         _layer.AddChild(strip);
         _layer.MoveChild(strip, 0);
+        _marks = new HauntMarks { Name = "Marks", Camera = _camera };
+        _layer.AddChild(_marks);
+        _layer.MoveChild(_marks, 0);
+        _advice = "";
 
         _game.Said += _hud.Say;
         _game.PaperFound += _hud.ShowPaper;
@@ -209,7 +218,7 @@ public partial class HauntMain : Node3D
         {
             if (e.Def.LightRadius == 0 || _things.NodeOf(e.Id) is not { } node || Lamp(node) is not { } light) continue;
             bool fire = e.Def.Name == HauntDefs.Hearth, oil = e.Def.Name == HauntDefs.OilLamp;
-            float full = fire ? HauntProps.FireEnergy : oil ? HauntProps.OilEnergy : EntityProps.LampEnergy * 1.5f;
+            float full = fire ? HauntProps.FireEnergy : oil ? HauntProps.OilEnergy : WallLampEnergy;
             float share = e.Def.Name == "lamp" && !e.IsOn ? 0 : _game.Sim.LightPlays.ShareOf(e) / 256f;
             if (fire) share *= 0.88f + 0.12f * (float)(Math.Sin(beat * 9.1) * Math.Sin(beat * 5.3 + 1) + 0.4 * Math.Sin(beat * 17.7));
             light.Visible = share > 0.01f && !(HidesRoom && _curtain.Visible && e.Get(HauntKeys.Name).AsText == "lodger_lamp");
@@ -223,6 +232,50 @@ public partial class HauntMain : Node3D
         foreach (var child in node.GetChildren())
             if (child as OmniLight3D is { } light || (light = Lamp(child)!) != null) return light;
         return null;
+    }
+
+    // ---- what can be used, and what to try next ----
+
+    private static readonly string[] Rooms = { "kitchen", "hall", "parlour", "passage", "study" };
+    /// <summary>Whoever gets nowhere for so long is told what to try, by one of the three.</summary>
+    private const double AdviceAfter = 70;
+    private string _advice = "";
+    private double _adviceAge;
+    private bool _adviceGiven;
+
+    private void Advise(double delta)
+    {
+        if (_game.Over || _hud.SheetShown) return;
+        string words = _game.Advice.Words;
+        if (words != _advice) (_advice, _adviceAge, _adviceGiven) = (words, 0, false);
+        if ((_adviceAge += delta) < AdviceAfter || _bot != null) return;
+        (_adviceAge, _adviceGiven) = (0, true);
+        _hud.Say(Chosen.Concat(_game.Visitors).FirstOrDefault(v => !_game.IsPanicked(v)), words);
+    }
+
+    private void UpdateMarks()
+    {
+        _marks.Marks.Clear();
+        _marks.Rooms.Clear();
+        if (_hud.SheetShown || _game.Over) return;
+        foreach (string room in Rooms)
+        {
+            var zone = _world.Zones[room];
+            var box = zone.Boxes[0];
+            _marks.Rooms.Add((new Vector3((box.Min.X + box.Max.X + 1) / 2f, box.Min.Y, (box.Min.Z + box.Max.Z + 1) / 2f + (room == "kitchen" ? 2.4f : 0)), zone.Data.Text(HauntKeys.Label) ?? room));
+        }
+        // The way into the story is pointed out; what the rent book speaks of only to those who get nowhere.
+        var next = _game.Advice.Thing is { Length: > 0 } name && (_adviceGiven || name == HauntDefs.RoomKey || !_game.Story.State.Flag("book_read")) && _game.Find(name) is { } thing ? Outer(thing) : null;
+        foreach (var e in _world.Entities.All)
+        {
+            if (e.Placement is not (EntityPlacement.Cells or EntityPlacement.Face) || e.Def.Name == HauntDefs.Door || e.Def.Verbs.Count == 0 && !e.Def.IsContainer) continue;
+            if (HidesRoom && _world.Zones.Contains("lodging", e.Cell) || e.Def.Name == "lamp" && !_game.Seen(e)) continue;
+            var offers = _game.Visitors.SelectMany(v => _game.ActionsFor(v, e)).ToList();
+            if (offers.Count == 0) continue;
+            var at = new Vector3(e.Cell.X, e.Cell.Y, e.Cell.Z) + (e.Placement != EntityPlacement.Face ? new Vector3(e.Size.X / 2f, Math.Min(e.Size.Y, 2) + 0.25f, e.Size.Z / 2f)
+                : e.Axis == Axis.X ? new Vector3(0, 0.9f, 0.5f) : new Vector3(0.5f, 0.9f, 0));
+            _marks.Marks.Add(new(at, offers.Any(o => o.Possible), e == next));
+        }
     }
 
     // ---- looking where it matters ----
@@ -273,6 +326,7 @@ public partial class HauntMain : Node3D
             return;
         }
         _hud.CloseSheet();
+        _hud.Hush();
         _endShown = false;
         _lastActive = null;
         _hud.Say(null, "Loaded.");
@@ -304,10 +358,14 @@ public partial class HauntMain : Node3D
         _curtain.Visible = HidesRoom;
         ShowLodger((float)delta);
         ShowLight();
+        // At the end there is nothing left to be afraid of, and all of the house is to be seen.
+        _dark.FogOfWar = _dark.Darkness = _game.Ending != "settled";
         UpdateHover();
+        Advise(delta);
+        UpdateMarks();
         _hud.KeyLine = Turns
             ? "TURN BY TURN\nEnter: end turn   T: back to real time\nH: help"
-            : "1 2 3  choose, 4 all   X: put down   N: notebook\nT: turn by turn   Space: go to\nF5 save   F9 load   H: help";
+            : "1 2 3  choose, 4 all   X: put down   N: notebook, hint\nT: turn by turn   Space: go to\nF5 save   F9 load   H: help";
         // A moment to see it before one reads it: he goes, and every lamp is lit.
         if (!_game.Over) _endIn = 5;
         else if (!_endShown && (_endIn -= delta) < 0)

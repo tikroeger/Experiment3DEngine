@@ -28,6 +28,13 @@ public class HauntTests(ITestOutputHelper output)
         }
     }
 
+    [Fact]
+    public void EveryRoomHasItsName()
+    {
+        var game = new HauntGame();
+        Assert.Equal(("hall", "kitchen", "study", "back passage", ""), (game.RoomAt(new(13, 1, 6)), game.RoomAt(new(8, 1, 6)), game.RoomAt(new(22, 1, 13)), game.RoomAt(new(18, 1, 10)), game.RoomAt(new(13, 1, 1))));
+    }
+
     [Theory, InlineData(3), InlineData(4), InlineData(5)]
     public void TheBotEndsTheTenancy(int seed)
     {
