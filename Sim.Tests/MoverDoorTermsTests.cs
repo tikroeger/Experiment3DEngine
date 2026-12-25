@@ -148,18 +148,8 @@ public class MoverDoorTermsTests
     }
 
     /// <summary>A step that never ends fails the test, and does not hang all of them.</summary>
-    private static void WithinAMinute(Action test)
-    {
-        Exception? failure = null;
-        var thread = new Thread(() =>
-        {
-            try { test(); }
-            catch (Exception e) { failure = e; }
-        }) { IsBackground = true };
-        thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(60)), "a step does not end");
-        if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
-    }
+    private static void WithinAMinute(Action test) =>
+        WorkTime.Limit(60, test, () => "a step does not end");
 
     public static IEnumerable<object[]> Always()
     {

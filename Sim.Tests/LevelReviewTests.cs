@@ -26,18 +26,8 @@ public class LevelReviewTests
     }
 
     /// <summary>Runs something that must come to an end on its own.</summary>
-    private static void Within(int seconds, Action work)
-    {
-        Exception? failure = null;
-        var thread = new Thread(() =>
-        {
-            try { work(); }
-            catch (Exception e) { failure = e; }
-        }) { IsBackground = true };
-        thread.Start();
-        Assert.True(thread.Join(seconds * 1000), $"still running after {seconds} s");
-        if (failure != null) throw new Exception(failure.GetType().Name + ": " + failure.Message, failure);
-    }
+    private static void Within(int seconds, Action work) =>
+        WorkTime.Limit(seconds, work, () => $"still running after {seconds} s of work");
 
     // ---- saves ----
 
