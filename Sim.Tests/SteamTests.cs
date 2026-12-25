@@ -76,7 +76,7 @@ public class SteamTests(ITestOutputHelper output)
         }
         var (greedy, thrifty) = (Six(SteamBot.Greedy), Six(SteamBot.Thrifty));
         output.WriteLine($"greedy {greedy}, thrifty {thrifty}");
-        Assert.True(greedy.Income > thrifty.Income + 1500, $"{greedy.Income} against {thrifty.Income} cents in three days");
+        Assert.True(greedy.Income > thrifty.Income + 2000, $"{greedy.Income} against {thrifty.Income} cents in three days");
         Assert.InRange(thrifty.DoneOn, 1, greedy.DoneOn);
     }
 

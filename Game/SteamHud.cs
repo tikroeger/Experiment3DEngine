@@ -76,7 +76,11 @@ public sealed partial class SteamHud : Control
         (_right.OffsetLeft, _right.OffsetRight, _right.OffsetTop, _right.OffsetBottom) = (-Ui.Margin - Wide, -Ui.Margin, Ui.Margin, Ui.Margin);
         _right.AddChild(_shop = Panel("Shop"));
         _shop.AddChild(_shopRows = Column(6));
-        _right.AddChild(_about = Panel("About"));
+        // The machine that was clicked: at the bottom, over the buttons. Under the shop it would lie over the customers' signs.
+        AddChild(_about = Panel("About"));
+        _about.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomRight);
+        (_about.GrowHorizontal, _about.GrowVertical) = (GrowDirection.Begin, GrowDirection.Begin);
+        (_about.OffsetLeft, _about.OffsetRight) = (-Ui.Margin - Wide, -Ui.Margin);
         var about = Column(8);
         _about.AddChild(about);
         about.AddChild(_aboutText = Ui.RichText(Inner));
@@ -412,7 +416,7 @@ public sealed partial class SteamHud : Control
             foreach (var set in sets)
             {
                 long cost = _game.CostOf(set);
-                var row = Entry(set.Title, free >= cost ? $"{cost}" : $"{cost}, {Math.Ceiling(cost - _game.Purse.Crowns):0} short", free >= cost, set == chosen, () => SetChosen?.Invoke(set));
+                var row = Entry(set.Title, free >= cost ? $"{cost}" : $"{Math.Max(0, Math.Floor(_game.Purse.Crowns)):0} of {cost}", free >= cost, set == chosen, () => SetChosen?.Invoke(set));
                 row.TooltipText = set.About;
                 _shopRows.AddChild(row);
                 // Words only for what is a choice now, or the list would cover the customers' signs.
@@ -483,7 +487,7 @@ public sealed partial class SteamHud : Control
             }
         }
         _about.ResetSize();
-        _right.ResetSize();
+        _about.OffsetTop = _about.OffsetBottom = _bar.GetGlobalRect().Position.Y - GetViewportRect().Size.Y - Ui.Gap;
     }
 
     // ---- bottom middle: needle, glass, grate ----
