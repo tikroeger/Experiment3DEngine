@@ -318,6 +318,8 @@ AirBench.Run();
 
 // --- fire and ice ---
 FireIceBench.Run();
+DangerBench.Run();
 
 // --- computer-controlled agents ---
 NpcBench.Run();
+CarriedLightBench.Run();
