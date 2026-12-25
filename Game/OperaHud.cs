@@ -494,7 +494,7 @@ public partial class OperaHud : Control
         if (canLoad) answers.Add(("Load the last save", "folder-open", () => LoadAsked?.Invoke()));
         Page(title, $"[center]{text}\n\n"
             + (b != null ? $"[i]{b.Headline}[/i]\n\nEvening [b]{_game.EveningIndex + 1}[/b] of {Evening.All.Count}      In the till [b]{Pounds(_game.Money)}[/b]      Good name [b]{_game.Reputation}[/b]\n"
-                + $"It was seen and let go {Times(_game.Bills.Sum(x => x.Foiled))}. Nobody looked {Times(_game.Bills.Sum(x => x.Deeds))}." : "")
+                + $"It was seen and let go {Times(_game.Bills.Sum(x => x.Foiled))}. " + (_game.Bills.Sum(x => x.Deeds) is > 0 and var deeds ? $"Unseen, it did its work {Times(deeds)}." : "It never got its work done unseen.") : "")
             + (_game.Won ? "" : $"\n\n{Tint(C.Dim, $"It wanted to {_game.Purpose.Name}, and it lives in {_game.Heart.Name}.")}") + "[/center]",
             760, answers.ToArray());
     }
