@@ -30,7 +30,7 @@ public sealed partial class NetworkSim
         return (int)Math.Max(1, (long)stands * (2 * Broken - net.Wear) / (2 * Broken)); // half of it when all but gone
     }
 
-    private static int Strain(int reading, int stands) => stands == 0 ? 0 : (int)Math.Min(reading * 1000L / stands, 1_000_000);
+    private static int Strain(int reading, int stands) => stands == 0 || reading <= 0 ? 0 : (int)Math.Min(reading * 1000L / stands, 1_000_000);
 
     private void StepStrain()
     {
@@ -419,7 +419,7 @@ public sealed partial class NetworkSim
     {
         switch (quantity)
         {
-            case NetworkQuantity.Pressure: return net.Fluid != null ? Math.Max(0, PressureAt(net, FluidPart.Liquid, y)) : 0;
+            case NetworkQuantity.Pressure: return net.Fluid == null ? 0 : Catalog.Kinds[net.Kind].HoldsVacuum ? Gauge(net) : Math.Max(0, PressureAt(net, FluidPart.Liquid, y));
             case NetworkQuantity.Temperature: return net.Fluid != null ? (int)Math.Floor(PhaseOf(net).Units / (double)World.TemperatureScale) : 0;
             case NetworkQuantity.Satisfied: return Stats(net).Satisfied;
             case NetworkQuantity.Flow: return (int)Math.Min(net.Delivered, int.MaxValue);
@@ -478,7 +478,7 @@ public sealed partial class NetworkSim
             for (int i = 0; i < gauge.Above.Length; i++)
             {
                 int at = gauge.Marks[i].At;
-                bool above = gauge.Value >= (gauge.Above[i] ? at - Math.Max(at, 0) / 20 : at); // a needle that trembles rings once
+                bool above = gauge.Value >= (gauge.Above[i] ? at - Math.Max(at, at < 0 && gauge.Quantity == NetworkQuantity.Pressure ? -at : 0) / 20 : at); // a needle that trembles rings once
                 if (above == gauge.Above[i]) continue;
                 gauge.Above[i] = above;
                 ushort kind = Catalog.TryKindId(gauge.Kind, out ushort id) ? id : (ushort)0;

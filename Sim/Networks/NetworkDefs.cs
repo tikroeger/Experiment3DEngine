@@ -66,6 +66,13 @@ public sealed record NetworkKindDef(string Name, string Medium)
     /// room in it, in units of liquid. Null, the default: only an amount, as ever.
     /// </summary>
     public string? Substance { get; init; }
+    /// <summary>
+    /// For a gas: a tight pipe that can be emptier than the air around it. It then has air in it until steam blows that out or an air pump draws it off
+    /// (<see cref="NetworkNodeDef.AirPump"/>), its readings go below 0, down to -100, and what is open lets air in instead of steam out.
+    /// </summary>
+    public bool HoldsVacuum { get; init; }
+    /// <summary>What gets in through the joints of a segment when it is quite empty: air at 1 bar, in 1/1000 of a unit of volume a step. In proportion with less of a vacuum.</summary>
+    public int AirLeak { get; init; }
     /// <summary>An open tank: the liquid in it is under no pressure but that of its height.</summary>
     public bool OpenTop { get; init; }
     /// <summary>
@@ -146,6 +153,8 @@ public sealed record NetworkPortDef(NetworkPortRole Role, string Medium, int Amo
     public int From { get; init; }
     /// <summary>The reading at which an input gets all it asks for; in between, its share. 0, or no more than <see cref="From"/>: all of it at once.</summary>
     public int Full { get; init; }
+    /// <summary>An input for liquid: by how much below <see cref="From"/> the reading may be. A pump that sucks gets water out of a condenser, where there is less than no pressure.</summary>
+    public int Lifts { get; init; }
     /// <summary>The reading an output can push against: what a pump reaches, how fast an engine turns, how hot a fire makes it. 0: water and steam as far as the pipe stands without creaking, heat without a limit, a shaft its rated speed.</summary>
     public int UpTo { get; init; }
     /// <summary>On a shaft: a flywheel that holds this much energy at the rated speed.</summary>
@@ -205,6 +214,31 @@ public sealed record NetworkRamDef(int Drive, int In, int Out)
 }
 
 /// <summary>
+/// What makes a node a pump that keeps a condenser empty: with every cycle it draws liquid and air out of the same pipe, whichever comes, and
+/// goes on when there is none of either. The liquid keeps its heat. What drives it is an ordinary port.
+/// </summary>
+/// <param name="In">The port it draws by, an input for liquid.</param>
+/// <param name="Out">The port the liquid goes out by, as much of it.</param>
+/// <param name="Air">Units of volume it empties of air with a cycle. The thinner the air, the less there is in them.</param>
+public sealed record NetworkAirPumpDef(int In, int Out, int Air);
+
+/// <summary>
+/// What makes a node an engine that lives by the fall of its steam: how much of the heat becomes work follows from the pressure it comes at and the pressure behind the engine,
+/// as in nature. The recipe says the most a cycle can make, and by <see cref="NetworkNodeDef.UsesHeat"/> what that costs in heat; it makes less
+/// with weak steam or much behind it, and takes that much less heat.
+/// </summary>
+/// <param name="Steam">The port the gas comes in by.</param>
+/// <param name="Work">The port the work goes out by.</param>
+/// <param name="Exhaust">The port the gas goes out by.</param>
+public sealed record NetworkExpansionDef(int Steam, int Work, int Exhaust)
+{
+    /// <summary>How much it gets of what would be possible at best, 0-1000.</summary>
+    public int Quality { get; init; } = 500;
+    /// <summary>The pressure behind it, with nothing being 0 and ordinary air 100, below which it gains nothing more: a piston has no use for steam that thin, a turbine has.</summary>
+    public int LeastBehind { get; init; } = 50;
+}
+
+/// <summary>
 /// A machine as data. Each step it runs up to <see cref="MaxCycles"/> cycles; one cycle
 /// takes every input's amount and makes every output's amount, so the ratios are exact.
 /// No inputs = producer, no outputs = consumer, only a storage port = tank or battery.
@@ -217,7 +251,7 @@ public sealed record NetworkNodeDef
         int through = 0;
         foreach (var p in ports)
         {
-            if (p.From < 0 || p.Full < 0 || p.UpTo < 0 || p.Flywheel < 0) throw new ArgumentException($"Node '{name}': a port with a negative reading");
+            if (p.From < 0 || p.Full < 0 || p.UpTo < 0 || p.Flywheel < 0 || p.Lifts < 0) throw new ArgumentException($"Node '{name}': a port with a negative reading");
             if (p.Role == NetworkPortRole.Through) through++;
             if (p.Amount <= 0) throw new ArgumentException($"Node '{name}': port amount must be positive");
             if (p.World && p.Role == NetworkPortRole.Storage) throw new ArgumentException($"Node '{name}': a storage port cannot face the world");
@@ -235,6 +269,15 @@ public sealed record NetworkNodeDef
     /// <summary>The same node under another name with its ports and heat cell elsewhere: for a machine that is placed turned.</summary>
     internal NetworkNodeDef Relaid(string name, IReadOnlyList<NetworkPortDef> ports, Int3 heatOffset) =>
         this with { Name = name, Ports = ports, HeatOffset = heatOffset };
+
+    /// <summary>The same with another definition for one of its ports.</summary>
+    public NetworkNodeDef With(int port, NetworkPortDef def)
+    {
+        var ports = Ports.ToArray();
+        ports[port] = def;
+        _ = new NetworkNodeDef(Name, MaxCycles, ports); // refuses what the first one would have
+        return this with { Ports = ports };
+    }
 
     /// <summary>Default priority of new nodes: higher is served first in a shortage, and drawn from first as a producer.</summary>
     public int Priority { get; init; }
@@ -279,6 +322,10 @@ public sealed record NetworkNodeDef
 
     /// <summary>Set: a pump with a steam cylinder of its own.</summary>
     public NetworkRamDef? Ram { get; init; }
+    /// <summary>Set: a pump that draws air as well.</summary>
+    public NetworkAirPumpDef? AirPump { get; init; }
+    /// <summary>Set: an engine whose work depends on the pressure before and behind it.</summary>
+    public NetworkExpansionDef? Expansion { get; init; }
 
     /// <summary>
     /// A customer: something that uses up to so many units of a medium in a step, and as many as its <see cref="NetworkNode.Throttle"/> says at the moment, which a game
@@ -301,7 +348,7 @@ public sealed record NetworkNodeDef
         return new NetworkNodeDef($"{Name}@{turns}", MaxCycles, ports)
         {
             Priority = Priority, NeedsHeat = NeedsHeat, HeatsTo = HeatsTo, HeatOffset = Turn(HeatOffset, turns),
-            Link = Link, Period = Period, Rises = Rises, Falls = Falls, UsesHeat = UsesHeat, Cools = Cools, OnDemand = OnDemand, Ram = Ram,
+            Link = Link, Period = Period, Rises = Rises, Falls = Falls, UsesHeat = UsesHeat, Cools = Cools, OnDemand = OnDemand, Ram = Ram, AirPump = AirPump, Expansion = Expansion,
         };
     }
 
@@ -337,6 +384,8 @@ public sealed class NetworkCatalog
 
     /// <summary>Is there a kind whose content has a temperature, a pressure or a speed?</summary>
     public bool AnyPhysical { get; private set; }
+    /// <summary>Is there a kind that can be emptier than the air around it?</summary>
+    internal bool AnyVacuum { get; private set; }
     /// <summary>Is there a kind that explosions harm?</summary>
     internal bool FeelsBlasts { get; private set; }
     /// <summary>Called when the first such kind is added.</summary>
@@ -385,6 +434,8 @@ public sealed class NetworkCatalog
         bool physical = def.Substance != null || def.RatedSpeed > 0;
         if (physical && def.VolumePerCell is < 1 or > 1_000_000) throw new ArgumentException($"Network kind '{def.Name}' needs a volume from 1 to a million");
         if (def.Substance != null && def.RatedSpeed > 0) throw new ArgumentException($"Network kind '{def.Name}' is a pipe or a shaft, not both");
+        if (def.AirLeak is < 0 or > 1_000_000 || def.HoldsVacuum && (def.Substance == null || def.OpenTop) || def.AirLeak > 0 && !def.HoldsVacuum)
+            throw new ArgumentException($"Network kind '{def.Name}': only a closed pipe with a substance holds a vacuum, and only such a one lets air in");
         ushort medium = MediumId(def.Medium);
         Substance? substance = null;
         if (def.Substance != null)
@@ -392,6 +443,7 @@ public sealed class NetworkCatalog
             if (!_substances.TryGetValue(def.Substance, out substance)) throw new ArgumentException($"Network kind '{def.Name}': there is no substance '{def.Substance}'; add it first");
             if (_mediumPart[medium].Of != substance || _mediumPart[medium].Part is not (FluidPart.Liquid or FluidPart.Gas))
                 throw new ArgumentException($"Network kind '{def.Name}': '{def.Medium}' is not a form of '{def.Substance}'");
+            if (def.HoldsVacuum && _mediumPart[medium].Part != FluidPart.Gas) throw new ArgumentException($"Network kind '{def.Name}': only one for a gas holds a vacuum");
         }
         ushort id = (ushort)_kinds.Count, root = id;
         if (def.VariantOf != null)
@@ -408,6 +460,7 @@ public sealed class NetworkCatalog
         _kindsOfMedium[medium].Add(id);
         _kindByName[def.Name] = id;
         FeelsBlasts |= def.StandsBlast > 0;
+        AnyVacuum |= def.HoldsVacuum;
         if (physical && !AnyPhysical)
         {
             AnyPhysical = true;
@@ -427,6 +480,12 @@ public sealed class NetworkCatalog
         if (def.Ram is { } ram && (Of(ram.Drive) != NetworkPortRole.Input || Of(ram.In) != NetworkPortRole.Input || Of(ram.Out) != NetworkPortRole.Output || ram.Drive == ram.In
             || def.Ports[ram.In].Medium != def.Ports[ram.Out].Medium || def.Ports[ram.In].Amount != def.Ports[ram.Out].Amount || ram.Ratio < 1 || ram.Full < 1 || ram.Loaded is < 1 or > 1000))
             throw new ArgumentException($"Node definition '{def.Name}': a ram has a driving input, another input, and an output of as much of the same");
+        if (def.AirPump is { } pump && (def.Ram != null || Of(pump.In) != NetworkPortRole.Input || Of(pump.Out) != NetworkPortRole.Output || pump.Air is < 1 or > 1_000_000
+            || def.Ports[pump.In].Medium != def.Ports[pump.Out].Medium || def.Ports[pump.In].Amount != def.Ports[pump.Out].Amount))
+            throw new ArgumentException($"Node definition '{def.Name}': an air pump has an input, and an output of as much of the same");
+        if (def.Expansion is { } fall && (def.Ram != null || def.AirPump != null || Of(fall.Steam) != NetworkPortRole.Input || Of(fall.Work) != NetworkPortRole.Output || Of(fall.Exhaust) != NetworkPortRole.Output
+            || fall.Work == fall.Exhaust || def.Ports[fall.Steam].Medium != def.Ports[fall.Exhaust].Medium || def.UsesHeat < 1 || fall.Quality is < 1 or > 1000 || fall.LeastBehind is < 1 or > 100))
+            throw new ArgumentException($"Node definition '{def.Name}': an engine has an input for steam, an output for it and another for work, and says what heat the work costs");
         foreach (var p in def.Ports) MediumId(p.Medium);
         _nodes[def.Name] = def;
         return def;

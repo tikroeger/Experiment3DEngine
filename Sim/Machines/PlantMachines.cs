@@ -28,6 +28,7 @@ public static class PlantMachines
     {
         ["firebox"] = new(2, 1, 2), [Boiler] = new(2, 1, 2), ["engine"] = new(2, 1, 1), ["open_engine"] = new(2, 1, 1), ["turbine"] = new(3, 1, 1),
         ["condenser"] = new(2, 1, 1), ["cooling_tower"] = new(2, 2, 2),
+        ["condensing_engine"] = new(2, 1, 1), ["condensing_turbine"] = new(3, 1, 1), ["surface_condenser"] = new(2, 1, 1),
     };
 
     private static readonly HashSet<string> OnTop = new() { "safety_valve", "whistle", "electric_heater" };
@@ -70,11 +71,13 @@ public static class PlantMachines
     /// <param name="fuel">Goods that are a measure of the coal (<see cref="EntityDef.Bulk"/>): people and belts can then bring them to the firebox and to hoppers. Null if there are none.</param>
     /// <param name="ash">The same for the ash, which a pan in front of the firebox gathers.</param>
     /// <param name="build">Changes what can be built, above all what it costs; null to leave something out.</param>
-    public static void AddTo(Simulation sim, string? fuel = "coal", string? ash = "ash", Func<BuildDef, BuildDef?>? build = null)
+    /// <param name="condensing">Also what a plant with a vacuum needs (<see cref="PlantKit.AddCondensingTo"/>).</param>
+    public static void AddTo(Simulation sim, string? fuel = "coal", string? ash = "ash", Func<BuildDef, BuildDef?>? build = null, bool condensing = false)
     {
         var catalog = sim.Networks.Catalog;
         PlantKit.AddTo(catalog);
-        foreach (var node in PlantKit.Machines)
+        if (condensing) PlantKit.AddCondensingTo(catalog);
+        foreach (var node in condensing ? PlantKit.Machines.Concat(PlantKit.CondensingMachines) : PlantKit.Machines)
         {
             var type = TypeOf(sim, node.Name, node.Ports.All(p => p.Kind == null), Opens(node));
             if (sim.Machines.DefOf(node.Name) == null)
@@ -133,6 +136,7 @@ public static class PlantMachines
         sim.Verbs.Register(Regulator, PlantHands.OpenLess, (s, _, e, _) => Shift(s, e, -1));
         foreach (var kind in new[] { PlantKit.WaterPipe, PlantKit.ThinWaterPipe, PlantKit.SteamPipe, PlantKit.WrappedSteamPipe, PlantKit.Radiator, PlantKit.Shaft, PlantKit.Wire })
             Offer(new BuildDef(kind.Name, BuildForm.Pipe, kind.Name));
+        if (condensing) Offer(new BuildDef(PlantKit.ExhaustPipe.Name, BuildForm.Pipe, PlantKit.ExhaustPipe.Name));
 
         void Offer(BuildDef def)
         {
