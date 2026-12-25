@@ -1522,3 +1522,32 @@ A dark cell is not seen by people although NPCs, by default, still make out a te
 **Inside the news.** `Sight.Changed` and `Spirits.Rested` are told in the middle of a step, one after the other. A file saved in a handler holds what has been told until then; the watches and ghosts that would have had their turn later in the same step have it at their next look (six ticks later), and the world's part of that step is not made up for. The same goes for those left over when a handler throws. Whoever wants to save because of such news remembers it and saves after the step.
 
 Forces and rooms have no actions of their own in scenario files; a game registers one (`Scenario.RegisterAction`). Forces do not turn things over or push people. A door does not know that somebody stands in it when a force shuts it, as with anybody else who shuts it. Heat, gas and ice in an exchanged room are not put away: they go on from what the new cells make of them.
+
+## 32. Full House: the haunted opera
+
+A game on the engine, like the heist: rules in `Opera/` (no Godot, deterministic), the screen in `Game/Opera*.cs`
+(not `OperaProps.cs`, which is the engine's model kit), the house in `Levels/opera-house.level`, tests in `Sim.Tests/OperaTests.cs`.
+Start: `cd Game && dotnet build && godot-mono --path . opera.tscn`.
+
+**The rule everything hangs on:** It can only act where nobody is looking. `OperaGame.Sees(agent, cell)` is the one place where that is
+decided: the engine's rule of sight, and mirrors on top of it. Deeds, being driven off, the explanation afterwards and the forecast
+all go by the same rule, so what the morning promises is what the evening shows; a test compares the two for every cell of the
+floor, every act and everybody in the house.
+
+- **The morning** (`OperaGame.Build.cs`, `Forecast.cs`): time stands still. `Forecast` holds light maps of its own, one for each act and one
+  for the gas lamps, and for every pair of eyes to come what lies before it (`Looking.Reaches`, `Reflects`). `Forecast.Adds` says
+  what one more thing would let people see without building it. Building, prices, refunds and undo are the engine's `Builder`; the game
+  brings only its purse and its rules for what may stand where.
+- **The evening** (`OperaGame.Show.cs`, `OperaGame.Hands.cs`): three acts, quiet, loud and dark, which differ in how far a noise carries and in
+  the light. Guests look at the stage, turn round for a noise (two of three do), and leave after three frights. Three people can be sent about.
+- **It** (`OperaGame.It.cs`): each evening it needs three of the five things of its purpose. It picks one nobody sees; if there is none it throws its
+  voice so that heads turn, or puts out a lamp nobody sees. The sign of a deed shows for exactly the last five seconds of the work, never
+  less. What it has done stays done until morning, but for one spare part an evening. From the third evening on it is in two places, at the gala in three.
+  Chance is only `Npcs.NextRandom`, which is saved.
+- **The bots** (`OperaBot.cs`) differ only in how they build; in the evening they all do the same. That is what measures whether covering what
+  nobody sees pays.
+- **The screen**: `OperaMain` (the house, overlays; `.Input` mouse and keys, `.Script` runs by made-up clicks, `.Measure` frame times), `OperaHud`
+  (all text), `OperaMarks` (the signs over the house, and the lines of those whose view was missing), `OperaModels`. `LiveSight` counts for the picture
+  who sees what at this moment, two new pairs of eyes a frame; the rules do not use it.
+- **Runs without a hand**: `-- --play=win` and `--play=lose` play a season by clicks and end with 0; `--evening=n --ahead=seconds --bot=ushers` begin
+  in the middle, `--shot=file.png` takes a picture, `--measure=frames` prints where the time goes, `--seed=n`.
