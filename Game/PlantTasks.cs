@@ -20,6 +20,8 @@ public sealed class PlantTasks
     private readonly bool[] _done;
 
     public string Heading { get; }
+    /// <summary>What one is looking at, in a sentence.</summary>
+    public string About { get; }
     public IReadOnlyList<Task> All { get; }
     public bool IsDone(int i) => _done[i];
     /// <summary>The first that has not been done; -1 after the last.</summary>
@@ -35,6 +37,8 @@ public sealed class PlantTasks
         // The finished plant is known by a name that only its list of steps gives, so it is recognised after a load too.
         bool finished = Find("drain") != null;
         Heading = finished ? "Worth trying" : "A first small plant";
+        About = finished ? "A small power plant at work: coal makes steam, steam turns the engine, the engine a generator, and that drives a lathe."
+            : "Build one yourself from the list on the left: water and fire make steam, steam makes power, power drives a lathe.";
         All = finished ? Trials() : FirstPlant();
         _done = new bool[All.Count];
         Sim.Networks.Alarm += a => IsRuin |= a.What == NetworkAlarmKind.Burst && Sim.Networks.Catalog.Kinds[a.Kind].Name == "boiler";

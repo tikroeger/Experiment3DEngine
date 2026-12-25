@@ -325,7 +325,8 @@ public sealed partial class MachineView : Node3D
                 int value = _sim.Networks.Read(gauge);
                 bool red = quantity is NetworkQuantity.Pressure or NetworkQuantity.Speed && value > Full(quantity) * 3 / 4;
                 string of = quantity switch { NetworkQuantity.Level => "water", NetworkQuantity.Satisfied => "power", _ => gauge.Name.Contains(e.Def.Name) ? "" : gauge.Name };
-                yield return new(top, $"{of} {Words(quantity, value)}".Trim(), red ? new(1f, 0.45f, 0.36f) : new(0.95f, 0.94f, 0.88f));
+                yield return new(top, $"{of} {Words(quantity, value)}".Trim(), red ? new(1f, 0.45f, 0.36f) : new(0.95f, 0.94f, 0.88f),
+                    quantity == NetworkQuantity.Level && value >= 300 ? 0 : 1); // enough water is no news from afar
                 continue;
             }
             if (m.Control is { } control)
@@ -337,7 +338,11 @@ public sealed partial class MachineView : Node3D
             // A pump or well that has nothing to do at the moment is no trouble; near by it is told all the same.
             if (trouble != "") yield return new(top, m.Def?.Recipes.Count > 0 ? $"{PlantSite.Title(e.Def.Name)}: {trouble}" : trouble, m.Broken ? new(1f, 0.40f, 0.32f) : new(1f, 0.80f, 0.36f), m.Broken ? 2 : m.Def?.Recipes.Count > 0 || m.Def?.Regulates == true || m.Def?.Reads != null ? 1 : 0);
             else if (m.Def is { Slots: > 0, Recipes.Count: 0, Intake: null, Outlet: null } && e.Get(InstrumentKeys.Name) is { Kind: EntityValueKind.Text } name) yield return new(top, name.AsText, new(0.86f, 0.88f, 0.92f));
-            else if (Named.Contains(e.Def.Name)) yield return new(top, e.Get(InstrumentKeys.Name).AsText == "main" ? "main valve" : PlantSite.Title(e.Def.Name), new(0.70f, 0.74f, 0.82f));
+            else if (Named.Contains(e.Def.Name)) 
+            {
+                bool main = e.Get(InstrumentKeys.Name).AsText == "main";
+                yield return new(top, main ? "main valve" : PlantSite.Title(e.Def.Name), main ? new(1f, 0.83f, 0.40f) : new(0.70f, 0.74f, 0.82f));
+            }
         }
         foreach (var net in _sim.Networks.Networks)
             if (_sim.Networks.TryGetState(net.Id, out var state) && (state.Creaking || state.Dry || state.Blocked))

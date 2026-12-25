@@ -16,7 +16,7 @@ public sealed partial class PlantHud : Control
     private double _messageLeft;
     private PanelContainer _taskBox = null!;
     private VBoxContainer _taskList = null!;
-    private Label _taskHead = null!, _taskHow = null!;
+    private Label _taskHead = null!, _taskHow = null!, _taskAbout = null!;
     private readonly List<Button> _taskRows = new();
     private string _hintText = "", _chosen = "";
 
@@ -122,6 +122,9 @@ public sealed partial class PlantHud : Control
         right.AddChild(_taskBox);
         _taskBox.AddChild(_taskList = new VBoxContainer());
         _taskList.AddThemeConstantOverride("separation", 3);
+        _taskAbout = Line(14, Paper);
+        (_taskAbout.AutowrapMode, _taskAbout.CustomMinimumSize) = (TextServer.AutowrapMode.WordSmart, new(330, 0));
+        _taskList.AddChild(_taskAbout);
         _taskList.AddChild(_taskHead = Line(16, Gold));
         _taskHow = Line(14, Paper);
         (_taskHow.AutowrapMode, _taskHow.CustomMinimumSize) = (TextServer.AutowrapMode.WordSmart, new(330, 0));
@@ -206,8 +209,9 @@ public sealed partial class PlantHud : Control
                 var row = Entry("", "", () => TaskChosen?.Invoke(which));
                 _taskRows.Add(row);
                 _taskList.AddChild(row);
-                _taskList.MoveChild(row, 1 + i);
+                _taskList.MoveChild(row, 2 + i);
             }
+        _taskAbout.Text = tasks.About;
         _taskHead.Text = tasks.Next < 0 ? $"{tasks.Heading}: all done" : tasks.Heading;
         for (int i = 0; i < _taskRows.Count; i++)
         {
