@@ -128,12 +128,22 @@ public partial class StoreysMain : Node3D
         var who = _people[_chosen].Agent.Cell;
         if (_upright == Upright.Room) _view.OpenRoom(who.X > 23 ? Ship : Hall, _across);
         else if (_upright == Upright.Person) _view.OpenInFrontOf(who, _across);
+        _view.Accent(_upright == Upright.No ? null : StoreyOf(who), who.X > 23 ? Ship : Hall);
         foreach (var view in _people) view.Visible = !_view.IsHidden(view.Agent.Cell);
         _machines.Between = _steam.Between = Mathf.Min(1, (_sim.Tick % every + (float)Engine.GetPhysicsInterpolationFraction()) / every);
         if (_shot == null || ++_frames != 60) return;
         using var picture = GetViewport().Picture();
         picture.SavePng(_shot);
         GetTree().Quit();
+    }
+
+    /// <summary>Cellar, hall and gallery; in the ship the bilge, the plates and the deck. Somebody on a stair belongs to the storey they come from below.</summary>
+    private static (float, float) StoreyOf(Int3 cell)
+    {
+        int[] floors = cell.X > 23 ? new[] { 1, 2, 6, 10 } : new[] { 1, 5, 9, 13 };
+        int i = floors.Length - 2;
+        while (i > 0 && floors[i] > cell.Y) i--;
+        return (floors[i], floors[i + 1]);
     }
 
     /// <summary>Up, down, through the bilge and past one another, with every pose there is for it.</summary>

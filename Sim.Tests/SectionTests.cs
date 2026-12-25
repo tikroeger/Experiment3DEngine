@@ -122,6 +122,55 @@ public class SectionTests
         Assert.False(cut.IsWallHidden(far, across));
     }
 
+    /// <summary>What is drawn as a section is where the plane goes through something: in the plane, facing the viewer. Without a cut there is none.</summary>
+    [Theory, MemberData(nameof(Planes))]
+    public void SlicesLieInThePlaneAndFaceTheViewer(Axis across, ViewSide side)
+    {
+        var w = DemoWorld.Create();
+        var section = Section.Before(Someone, across, side);
+        int found = 0;
+        foreach (var cc in w.Chunks.Keys)
+        {
+            Assert.Empty(ChunkMesher.BuildStructure(w, cc, Cutaway.None).Slices);
+            var m = ChunkMesher.BuildStructure(w, cc, Cut(section));
+            int axis = across == Axis.X ? 0 : 2;
+            foreach (int first in m.Slices)
+            {
+                found++;
+                for (int i = first; i < first + 4; i++)
+                {
+                    Assert.InRange(m.Positions[3 * i + axis], section.At - ChunkMesher.WallHalf - 0.001f, section.At + ChunkMesher.WallHalf + 0.001f);
+                    Assert.Equal(section.High ? 1f : -1f, m.Normals[3 * i + axis]);
+                }
+            }
+        }
+        Assert.True(found > 0, "nothing was cut");
+    }
+
+    /// <summary>A room in solid rock, cut open from above around somebody in it: the rock beside it is cut away sideways too, but by no upright plane.</summary>
+    [Fact]
+    public void ARoomInRockHasSlicesOnlyWhereAPlaneCutsIt()
+    {
+        var w = new World(MaterialTable.CreateDefault(), EntityDefTable.CreateDefault());
+        w.SetSolidBox(new(0, 0, 0), new(15, 6, 15), w.Materials.Id("stone"));
+        w.SetSolidBox(new(4, 1, 4), new(7, 3, 7), MaterialTable.Air);
+        var inside = new Int3(5, 1, 5);
+        var around = Cutaway.Around(w, inside);
+        Assert.Null(around.Front);
+        Assert.NotNull(around.Area);
+        Assert.All(w.Chunks.Keys, cc => Assert.Empty(ChunkMesher.BuildStructure(w, cc, around).Slices));
+
+        var section = Section.Before(inside, Axis.Z, ViewSide.HighXHighZ);
+        int found = 0;
+        foreach (var cc in w.Chunks.Keys)
+        {
+            var m = ChunkMesher.BuildStructure(w, cc, around with { Front = section });
+            foreach (int first in m.Slices)
+                for (int i = first; i < first + 4; i++, found++) Assert.Equal((float)section.At, m.Positions[3 * i + 2]);
+        }
+        Assert.True(found > 0, "nothing was cut");
+    }
+
     [Fact]
     public void OnlyUprightPlanes() => Assert.Throws<ArgumentException>(() => Section.Before(Someone, Axis.Y, ViewSide.Any));
 }

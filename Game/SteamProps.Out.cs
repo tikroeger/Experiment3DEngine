@@ -11,10 +11,10 @@ public static partial class SteamProps
 
     private static SteamModel TwoHands(this SteamModel model, Vector3 at, float radius)
     {
-        var red = Part("Wanted", b => b.Add(ModelKit.Box(b.Paint(WantedTone, 0.5f, 0.5f), new(radius * 0.09f, radius * 0.92f, 0.008f), 0.003f, taper: 0.5f), new(0, radius * 0.40f, 0)), at + Vector3.Back * 0.032f);
+        var red = Part("Wanted", b => b.Add(ModelKit.Box(b.Paint(WantedTone, 0.5f, 0.5f), new(radius * 0.17f, radius * 0.94f, 0.008f), 0.003f, taper: 0.6f), new(0, radius * 0.40f, 0)), at + Vector3.Back * 0.032f);
         var black = Part("Served", b =>
         {
-            b.Add(ModelKit.Box(Iron, new(radius * 0.20f, radius * 0.80f, 0.008f), 0.003f, taper: 0.4f), new(0, radius * 0.32f, 0));
+            b.Add(ModelKit.Box(Iron, new(radius * 0.30f, radius * 0.80f, 0.008f), 0.003f, taper: 0.5f), new(0, radius * 0.32f, 0));
             b.Add(ModelKit.Disc(Brass, radius * 0.13f, 0.02f, 0.004f, 16), default, AlongZ);
         }, at + Vector3.Back * 0.044f);
         return model.With(red, (n, s, _) => Point(n, 0.06f + 0.80f * s["wanted"]))
