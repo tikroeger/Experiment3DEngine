@@ -203,6 +203,17 @@ public class TideOrderTests
     }
 
     [Fact]
+    public void After_the_clues_come_the_thing_and_its_place()
+    {
+        var game = Quiet();
+        Assert.Equal("Search the house for clues", game.NextGoal());
+        foreach (var clue in game.World.Entities.All.Where(e => e.Def.Name == TideDefs.Clue).Take(6)) clue.Set(TideKeys.Known, true);
+        Assert.EndsWith("fetch the thing: iron bell, silver bowl, bone flute or black candle", game.NextGoal());
+        Assert.True(game.World.Entities.GiveTo(game.Party[1].Agent, game.Find("relic_2")));
+        Assert.Equal("Take the bone flute to its place and click there: altar (chapel), dry fountain (winter garden), cradle (nursery) or great lamp (lamp room)", game.NextGoal());
+    }
+
+    [Fact]
     public void The_warnings_come_while_there_is_still_a_way_up()
     {
         // The doors stand open: the way out is as short as it can be.

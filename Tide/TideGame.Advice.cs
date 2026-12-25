@@ -33,6 +33,20 @@ public sealed partial class TideGame
         return null;
     }
 
+    /// <summary>What the party is after: clues first, then the thing, then its place.</summary>
+    public string NextGoal()
+    {
+        if (Known.Count() < 6) return "Search the house for clues";
+        if (Able.Select(m => RelicOf(m.Agent)).FirstOrDefault(r => r != null) is not { } relic)
+            return $"Ring your answer in the notebook (N), then fetch the thing: {List(Lore.Things.Select(t => t.Short))}";
+        return $"Take the {Label(relic)} to its place and click there: {List(Places())}";
+    }
+
+    /// <summary>The four places as one finds them: "altar (chapel)".</summary>
+    public IEnumerable<string> Places() => Lore.Places.Select((p, i) => $"{Label(Find($"place_{i}"))} ({p.Short})");
+
+    public static string List(IEnumerable<string> four) => four.ToList() is var all ? $"{string.Join(", ", all.SkipLast(1))} or {all[^1]}" : "";
+
     /// <summary>Is the way up about to be cut off for somebody? Out of the cellar Ines and Emlyn get until the sea stands at 1.8 m, over the ground floor until 4.8 m.</summary>
     private bool MustGoUp(Member who) => who.Agent.Cell.Y is var y && (y < 4 ? SeaLevel >= 1.5 : y < 7 && DepthAt(who.Agent.Cell) > 0.4);
 }

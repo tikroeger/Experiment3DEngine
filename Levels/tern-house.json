@@ -20,7 +20,7 @@
       "do": [ { "call": "say", "arg": "Nobody answers. Water is running somewhere below: the cellar floods first." } ] },
     { "name": "clue", "on": { "event": "clue" }, "do": [ { "add": "clues" } ] },
     { "name": "enough", "on": { "counter": "clues", "risesTo": 6 }, "once": true,
-      "do": [ { "objective": "look", "state": "done" }, { "call": "say", "arg": "Six clues. Put them together: it may be enough (N opens the notebook)." } ] },
+      "do": [ { "objective": "look", "state": "done" }, { "call": "say", "arg": "Six clues. Put them together in the notebook (N): often it takes one or two more." } ] },
 
     // ---- the water climbs ----
     { "name": "sea_cellar", "on": { "counter": "sea", "risesTo": 11 }, "once": true,

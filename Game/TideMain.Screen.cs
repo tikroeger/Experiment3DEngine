@@ -24,6 +24,10 @@ public partial class TideMain
         var size = GetViewport().GetVisibleRect().Size;
         Vector2 card = new(130, size.Y - 14 - 138 * 2 + 60), goals = new(60, 30);
 
+        _hud.ShowIntro();
+        await Frames(5);
+        Must(_hud.SheetHeight < size.Y - 20, $"the first page fits on the screen: {_hud.SheetHeight:0} of {size.Y:0}");
+        await Click(card);
         await Press(Key.P);
         Must(_hud.SheetShown, "P pauses");
         await Press(Key.F9);

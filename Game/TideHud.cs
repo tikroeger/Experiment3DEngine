@@ -191,6 +191,7 @@ public partial class TideHud : Control
     /// <summary>What stands on the sheet, and how many lines in the log: for scripts.</summary>
     public string SheetText => _sheet.Text;
     public int LineCount => _lines.Count;
+    public float SheetHeight => _sheetBox.Size.Y;
 
     public void CloseSheet() => _veil.Visible = _sheetBox.Visible = false;
 
@@ -214,10 +215,11 @@ public partial class TideHud : Control
         Sheet(Title("Low Water")
             + "Tern House stands on a rock that the sea cuts off twice a day. Nobody there has answered for a week. You cross at dusk, and behind you "
             + "the tide turns, and does not stop. [b]One of the household has called it.[/b] Find out [b]who[/b], [b]with which thing[/b], and [b]where[/b] it is bound. "
-            + "Carry that thing to that place and name the one who called, and the sea goes back.\n\n" + party + "\n\n"
-            + $"{Tint(Gold, "The water rises,")} floor by floor, cellar first. Shut doors hold it for a while. What it covers is lost.\n"
+            + "Carry that thing to that place and name the one who called, and the sea goes back.\n\n"
+            + $"   {Tint(Gold, "Who:")} {TideGame.List(Lore.People.Select(p => p.Name))}.\n   {Tint(Gold, "With what:")} {TideGame.List(Lore.Things.Select(t => t.Short))}.\n   {Tint(Gold, "Where:")} {TideGame.List(_game.Places())}.\n\n" + party + "\n\n"
+            + $"{Tint(Gold, "The water rises,")} floor by floor, cellar first. Shut doors hold it for a while. What it covers is lost, also the things and places of the answer.\n"
             + $"{Tint(Gold, "Light keeps them off.")} What comes with the sea walks only in the dark. Whoever stands in lamplight is safe, as long as the oil lasts.\n"
-            + $"{Tint(Gold, "Look for clues:")} go through the furniture, read what you find. Six or seven of the ten are enough if you put them together ({Key("N")}: notebook).\n"
+            + $"{Tint(Gold, "Look for clues:")} go through the furniture, read what you find. Seven or eight of the ten are usually enough if you put them together ({Key("N")}: notebook).\n"
             + $"{Tint(Gold, "A wrong name")} makes the sea leap up. If all goes wrong: a flare on the roof calls a boat, once the reef is under water.\n\n"
             + $"Click: walk, or do what the words beside the mouse say.  Right click: everything else.  {Key("1 2 3")} choose one, {Key("4")} all: they go together.\n"
             + $"Small signs can be clicked too: a dot is something to use or go through, a star something found, a lock a jammed door.  {Key("H")} all keys.\n"
@@ -290,7 +292,7 @@ public partial class TideHud : Control
         int clues = _game.Known.Count(), lost = _game.CluesLost;
         string text = _game.Ebbing ? Tint(Good, "The tide has turned.")
             : _game.BoatIn is { } left ? Tint(Gold, $"The boat comes in {(int)left / 60}:{(int)left % 60:00}. Everybody to the roof!")
-            : $"{Tint(Gold, "•")} {(clues < 6 ? "Search the house for clues" : "Work out the answer (N), bring the thing to its place and name the one who called")}\n"
+            : $"{Tint(Gold, "•")} {_game.NextGoal()}\n"
             + (_game.Advice() is { } advice ? $"{Tint(Sea, "•")} {advice}\n" : "")
             + $"{Tint(Dim, "Clues")} {clues} of 10{(lost > 0 ? Tint(Bad, $", {lost} lost to the sea") : "")}      {Tint(Dim, "Oil")} {_game.Flasks} {(_game.Flasks == 1 ? "flask" : "flasks")}"
             + (_game.SeaLevel >= TideGame.BoatFrom && !_game.FlareFired ? "\n" + Tint(Dim, "A flare from the roof would bring a boat now") : "");
