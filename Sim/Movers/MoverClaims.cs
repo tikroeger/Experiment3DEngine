@@ -30,6 +30,7 @@ internal sealed class MoverClaims(EntityStore store)
 
     public void Take(Mover m)
     {
+        store.NoteWayChange();
         foreach (var c in m.ClaimedCells)
         {
             if (_cells.TryAdd(c, m.Id)) continue;
@@ -48,6 +49,7 @@ internal sealed class MoverClaims(EntityStore store)
     /// <summary>Undoes <see cref="Take"/>, with the lists as they were then.</summary>
     public void Release(Mover m)
     {
+        store.NoteWayChange();
         foreach (var c in m.ClaimedCells)
         {
             if (_alsoIn.Remove((c, m.Id)) || !_cells.Remove(c)) continue;
@@ -85,6 +87,7 @@ public sealed partial class World
         if (Claims is { } old)
             foreach (var f in old.Faces) Entities.NoteClaim(f, false);
         Claims = claims;
+        NoteWayChange();
         Entities.RefreshBlockers();
     }
 
@@ -97,6 +100,9 @@ public sealed partial class World
 
 public sealed partial class EntityStore
 {
+    /// <summary>See <see cref="World.WayVersion"/>.</summary>
+    internal void NoteWayChange() => _world.NoteWayChange();
+
     internal void RefreshBlockers() => _world.Blockers = _blocking > 0 || _world.Claims != null ? this : null;
 
     /// <summary>

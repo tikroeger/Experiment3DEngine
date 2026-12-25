@@ -725,6 +725,8 @@ public sealed partial class Simulation
         if (_runningSystems) throw new InvalidOperationException("A system may not call Simulation.Step: it is running inside one");
         int loads = World.LoadCount;
         using var nobody = World.As(null);
+        EndOwedStep();
+        if (World.LoadCount != loads) return;
         // Something of the last world step or of the course of turns is still open here only
         // after an exception, or after loading a save made inside a handler.
         RunOwedSystems();
@@ -758,9 +760,29 @@ public sealed partial class Simulation
             if (i >= _agents.Count || _agents[i] != agent) i = IndexFrom(agent.Id + 1) - 1;
         }
         if (_anyLooks) TurnToLooks();
-        _npcs?.Step(timeAdvances);
+        EndStep(!turnBased ? Pace.RealTime : acting ? Pace.Acting : Pace.Still);
+    }
+
+    /// <summary>
+    /// After loading a file that a handler saved while noises were made or heard: the rest of the
+    /// step it was saved in, before anybody walks on. A step begins with it by itself.
+    /// </summary>
+    internal void EndOwedStep()
+    {
+        if (_npcs?.Owed is { } pace) EndStep(pace);
+    }
+
+    /// <summary>What time does in a step: it runs, it runs because somebody acts in turn-based mode, or it stands still there.</summary>
+    internal enum Pace : byte { RealTime, Acting, Still }
+
+    /// <summary>The part of a step that comes after everybody has walked: the NPCs, the systems, the world.</summary>
+    private void EndStep(Pace pace)
+    {
+        int loads = World.LoadCount;
+        bool timeAdvances = pace != Pace.Still, acting = pace == Pace.Acting, turnBased = pace != Pace.RealTime;
+        _npcs?.Step(pace);
         if (World.LoadCount != loads) return;
-        RunSystems(StepPhase.AfterAgents, elapsed);
+        RunSystems(StepPhase.AfterAgents, timeAdvances ? 1 : 0);
         if (World.LoadCount != loads) return;
 
         // In turn-based mode the world only moves while somebody acts, counted on its own clock so

@@ -437,6 +437,7 @@ public sealed partial class Simulation
     private void TellFailed(Agent agent, WorkOrder? job, Reason why)
     {
         if (job == null) return;
+        _crew?.Interrupted(agent, why);
         using (World.As(null)) WorkFailed?.Invoke(agent, job, why);
     }
 
@@ -571,6 +572,15 @@ public sealed partial class Simulation
         var jobs = new JobRegistry();
         jobs.Register(ShovelJob);
         jobs.Register(InteractJob);
+        jobs.Register(LoadJob);
+        jobs.Register(UnloadJob);
+        jobs.Register(RepairJob);
+        jobs.Register(TakeOffJob);
+        jobs.Register(PickUpJob);
+        jobs.Register(PutDownJob);
+        jobs.Register(PutOnJob);
+        jobs.Register(SupplyJob);
+        jobs.Register(BuildJob);
         jobs.Register(ThrowJob);
         return jobs;
     }

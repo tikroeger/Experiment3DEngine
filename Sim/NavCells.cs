@@ -103,7 +103,7 @@ internal sealed class NavCells
     /// </summary>
     public void Asked()
     {
-        if (_seen != (_world.GroundChanges, _world.Materials.Version)) LookAfresh();
+        if (_seen != (_world.WayVersion, _world.Materials.Version)) LookAfresh();
     }
 
     /// <summary>How often all cells were looked at afresh, by all searches this memory has served.</summary>
@@ -113,7 +113,7 @@ internal sealed class NavCells
     {
         _look++;
         _things = _world.Blockers != null ? _world.Entities : null;
-        _seen = (_world.GroundChanges, _world.Materials.Version);
+        _seen = (_world.WayVersion, _world.Materials.Version);
     }
 
     // ---- cells and their numbers ----
@@ -525,13 +525,15 @@ public sealed partial class World
     internal NavCells? SpareNavCells;
 
     /// <summary>
-    /// Goes up with every change of what one walks on or past: structure and fill, what entities and
-    /// moving bodies block, ice, and all of it with a load. (What the materials are like has <see cref="MaterialTable.Version"/>.)
+    /// Goes up with every change of what a way leads over, past or through, be it somebody's or that of a sound: structure
+    /// and fill, what entities and moving bodies block, ice, and all of it with a load. Now and then also when nothing of it
+    /// has changed, but never too seldom: a search that sees it changed looks at the world again.
+    /// (What the materials are like has <see cref="MaterialTable.Version"/>.)
     /// </summary>
-    internal long GroundChanges { get; private set; }
+    internal long WayVersion { get; private set; }
 
     /// <summary>For changes no event tells of. The others count themselves in <see cref="Tell(Event, Int3)"/>.</summary>
-    internal void NoteGroundChange() => GroundChanges++;
+    internal void NoteWayChange() => WayVersion++;
 }
 
 public sealed partial class EntityStore

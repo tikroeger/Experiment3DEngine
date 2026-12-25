@@ -370,6 +370,8 @@ public sealed partial class Simulation
                 return t.Def.IsContainer && !store.IsInside(t, with) && t != with ? Reason.NoRoom : Reason.Refused;
             },
             (sim, _, t, with) => sim.Entities.PutInto(t, with!));
+        verbs.BuiltIn(VerbNames.Load, (sim, _, t, with) => sim.WhyNotLoad(t, with), (sim, agent, t, with) => sim.LoadGoods(agent, t, with!));
+        verbs.BuiltIn(VerbNames.Unload, (sim, agent, t, _) => sim.WhyNotUnload(agent, t, ""), (sim, agent, t, _) => sim.UnloadGoods(agent, t, ""));
         verbs.BuiltIn(VerbNames.Push, (sim, agent, t, _) => sim.WhyNotPush(agent, t), (sim, agent, t, _) => sim.PushAway(agent, t));
         verbs.BuiltIn(VerbNames.Disarm, (sim, agent, t, _) => sim._traps?.WhyNotDisarm(agent, t) ?? Reason.Refused, (sim, agent, t, _) => sim._traps?.DisarmAt(agent, t));
         return verbs;

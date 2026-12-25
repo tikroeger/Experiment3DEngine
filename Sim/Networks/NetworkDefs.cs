@@ -203,9 +203,14 @@ public sealed record NetworkNodeDef
         Ports = ports;
     }
 
-    public string Name { get; }
+    public string Name { get; private init; }
     public int MaxCycles { get; }
-    public IReadOnlyList<NetworkPortDef> Ports { get; }
+    public IReadOnlyList<NetworkPortDef> Ports { get; private init; }
+
+    /// <summary>The same node under another name with its ports and heat cell elsewhere: for a machine that is placed turned.</summary>
+    internal NetworkNodeDef Relaid(string name, IReadOnlyList<NetworkPortDef> ports, Int3 heatOffset) =>
+        this with { Name = name, Ports = ports, HeatOffset = heatOffset };
+
     /// <summary>Default priority of new nodes: higher is served first in a shortage, and drawn from first as a producer.</summary>
     public int Priority { get; init; }
 

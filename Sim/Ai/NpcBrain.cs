@@ -952,7 +952,7 @@ public sealed partial class NpcBrain
         Threat = best;
     }
 
-    /// <param name="told"><see cref="NpcDirector.NoiseHeard"/> was raised already, before the game was saved: only what follows from it is left.</param>
+    /// <param name="told"><see cref="NpcDirector.NoiseHeard"/> was raised already, before the game was saved: only what follows from it is left, for which the loudness does not matter.</param>
     internal void Hear(in Noise heard, double loudness, bool told)
     {
         if (heard.Kind == NoiseKind.Report)
