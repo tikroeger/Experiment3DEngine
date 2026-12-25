@@ -1,0 +1,424 @@
+using Sim;
+using Sim.Levels;
+
+namespace Sim.Tests;
+
+/// <summary>Thin walls and doors against fire: burning through from one side, and letting little heat pass.</summary>
+public class FireWallTests
+{
+    private static readonly Flammability Slow = Flammability.Wood with { BurnsThrough = 60, OutC = -300 };
+
+    private static Simulation Empty(int through = 60)
+    {
+        var table = MaterialTables.CreateFlammable();
+        MaterialTables.AddFuelGases(table);
+        table.Add(new("panel", MaterialKind.Solid, 0.5f, 0.4f, 0.3f) { Conductivity = 0, Burn = Slow with { BurnsThrough = through } });
+        table.Add(new("plaster", MaterialKind.Solid, 0.9f, 0.9f, 0.9f) { Conductivity = 1, Insulation = 20 });
+        table.Add(new("steel", MaterialKind.Solid, 0.6f, 0.6f, 0.6f) { Conductivity = 0 });
+        var defs = FireScenes.Defs();
+        defs.Add(defs["door"] with { Name = "flat door", GasPassage = 3, HeatConductivity = 1, Insulation = 20, Burn = Slow with { BurnsThrough = through }, FuelUnits = 60 });
+        return new Simulation(new World(table, defs) { AmbientTemperature = 20 });
+    }
+
+    /// <summary>Two closed rooms of 4 × 3 × 4, x 1…4 and 5…8, with a door between them at x = 5, z = 2, in a wall of a material.</summary>
+    private static Simulation Flat(out Entity door, int through = 60, string wall = "steel", string shell = "steel")
+    {
+        var sim = Empty(through);
+        var w = sim.World;
+        ushort hull = w.Materials.Id(shell), between = w.Materials.Id(wall);
+        w.SetSolidBox(new(0, 0, 0), new(9, 4, 5), hull);
+        w.SetSolidBox(new(1, 1, 1), new(8, 3, 4), MaterialTable.Air);
+        for (int y = 1; y <= 3; y++)
+        for (int z = 1; z <= 4; z++)
+            if (z != 2 || y == 3) w.SetFace(new(5, y, z), Axis.X, between);
+        door = w.Entities.SpawnOnFace("flat door", new(5, 1, 2), Axis.X)!;
+        return sim;
+    }
+
+    private static readonly Int3 Inside = new(4, 1, 2), Stairs = new(5, 1, 2);
+
+    private static int Smoke(World w, Int3 c) => w.GetGas(c, w.Materials.Id("smoke")) + w.GetGas(c + Int3.Up, w.Materials.Id("smoke"));
+
+    private static void Open(Entity door, bool open) => door.Set(StateKeys.Open, open);
+
+    private static byte[] Save(Simulation sim)
+    {
+        using var ms = new MemoryStream();
+        WorldSerializer.Save(sim.World, ms);
+        return ms.ToArray();
+    }
+
+    private static Simulation Load(byte[] file, int through = 60)
+    {
+        var sim = Empty(through);
+        WorldSerializer.LoadInto(sim.World, new MemoryStream(file));
+        return sim;
+    }
+
+    [Fact]
+    public void ADoorThatBurnsInsideWarmsTheStairsMoreAndMoreAndThenTheFireComesThrough()
+    {
+        var sim = Flat(out var door);
+        var t = FireTarget.Of(door);
+        Assert.True(sim.Fire.Ignite(t, Inside));
+        Assert.Equal(FaceSide.Negative, sim.Fire.FireAt(t)!.Value.Side);
+
+        float before = 20;
+        int steps = 0;
+        while (sim.Fire.FireAt(t) is { Side: FaceSide.Negative } fire)
+        {
+            float feel = sim.World.GetTemperature(Stairs);
+            // Warmer all the time, but never beyond how far the fire has got: 36 of 60 units, from 20 to 300 °C.
+            Assert.InRange(feel, before - 0.5f, 20 + 280f * (fire.Burnt + 1) / 36 + 1);
+            Assert.Equal(0, sim.Fire.ExposureAt(Stairs).Flames);
+            Assert.True(sim.Fire.ExposureAt(Inside).Flames > 0);
+            before = feel;
+            FireScenes.Steps(sim, 1);
+            Assert.True(++steps < 400);
+        }
+        Assert.InRange(steps, 140, 146); // 36 units at a quarter of one a step
+        Assert.InRange(before, 100, 300);
+        Assert.True(sim.World.GetTemperature(Inside) > 450);
+        Assert.True(Smoke(sim.World, Inside) > 5 * Smoke(sim.World, Stairs)); // what came under the door
+
+        FireScenes.Steps(sim, 5);
+        Assert.Equal(1, sim.Fire.ExposureAt(Stairs).Flames);
+        Assert.True(sim.World.GetTemperature(Stairs) > 400);
+    }
+
+    [Fact]
+    public void WithoutTheSettingBothSidesBurnAtOnceWhereverItIsLitFrom()
+    {
+        var one = Flat(out var a, through: 0);
+        var two = Flat(out var b, through: 0);
+        Assert.True(one.Fire.Ignite(FireTarget.Of(a), Inside));
+        Assert.True(two.Fire.Ignite(b));
+        Assert.Equal(FaceSide.Both, one.Fire.FireAt(FireTarget.Of(a))!.Value.Side);
+        FireScenes.Steps(one, 30);
+        FireScenes.Steps(two, 30);
+        Assert.Equal(Save(two), Save(one));
+        Assert.True(one.World.GetTemperature(Stairs) > 400);
+        Assert.Contains(one.World.CollectState(), b => b.Key == "fire");
+        Assert.DoesNotContain(one.World.CollectState(), b => b.Key == "fire sides");
+    }
+
+    [Fact]
+    public void OpenedItBurnsOnBothSidesAndShutAgainOnOne()
+    {
+        var sim = Flat(out var door);
+        var t = FireTarget.Of(door);
+        sim.Fire.Ignite(t, Inside);
+        FireScenes.Steps(sim, 20);
+        Assert.Equal(0, sim.Fire.ExposureAt(Stairs).Flames);
+        Open(door, true);
+        Assert.Equal(FaceSide.Both, sim.Fire.FireAt(t)!.Value.Side);
+        Assert.Equal(1, sim.Fire.ExposureAt(Stairs).Flames);
+        Open(door, false);
+        Assert.Equal(FaceSide.Negative, sim.Fire.FireAt(t)!.Value.Side);
+        Assert.Equal(0, sim.Fire.ExposureAt(Stairs).Flames);
+    }
+
+    [Theory]
+    [InlineData("heat")]
+    [InlineData("flame")]
+    public void AFireOnTheOtherSideOpensThatSideEarlier(string what)
+    {
+        var sim = Flat(out var door);
+        var t = FireTarget.Of(door);
+        sim.Fire.Ignite(t, Inside);
+        FireScenes.Steps(sim, 4);
+        Assert.Equal(FaceSide.Negative, sim.Fire.FireAt(t)!.Value.Side);
+        if (what == "heat") sim.Air.Thermal.SetSource(Stairs, 320);
+        else
+        {
+            // A lantern's cool flame without its glass: it gives next to no heat.
+            sim.World.Entities.Defs.Add(new EntityDef("candle") { Burn = Flammability.Torch with { HeatStepC = 1 }, FuelUnits = 200 });
+            var candle = sim.World.Entities.Spawn("candle", Stairs)!;
+            Assert.True(sim.Fire.Ignite(candle));
+        }
+        int steps = 0;
+        while (sim.Fire.FireAt(t)!.Value.Side != FaceSide.Both)
+        {
+            FireScenes.Steps(sim, 1);
+            Assert.True(++steps < 100); // by itself it would take 140
+        }
+        Assert.True(what == "heat" ? steps <= 2 : steps > 20);
+    }
+
+    [Fact]
+    public void ACeilingBurnsThroughFromBelowAndLightsNothingAboveUntilThen()
+    {
+        var sim = Empty();
+        var w = sim.World;
+        ushort steel = w.Materials.Id("steel"), panel = w.Materials.Id("panel");
+        w.SetSolidBox(new(0, 0, 0), new(5, 8, 5), steel);
+        w.SetSolidBox(new(1, 1, 1), new(4, 7, 4), MaterialTable.Air);
+        for (int z = 1; z <= 4; z++)
+        for (int x = 1; x <= 4; x++) w.SetFace(new(x, 4, z), Axis.Y, (x, z) == (2, 2) ? panel : steel);
+        var curtain = w.Entities.Spawn("chair", new(2, 4, 2))!;
+        var t = FireTarget.Face(new(2, 4, 2), Axis.Y);
+        sim.Fire.Ignite(new Int3(2, 3, 2)); // held up to it from below
+        Assert.Equal(FaceSide.Negative, sim.Fire.FireAt(t)!.Value.Side);
+        while (sim.Fire.FireAt(t) is { Side: FaceSide.Negative })
+        {
+            Assert.False(sim.Fire.IsBurning(curtain));
+            Assert.Equal(0, Smoke(w, new(2, 4, 2)));
+            Assert.All(sim.Fire.Lights, l => Assert.True(l.Cell.Y < 4));
+            FireScenes.Steps(sim, 1);
+        }
+        FireScenes.Steps(sim, 60);
+        Assert.True(sim.Fire.IsBurning(curtain) || w.Entities.Get(curtain.Id) == null);
+    }
+
+    [Fact]
+    public void PutOutAndLitFromTheOtherSideItGoesOnFromWhatIsLeft()
+    {
+        var sim = Flat(out var door);
+        var t = FireTarget.Of(door);
+        sim.Fire.Ignite(t, Inside);
+        FireScenes.Steps(sim, 60);
+        int burnt = sim.Fire.BurntOf(t);
+        sim.Fire.Extinguish(t);
+        FireScenes.Steps(sim, FireSim.DampSteps + 1);
+        if (!sim.Fire.IsBurning(t)) Assert.True(sim.Fire.Ignite(t, Stairs));
+        var fire = sim.Fire.FireAt(t)!.Value;
+        Assert.InRange(fire.Burnt, burnt, burnt + 1);
+        Assert.NotEqual(FaceSide.Both, fire.Side);
+    }
+
+    [Fact]
+    public void AFileSavedAtAnyMomentAlsoInsideAnEventGoesOnExactlyTheSame()
+    {
+        var sim = Flat(out var door, wall: "panel", shell: "plaster");
+        var files = new List<byte[]>();
+        void Watch(Simulation s, List<string> log)
+        {
+            s.Fire.Ignited += f => log.Add($"lit {f}");
+            s.Fire.BurntOut += f => log.Add($"gone {f}");
+        }
+        var log = new List<string>();
+        var starts = new List<int>();
+        void Take() { files.Add(Save(sim)); starts.Add(log.Count); }
+        Watch(sim, log);
+        sim.Fire.Ignited += _ => { if (sim.Tick > 0 && files.Count < 12) Take(); };
+        sim.Fire.Ignite(new Int3(4, 1, 1));
+        sim.Fire.Ignite(FireTarget.Of(door), Inside);
+        for (int i = 0; i < 1500; i++)
+        {
+            sim.Step();
+            if (i % 211 == 5) Take();
+        }
+        Assert.Contains(log, l => l.StartsWith("lit") && l.Contains("Side = Negative"));
+        var end = Save(sim);
+        for (int i = 0; i < files.Count; i++)
+        {
+            var again = Load(files[i]);
+            Assert.Equal(files[i], Save(again));
+            var rest = new List<string>();
+            Watch(again, rest);
+            while (again.Tick < sim.Tick) again.Step();
+            Assert.Equal(log.Skip(starts[i]), rest);
+            Assert.Equal(end, Save(again));
+        }
+    }
+
+    [Fact]
+    public void SeveralEventsStillToBeToldKeepTheirSides()
+    {
+        var sim = Flat(out var door, wall: "panel");
+        byte[]? file = null;
+        var log = new List<string>();
+        sim.Fire.Ignited += f => { log.Add(f.ToString()); file ??= Save(sim); };
+        for (int y = 1; y <= 3; y++)
+        for (int z = 1; z <= 4; z++) sim.World.SetTemperature(new(4, y, z), 1500); // door and wall catch in one step
+        FireScenes.Steps(sim, 5);
+        Assert.True(log.Count >= 2);
+        Assert.All(log, l => Assert.Contains("Side = Negative", l));
+        var again = Load(file!);
+        var rest = new List<string>();
+        again.Fire.Ignited += f => rest.Add(f.ToString());
+        while (again.Tick < sim.Tick) again.Step();
+        Assert.Equal(log.Skip(1), rest);
+        Assert.Equal(Save(sim), Save(again));
+    }
+
+    [Fact]
+    public void ADamagedBlockOfSidesIsRefusedAndChangesNothing()
+    {
+        var sim = Flat(out var door);
+        sim.Fire.Ignite(FireTarget.Of(door), Inside);
+        var blocks = sim.World.CollectState();
+        var good = blocks.Single(b => b.Key == "fire sides").Bytes;
+        int refused = 0, taken = 0;
+        void Try(byte[] bytes, bool mustFail)
+        {
+            var file = OldFormats.Write(sim.World, 5, blocks.Select(b => b.Key == "fire sides" ? (b.Key, b.Version, bytes) : b).ToArray());
+            var target = Empty();
+            var before = Save(target);
+            try { WorldSerializer.LoadInto(target.World, new MemoryStream(file)); }
+            catch (InvalidDataException)
+            {
+                refused++;
+                Assert.Equal(before, Save(target));
+                return;
+            }
+            Assert.False(mustFail);
+            FireScenes.Steps(target, 3);
+            Load(Save(target));
+            taken++;
+        }
+        Try(good, false);
+        Assert.Equal(1, taken);
+        for (int cut = 1; cut < good.Length; cut++) Try(good[..cut], true);
+        Try(good.Append((byte)0).ToArray(), true);
+        for (int i = 0; i < good.Length; i++)
+            foreach (byte flip in new byte[] { 1, 2, 0x7F, 0x80 })
+            {
+                var bad = (byte[])good.Clone();
+                bad[i] ^= flip;
+                Try(bad, false);
+            }
+        Assert.True(refused > good.Length + 20 && taken > 1, $"{refused} refused, {taken} taken");
+    }
+
+    [Fact]
+    public void RandomPlayGivesTheSameWithAndWithoutSaving()
+    {
+        for (int seed = 1; seed <= 6; seed++)
+        {
+            byte[] Play(bool saving)
+            {
+                var random = new Random(seed);
+                var sim = Flat(out var door, through: 40, wall: "panel", shell: seed % 2 == 0 ? "plaster" : "steel");
+                int id = door.Id;
+                for (int i = 0; i < 160; i++)
+                {
+                    var c = new Int3(random.Next(1, 9), random.Next(1, 4), random.Next(1, 5));
+                    int what = random.Next(24);
+                    if (what < 3) sim.Fire.Ignite(c);
+                    else if (what == 3) sim.Fire.Extinguish(c);
+                    else if (what == 4 && sim.World.Entities.Get(id) is { } d) Open(d, !d.IsOpen);
+                    else if (what == 5) sim.World.SetTemperature(c, random.Next(100, 900));
+                    else if (what == 6) sim.World.SetFill(c, sim.World.Materials.Id("water"), 60);
+                    else if (what == 7) sim.World.SetFace(new(5, c.Y, c.Z), Axis.X, sim.World.Materials.Id("panel"));
+                    else if (what == 8) sim.World.SetGas(c, sim.World.Materials.Id("smoke"), 0);
+                    for (int n = random.Next(1, 14); n > 0; n--) sim.Step();
+                    if (saving && i % 3 == 0) sim = Load(Save(sim), through: 40);
+                }
+                Assert.True(sim.Fire.UnitsBurnt > 0);
+                return Save(sim);
+            }
+            Assert.Equal(Play(false), Play(true));
+        }
+    }
+
+    // ---- heat through insulated walls ----
+
+    private static World Pair(string wall, int warm, int cool)
+    {
+        var w = Empty().World;
+        w.SetSolidBox(new(0, 0, 0), new(3, 2, 2), w.Materials.Id("steel"));
+        w.SetSolid(new(1, 1, 1), MaterialTable.Air);
+        w.SetSolid(new(2, 1, 1), MaterialTable.Air);
+        w.SetFace(new(2, 1, 1), Axis.X, w.Materials.Id(wall));
+        w.SetTemperature(new(1, 1, 1), warm);
+        w.SetTemperature(new(2, 1, 1), cool);
+        return w;
+    }
+
+    [Fact]
+    public void AnInsulatedWallLetsThroughExactlyItsShare()
+    {
+        // Held at 750 and 100 °C: 650 / 256 / 20 of a degree a step.
+        var w = Pair("plaster", 750, 100);
+        var heat = new ThermalSim(w);
+        heat.SetSource(new(1, 1, 1), 750);
+        double sum = 0;
+        for (int i = 0; i < 2000; i++)
+        {
+            w.SetTemperature(new(2, 1, 1), 100);
+            heat.Step();
+            sum += w.GetTemperature(new(2, 1, 1)) - 100;
+        }
+        Assert.Equal(650.0 / 65536 * (256 / 20) * 2000, sum, 0.5);
+    }
+
+    [Theory]
+    [InlineData(4, 4)]
+    [InlineData(2, 2)]
+    [InlineData(120, 60)]
+    public void InsulationThatComesOutEvenIsTheSameAsLessConductivity(int conductivity, int insulation)
+    {
+        static World Make(byte k, int insulation)
+        {
+            var t = MaterialTables.CreateFlammable();
+            t.Add(new("w", MaterialKind.Solid, 1, 1, 1) { Conductivity = k, Insulation = insulation });
+            var w = new World(t) { AmbientTemperature = 20 };
+            w.SetSolidBox(new(0, 0, 0), new(5, 5, 5), t.Id("w"));
+            w.SetSolidBox(new(1, 1, 1), new(4, 4, 4), MaterialTable.Air);
+            w.SetFace(new(3, 1, 1), Axis.X, t.Id("w"));
+            w.SetTemperature(new(2, 2, 2), 900);
+            return w;
+        }
+        var a = Make((byte)conductivity, insulation);
+        var b = Make((byte)(conductivity / insulation), 1);
+        var (heatA, heatB) = (new ThermalSim(a), new ThermalSim(b));
+        for (int i = 0; i < 300; i++)
+        {
+            heatA.Step();
+            heatB.Step();
+            Assert.Equal(b.TemperatureCells(), a.TemperatureCells());
+        }
+    }
+
+    [Fact]
+    public void WarmthThatPassesSlowlyStillPassesUntilBothSidesAreLevelAndThenAllRests()
+    {
+        var w = Pair("plaster", 220, 120);
+        var heat = new ThermalSim(w);
+        int steps = 0;
+        while (heat.ActiveCount > 0)
+        {
+            heat.Step();
+            Assert.Equal(340f, w.GetTemperature(new(1, 1, 1)) + w.GetTemperature(new(2, 1, 1)));
+            Assert.True(++steps < 40000);
+        }
+        Assert.InRange(w.GetTemperature(new(1, 1, 1)) - w.GetTemperature(new(2, 1, 1)), 0, 0.25f);
+    }
+
+    [Fact]
+    public void AnInsulatedDoorHoldsWhatItSaysAndNothingWhenOpen()
+    {
+        float After(int insulation, bool open)
+        {
+            var sim = Empty();
+            var w = sim.World;
+            w.EntityDefs.Add(w.EntityDefs["door"] with { Name = "hatch", HeatConductivity = 1, Insulation = insulation });
+            w.SetSolidBox(new(0, 0, 0), new(3, 3, 2), w.Materials.Id("steel"));
+            w.SetSolidBox(new(1, 1, 1), new(2, 2, 1), MaterialTable.Air);
+            var door = w.Entities.SpawnOnFace("hatch", new(2, 1, 1), Axis.X)!;
+            if (open) Open(door, true);
+            for (int y = 1; y <= 2; y++) sim.Air.Thermal.SetSource(new(1, y, 1), 750);
+            FireScenes.Steps(sim, 100);
+            return w.GetTemperature(new(2, 1, 1));
+        }
+        Assert.InRange(After(1, false), 230, 260);
+        Assert.InRange(After(20, false), 30, 37);
+        Assert.True(After(20, true) > 740);
+    }
+
+    [Fact]
+    public void ALevelCanSayIt()
+    {
+        var sim = Empty();
+        var level = LevelReader.Read("level 1\nsize 2 2 2\nmaterial lath kind=solid color=1,1,1 conductivity=1 insulation=30\nmaterial wood insulation=4\n");
+        Assert.Equal((1, 30), (level.World.Materials[level.World.Materials.Id("lath")].Conductivity, level.World.Materials[level.World.Materials.Id("lath")].Insulation));
+        Assert.Equal(4, level.World.Materials[level.World.Materials.Id("wood")].Insulation);
+        var again = LevelReader.Read(LevelWriter.Write(level));
+        Assert.Equal(30, again.World.Materials[again.World.Materials.Id("lath")].Insulation);
+        Assert.Equal(4, again.World.Materials[again.World.Materials.Id("wood")].Insulation);
+        foreach (string bad in new[] { "0", "257", "-1", "x" })
+            Assert.ThrowsAny<Exception>(() => LevelReader.Read($"level 1\nsize 2 2 2\nmaterial wood insulation={bad}\n"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new EntityDef("d") { Insulation = 0 });
+    }
+}

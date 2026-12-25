@@ -12,7 +12,7 @@ public sealed record GasYield(string Gas, int PerUnit);
 /// <param name="IgniteC">It catches fire when the air at its surface is at least this hot, in °C.</param>
 public sealed record Flammability(int IgniteC)
 {
-    private readonly int _burnRate = 4, _heatStep = 200, _catch = 20, _unitsPerAsh = 10, _chokeAt = 192, _lightRadius = 6;
+    private readonly int _burnRate = 4, _heatStep = 200, _catch = 20, _unitsPerAsh = 10, _chokeAt = 192, _lightRadius = 6, _burnsThrough;
 
     /// <summary>Units burnt per step, in 1/16: the default 4 lets a full block burn for 102 s and a thin wall for 25 s. 0 burns without being used up.</summary>
     public int BurnRate { get => _burnRate; init => _burnRate = Within(value, 0, 1_000_000); }
@@ -28,6 +28,16 @@ public sealed record Flammability(int IgniteC)
     public int CatchSteps { get => _catch; init => _catch = Within(value, 0, 1_000_000); }
     /// <summary>A fire whose surroundings stay colder than this (°C) for <see cref="FireSim.StarveSteps"/> steps goes out.</summary>
     public int OutC { get; init; } = 60;
+
+    /// <summary>
+    /// Thin walls and floors, and entities in an opening while they are shut (doors): how much of it, in
+    /// percent, must have burnt before the fire comes through to the other side. Until then flames,
+    /// smoke and full heat are only on the side it was lit from. The air on the other side is warmed
+    /// more the further the fire has got: evenly from nothing to <see cref="IgniteC"/> just as it comes
+    /// through. It comes through earlier if the other side gets that hot otherwise, or a flame
+    /// there has touched it for as long as it takes to catch. 0, the default: it burns on both sides at once.
+    /// </summary>
+    public int BurnsThrough { get => _burnsThrough; init => _burnsThrough = Within(value, 0, 100); }
 
     /// <summary>What it gives off while it burns. Gas is also what chokes a fire: one that gives off nothing never uses up the air of a closed room.</summary>
     public IReadOnlyList<GasYield> Gives { get; init; } = new[] { new GasYield("smoke", 30) };
@@ -137,7 +147,14 @@ public readonly record struct FireTarget : IComparable<FireTarget>
 /// <param name="Burnt">Units burnt so far; for fill, since it caught fire.</param>
 /// <param name="Fuel">Units left to burn.</param>
 /// <param name="Choked">It has no air at the moment: no flame, no heat, and it will go out unless that changes.</param>
-public readonly record struct FireInfo(FireTarget Target, Int3 Cell, ushort Material, int Age, int Burnt, int Fuel, bool Choked);
+public readonly record struct FireInfo(FireTarget Target, Int3 Cell, ushort Material, int Age, int Burnt, int Fuel, bool Choked)
+{
+    /// <summary>
+    /// The side of a thin wall, floor or shut door that burns while the fire has not come through
+    /// (<see cref="Flammability.BurnsThrough"/>): flames belong there only. Both for everything else.
+    /// </summary>
+    public FaceSide Side { get; init; }
+}
 
 /// <summary>Something that has burnt in part and does not burn now, as <see cref="FireSim.Charred"/> lists it.</summary>
 /// <param name="Burnt">Units of it that are gone, as from <see cref="FireSim.BurntOf"/>.</param>

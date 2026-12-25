@@ -23,11 +23,12 @@ public static class AirBench
         new("a leak fills a closed room", 400, Leak),
         new("smoke spreads in a large hall", 400, () => Hall("smoke", 20)),
         new("steam spreads and condenses in a hall", 400, () => Hall("steam", 20)),
-        new("a hot room cools", 400, HotRoom),
+        new("a hot room cools", 400, () => HotRoom()),
         new("64 fires and chimneys in a town", 300, () => Town(sources: true)),
         new("a cloud of 4 000 cells burns off", 150, BurningCloud),
         new("a big cloud at rest", 400, CloudAtRest),
         new("a town where nothing happens", 400, () => Town(sources: false)),
+        new("a hot room behind insulated walls", 400, () => HotRoom(insulation: 20)),
     };
 
     public static void Run(string? only = null)
@@ -165,11 +166,13 @@ public static class AirBench
         return (sim, null);
     }
 
-    private static (Simulation, Action<int>?) HotRoom()
+    private static (Simulation, Action<int>?) HotRoom(int insulation = 0)
     {
         var sim = Hall();
         var w = sim.World;
-        Room(w, new(30, 1, 30), 24, 6);
+        if (insulation > 0) w.Materials.Add(new("plaster", MaterialKind.Solid, 0.9f, 0.9f, 0.9f) { Conductivity = 1, Insulation = insulation });
+        if (insulation > 0) Room(w, new(30, 1, 30), 24, 6, "plaster", "plaster");
+        else Room(w, new(30, 1, 30), 24, 6);
         for (int y = 1; y < 7; y++)
         for (int z = 30; z < 54; z++)
         for (int x = 30; x < 54; x++) w.SetTemperature(new(x, y, z), 400);
@@ -177,9 +180,9 @@ public static class AirBench
     }
 
     /// <summary>A room of thin walls and a thin ceiling, with a shut door in the middle of each of two walls.</summary>
-    private static void Room(World w, Int3 at, int side, int height)
+    private static void Room(World w, Int3 at, int side, int height, string walls = "brick", string ceiling = "wood")
     {
-        ushort brick = w.Materials.Id("brick"), wood = w.Materials.Id("wood");
+        ushort brick = w.Materials.Id(walls), wood = w.Materials.Id(ceiling);
         for (int i = 0; i < side; i++)
         for (int y = 0; y < height; y++)
         {

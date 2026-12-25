@@ -331,6 +331,7 @@ public static class LevelWriter
                 if (old.Repose != def.Repose) parts.Add(Inv($"repose={def.Repose}"));
                 if (old.WadeLimit != def.WadeLimit) parts.Add(Inv($"wade={def.WadeLimit}"));
                 if (old.Conductivity != def.Conductivity) parts.Add(Conductivity(def));
+                if (old.Insulation != def.Insulation) parts.Add(Inv($"insulation={def.Insulation}"));
                 if (old.Drain != def.Drain) parts.Add(Inv($"drain={def.Drain}"));
                 if (parts.Count == 0) continue;
             }
@@ -343,6 +344,7 @@ public static class LevelWriter
                 if (def.Repose != fresh.Repose) parts.Add(Inv($"repose={def.Repose}"));
                 if (def.WadeLimit != fresh.WadeLimit) parts.Add(Inv($"wade={def.WadeLimit}"));
                 if (def.Conductivity != fresh.Conductivity) parts.Add(Conductivity(def));
+                if (def.Insulation != fresh.Insulation) parts.Add(Inv($"insulation={def.Insulation}"));
                 if (def.Drain != fresh.Drain) parts.Add(Inv($"drain={def.Drain}"));
             }
             sb.Append("material ").Append(MaterialName(def)).Append(' ').Append(string.Join(" ", parts)).Append('\n');

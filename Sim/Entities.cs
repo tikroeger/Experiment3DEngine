@@ -136,8 +136,8 @@ public interface IWorldBlockers
     double FaceSoundLoss(Int3 cell, Axis axis);
     /// <summary>The share of the usual gas flow, in 1/256, that crosses the low face of a cell: 256 where nothing is in the way, 0 where it is sealed.</summary>
     int FaceGasPassage(Int3 cell, Axis axis);
-    /// <summary>The most heat that crosses the low face of a cell (see <see cref="EntityDef.HeatConductivity"/>); <see cref="int.MaxValue"/> where nothing is in the way.</summary>
-    int FaceHeatConductivity(Int3 cell, Axis axis);
+    /// <summary>The most heat that crosses the low face of a cell, in 1/<see cref="ThermalSim.Fine"/> of the difference per step (see <see cref="EntityDef.HeatConductivity"/>); <see cref="int.MaxValue"/> where nothing is in the way.</summary>
+    int FaceHeatShare(Int3 cell, Axis axis);
 }
 
 /// <summary>
@@ -712,12 +712,12 @@ public sealed partial class EntityStore : IWorldBlockers
         return passage;
     }
 
-    public int FaceHeatConductivity(Int3 cell, Axis axis)
+    public int FaceHeatShare(Int3 cell, Axis axis)
     {
         if (_byFace.Count == 0 || !_byFace.TryGetValue(new FaceRef(cell, axis), out var list)) return int.MaxValue;
         int most = int.MaxValue;
         foreach (var e in list)
-            if (e.Def.HeatConductivity is { } k && k < most && e.Blocking) most = Math.Max(k, 0);
+            if (e.Def.HeatConductivity is { } k && e.Blocking) most = Math.Min(most, ThermalSim.ShareOf(k, e.Def.Insulation));
         return most;
     }
 

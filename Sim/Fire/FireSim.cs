@@ -65,6 +65,8 @@ public sealed partial class FireSim
         /// <summary>Steps without air or warmth in a row.</summary>
         public int Starved;
         public bool Choked;
+        /// <summary>The side of a thin piece that burns; both once the fire has come through, and for everything else.</summary>
+        public FaceSide Side;
         /// <summary>The chunks in which a change may matter to it, as counted in <see cref="_near"/>; none if <see cref="Counted"/> is not set.</summary>
         public Int3 From, To;
         public bool Counted;
@@ -123,6 +125,7 @@ public sealed partial class FireSim
             SyncLights(); // and gas that burns
         };
         world.AttachOptionalState(StateKey, StateVersion, SaveState, PrepareState);
+        world.AttachOptionalState(SidesKey, SidesVersion, SaveSides, PrepareSides);
     }
 
     /// <summary>Where the agent with an id is; null if there is none, or it is taken out.</summary>
@@ -316,7 +319,7 @@ public sealed partial class FireSim
     {
         if (!_flames.TryGetValue(target, out var f)) return null;
         if (!Resolve(target, out _, out ushort mat, out int units, out var entity) || mat != f.Mat) return null;
-        return Info(target, f, units, PlaceOf(target, entity));
+        return Info(target, f, units, PlaceOf(target, entity), entity);
     }
 
     /// <summary>Every fire, in the order of <see cref="FireTarget"/>. A new list on every call.</summary>
@@ -331,8 +334,8 @@ public sealed partial class FireSim
         }
     }
 
-    private static FireInfo Info(FireTarget t, Flame f, int units, Int3 cell) =>
-        new(t, cell, f.Mat, f.Age, f.Burnt, Math.Max(0, t.Part == FirePart.Fill ? units : units - f.Burnt), f.Choked);
+    private FireInfo Info(FireTarget t, Flame f, int units, Int3 cell, Entity? entity) =>
+        new(t, cell, f.Mat, f.Age, f.Burnt, Math.Max(0, t.Part == FirePart.Fill ? units : units - f.Burnt), f.Choked) { Side = SideNow(t, f, entity) };
 
     /// <summary>How much of a block, thin wall or entity has burnt away, in units; for showing it charred. 0 for fill.</summary>
     public int BurntOf(FireTarget target)
@@ -388,7 +391,7 @@ public sealed partial class FireSim
         var found = RentTargets();
         Exposed(cell, found, neighbours: true);
         foreach (var t in found)
-            if (FireAt(t) is { Choked: false } info && !IsGuarded(t) && flames++ == 0) source = info.Cell;
+            if (FireAt(t) is { Choked: false } info && Faces(t, info.Side, cell) && !IsGuarded(t) && flames++ == 0) source = info.Cell;
         ReturnTargets(found);
         return flames;
     }
@@ -454,12 +457,17 @@ public sealed partial class FireSim
 
     /// <summary>
     /// Sets something on fire. False if it cannot burn, burns already, is fireproof, wet, has no
-    /// air, or <see cref="MaxBurning"/> things burn.
+    /// air, or <see cref="MaxBurning"/> things burn. A thin piece is lit on both sides.
     /// </summary>
-    public bool Ignite(FireTarget target)
+    public bool Ignite(FireTarget target) => Light(target, null);
+
+    /// <summary>The same from a cell: of a thin piece that has to burn through (<see cref="Flammability.BurnsThrough"/>) only the side towards it.</summary>
+    public bool Ignite(FireTarget target, Int3 from) => Light(target, from);
+
+    private bool Light(FireTarget target, Int3? from)
     {
         FindFuels();
-        bool lit = TryIgnite(target) == Try.Lit;
+        bool lit = TryIgnite(target, from) == Try.Lit;
         TellDue();
         return lit;
     }
@@ -479,7 +487,7 @@ public sealed partial class FireSim
         int lit = 0, generation = _generation;
         for (int i = 0; i < found.Count && generation == _generation; i++)
         {
-            if (TryIgnite(found[i]) == Try.Lit) lit++;
+            if (TryIgnite(found[i], cell) == Try.Lit) lit++;
             TellDue();
         }
         ReturnTargets(found);
@@ -491,26 +499,30 @@ public sealed partial class FireSim
     /// does not burn, has no flame for lack of air, or the other thing cannot be lit (see
     /// <see cref="Ignite(FireTarget)"/>). Who may reach what is the game's rule.
     /// </summary>
-    public bool IgniteWith(Entity flame, FireTarget target) => FireAt(FireTarget.Of(flame)) is { Choked: false } && Ignite(target);
+    public bool IgniteWith(Entity flame, FireTarget target) => FireAt(FireTarget.Of(flame)) is { Choked: false } info && Light(target, info.Cell);
 
     /// <summary>Holds a burning thing into a cell, as <see cref="Ignite(Int3)"/> does. Returns how many things caught fire.</summary>
     public int IgniteWith(Entity flame, Int3 cell) => FireAt(FireTarget.Of(flame)) is { Choked: false } ? Ignite(cell) : 0;
 
     private enum Try { Lit, Never, NotNow }
 
-    private Try TryIgnite(FireTarget t)
+    /// <param name="from">The cell the fire comes from; null for all round.</param>
+    private Try TryIgnite(FireTarget t, Int3? from)
     {
         if (_flames.ContainsKey(t) || !Resolve(t, out var burn, out ushort mat, out int units, out var entity)) return Try.Never;
         if (IsFireproof(t, entity)) return Try.Never;
-        if (_depth >= MaxNesting || _flames.Count >= _maxBurning || _damp.ContainsKey(t) || IsBeingTaken(t) || Quenched(t, burn, entity) || !HasAir(t, burn, entity)) return Try.NotNow;
+        if (_depth >= MaxNesting || _flames.Count >= _maxBurning || _damp.ContainsKey(t) || IsBeingTaken(t) || Quenched(t, burn, entity)) return Try.NotNow;
 
         var flame = new Flame { Mat = mat, Cell = PlaceOf(t, entity) };
-        if (_scorched.Remove(t, out var before) && before.Mat == mat) flame.Burnt = before.Burnt;
+        if (_scorched.TryGetValue(t, out var before) && before.Mat == mat) flame.Burnt = before.Burnt;
+        if (from is { } cell && HasTwoSides(t, burn, entity) && !IsThrough(flame, burn, units)) flame.Side = SideTowards(t, entity, cell);
+        if (!HasAir(t, burn, entity, SideNow(t, flame, entity))) return Try.NotNow;
+        _scorched.Remove(t);
         _flames[t] = flame;
         CountNear(t, flame);
         FlamesChanged();
         TellLamp(t);
-        Announce(Tell.Ignited, Info(t, flame, units, flame.Cell));
+        Announce(Tell.Ignited, Info(t, flame, units, flame.Cell, entity));
         return Try.Lit;
     }
 
@@ -563,7 +575,7 @@ public sealed partial class FireSim
         ForgetNear(f);
         _doused.Remove(t);
         bool there = Resolve(t, out _, out ushort mat, out int units, out var entity) && mat == f.Mat;
-        var info = Info(t, f, there ? units : 0, there ? PlaceOf(t, entity) : f.Cell);
+        var info = Info(t, f, there ? units : 0, there ? PlaceOf(t, entity) : f.Cell, entity);
         // A thing that somebody has picked up is not there to burn, but it is as charred as before.
         bool kept = there || t.Part == FirePart.Entity && _world.Entities.Get(t.EntityId) is { Removing: false };
         if (kept && t.Part != FirePart.Fill && f.Burnt > 0) _scorched[t] = (f.Mat, f.Burnt);
@@ -668,7 +680,8 @@ public sealed partial class FireSim
         var air = Rent();
         try
         {
-            AirCells(t, entity, air);
+            var side = SideNow(t, f, entity);
+            AirCells(t, entity, air, side);
             int hottest = int.MinValue;
             int breathing = 0;
             for (int i = 0; i < air.Count; i++)
@@ -698,6 +711,7 @@ public sealed partial class FireSim
             UnitsBurnt = Sum(UnitsBurnt, used);
             if (used > 0 && t.Part == FirePart.Fill) _world.SetFill(t.Cell, f.Mat, (byte)(units - used));
             if (!held) Heat(burn, air);
+            if (f.Side != FaceSide.Both) BurnThrough(t, f, burn, units, entity, side);
             GiveOff(burn, used, air);
             if (used < left)
             {
@@ -712,7 +726,7 @@ public sealed partial class FireSim
             _scorched.Remove(t);
             bool clear = TakeAway(t, burn);
             LeaveAsh(f.Cell, burn, f.Burnt);
-            Announce(Tell.BurntOut, Info(t, f, 0, f.Cell) with { Fuel = 0 }, clear: clear);
+            Announce(Tell.BurntOut, Info(t, f, 0, f.Cell, entity) with { Fuel = 0 }, clear: clear);
             FlamesChanged();
             TellLamp(t);
         }
@@ -749,6 +763,7 @@ public sealed partial class FireSim
     {
         var reach = Rent();
         var found = RentTargets();
+        var from = Rent(); // the cell each of them was found from
         foreach (var c in air)
         {
             if (!reach.Contains(c)) reach.Add(c);
@@ -758,17 +773,25 @@ public sealed partial class FireSim
                 if (!reach.Contains(n) && Passage(c, n)) reach.Add(n);
             }
         }
-        foreach (var c in reach) Exposed(c, found, neighbours: true);
+        foreach (var c in reach)
+        {
+            Exposed(c, found, neighbours: true);
+            while (from.Count < found.Count) from.Add(c);
+        }
         int level = Level(t, entity);
         for (int i = 0; i < found.Count; i++)
         {
             var other = found[i];
-            if (_flames.ContainsKey(other) || !Resolve(other, out var burn, out _, out _, out var otherEntity)) continue;
+            bool behind = _flames.TryGetValue(other, out var burning); // on its other side it may not burn yet
+            if (behind && burning!.Side == FaceSide.Both || !Resolve(other, out var burn, out _, out _, out var otherEntity)) continue;
+            if (behind && SideTowards(other, otherEntity, from[i]) == burning!.Side) continue;
             int otherLevel = Level(other, otherEntity);
             int factor = otherLevel > level ? 1 : otherLevel == level ? 4 : 12;
             if (f.Age < (long)burn.CatchSteps * factor * (96 + Jitter(other)) / 128) continue;
-            TryIgnite(other);
+            if (behind) ComeThrough(burning!);
+            else TryIgnite(other, from[i]);
         }
+        Return(from);
         ReturnTargets(found);
         Return(reach);
     }
@@ -803,7 +826,7 @@ public sealed partial class FireSim
             {
                 if (_flames.ContainsKey(found[i])) continue;
                 if (!Resolve(found[i], out var burn, out _, out _, out _) || temp < Units(burn.IgniteC)) continue;
-                again |= TryIgnite(found[i]) == Try.NotNow;
+                again |= TryIgnite(found[i], c) == Try.NotNow;
             }
             if (!again) _hot.Remove(key);
         }
