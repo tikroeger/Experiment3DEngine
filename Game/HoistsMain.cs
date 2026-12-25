@@ -45,7 +45,7 @@ public partial class HoistsMain : Node3D
     {
         Ui.Use(UiStyle.Plant, this);
         _iron = OS.GetCmdlineUserArgs().Contains("--iron");
-        LookRig.AddTo(this, _iron ? SteamHall.Light : Look.Neutral);
+        LookRig.AddTo(this, _iron ? SteamHall.At(13) : Look.Neutral);
         _camera = new IsoCamera { Name = "Camera", Yaw = 235, SizeGoal = 18, Target = new Vector3(8.3f, 4, 8.2f) };
         AddChild(_camera);
         _spot = GroundMarker.Create(Ui.Colours.Walk, new Vector2(0.9f, 0.9f), corner: 0.45f, fill: 0.25f, reach: 0.3f);

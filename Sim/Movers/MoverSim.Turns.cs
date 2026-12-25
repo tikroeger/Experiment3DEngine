@@ -72,6 +72,7 @@ public sealed partial class MoverSim
         if (PointsFor(agent, m) > agent.MaxActionPoints)
         {
             why = Reason.NotEnoughPoints;
+            _sim.NeverEnoughPoints = true;
             return null;
         }
         // Somebody else may stand where one gets on: then it goes as near as it can and waits its turn.
@@ -113,6 +114,14 @@ public sealed partial class MoverSim
     {
         if (walk.Path.Count > 1 && walk.Path[^1] != to && !_sim.IsOccupied(to, agent)) t.DoneRound = _sim.Round;
         _sim.WalkOnInTurn(agent, walk.Path, walk.Costs);
+    }
+
+    /// <summary>Is there a ride on the way that costs more than the agent ever has? Then it does not get there on its turn.</summary>
+    internal bool TooDear(Agent agent, MoverRoutes.Way way)
+    {
+        for (MoverRoutes.Way? w = way; w != null; w = w.Then)
+            if (w.Mover is { } m && PointsFor(agent, m) > agent.MaxActionPoints) return true;
+        return false;
     }
 
     private int PointsFor(Agent agent, Mover m) => InTurns.RidePoints is { } ask ? Math.Max(0, World.Ask(ask, agent, m)) : 0;

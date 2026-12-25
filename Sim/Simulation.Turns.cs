@@ -632,7 +632,7 @@ public sealed partial class Simulation
     /// Cheapest routes by action points from a cell: to everything within the budget, or
     /// until the first of the goals is reached if any are given. Other agents do not block the way.
     /// </summary>
-    private (TurnRoutes Routes, Int3? Reached) TurnSearch(
+    internal (TurnRoutes Routes, Int3? Reached) TurnSearch(
         Int3 start, int budget, IReadOnlyList<Int3>? goals, int wadeBonus, Agent? mover, int maxExpanded = 20000)
     {
         var search = new TurnRoutes(this, start, wadeBonus, mover);
@@ -662,7 +662,11 @@ public sealed partial class Simulation
         {
             int step = Nav.StepPoints(World, path[i - 1], path[i], agent);
             spent += step;
-            if (spent > budget) break;
+            if (spent > budget)
+            {
+                NeverEnoughPoints |= i == 1 && step > agent.MaxActionPoints;
+                break;
+            }
             costs.Add(step);
             if (!IsOccupied(path[i], agent)) last = i;
         }

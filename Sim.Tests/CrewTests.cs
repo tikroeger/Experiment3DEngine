@@ -435,7 +435,7 @@ public class CrewTests
             using var r = new BinaryReader(new MemoryStream(bytes));
             try
             {
-                Crew.Check(sim.World, r, 1);
+                Crew.Check(sim.World, r, Crew.StateVersion);
                 Assert.False(mustFail && r.BaseStream.Position == bytes.Length);
             }
             catch (Exception e) { Assert.True(e is InvalidDataException or EndOfStreamException or ArgumentException or FormatException, e.ToString()); }
