@@ -73,13 +73,13 @@ public sealed partial class SteamGame
     /// </summary>
     private const int LowFire = 1, FreshCoal = 2;
 
-    /// <summary>What is hauled down in the yard is a list of its own once there are two: the second hand takes only that, the first only what is up at the fire.</summary>
+    /// <summary>What the second hand hauls is a list of its own: each takes only what is on their side.</summary>
     private const int YardCrew = 1;
-    /// <summary>Everything lower than this is down in the yard; the platform is higher.</summary>
-    private const int Platform = 3;
+    /// <summary>With two, is this the second one's work? In the yard that is all below the platform, in a house with floors all above the cellar.</summary>
+    private bool IsSeconds(Entity thing) => _workers.Count > 1 && thing.Cell.Y >= Level.Storey == Level.SecondIsUp;
 
-    /// <summary>Whose work is it? With one, everything is theirs; with two, the yard is the second one's.</summary>
-    private Agent? HandFor(Entity thing) => _workers.Count == 0 ? null : Sim.AgentById(_workers[_workers.Count > 1 && thing.Cell.Y < Platform ? 1 : 0].Agent);
+    /// <summary>Whose work is it? With one, everything is theirs.</summary>
+    private Agent? HandFor(Entity thing) => _workers.Count == 0 ? null : Sim.AgentById(_workers[IsSeconds(thing) ? 1 : 0].Agent);
 
     /// <summary>Every fire gets its coal and every pan is emptied, also those built later.</summary>
     private void TendFires()
@@ -89,10 +89,10 @@ public sealed partial class SteamGame
         var (coal, ash) = (World.EntityDefs["coal"], World.EntityDefs["ash"]);
         if (Find("coal") is { } box)
             foreach (var fire in Of("firebox").ToList())
-                if (CoalOn(fire.Entity!) <= LowFire && !Sim.Crew.Hauls.Any(h => h.Good == coal.Name && h.To.EntityId == fire.Id)) Sim.Crew.Add(coal, FreshCoal, box, fire.Entity!, 2, _workers.Count > 1 && fire.Entity!.Cell.Y < Platform ? YardCrew : 0);
+                if (CoalOn(fire.Entity!) <= LowFire && !Sim.Crew.Hauls.Any(h => h.Good == coal.Name && h.To.EntityId == fire.Id)) Sim.Crew.Add(coal, FreshCoal, box, fire.Entity!, 2, IsSeconds(fire.Entity!) ? YardCrew : 0);
         if (Find("ashes") is { } heap)
             foreach (var pan in Of("ash_pan").ToList())
-                if (Sim.Machines.CountOf(pan.Entity!, ash) is >= AshTrip and var lies && !Sim.Crew.Hauls.Any(h => h.Good == ash.Name && h.From.EntityId == pan.Id)) Sim.Crew.Add(ash, lies, pan.Entity!, heap, 1, _workers.Count > 1 ? YardCrew : 0);
+                if (Sim.Machines.CountOf(pan.Entity!, ash) is >= AshTrip and var lies && !Sim.Crew.Hauls.Any(h => h.Good == ash.Name && h.From.EntityId == pan.Id)) Sim.Crew.Add(ash, lies, pan.Entity!, heap, 1, IsSeconds(pan.Entity!) ? YardCrew : 0);
     }
 
     // ---- customers and the catalogue ----
@@ -113,7 +113,7 @@ public sealed partial class SteamGame
     }
 
     /// <summary>Shuts a customer off, or on again.</summary>
-    public void CutOff(Customer c, bool off) => c.CutOff = off;
+    public void CutOff(Customer c, bool off) => (c.CutOff, c.Steadily) = (off, 0);
 
     /// <summary>Can it be built, apart from what it costs?</summary>
     public bool IsUnlocked(string thing) => Things.TryGetValue(thing, out var def) && Has(def.After) && (def.Drawing == 0 || _drawings.Contains(thing));

@@ -1,0 +1,74 @@
+level 1
+name "Monday morning"
+size 34 17 24
+ambient 12
+
+// Level 2 of the steam game: the engine house of a cotton mill, three storeys of four metres one behind the other like a terrace, so that all of them are seen at once from
+// the south. In front and lowest the cellar with fire, coal and ash; behind it the engine floor; highest and at the back, against the mill, the shaft floor, under whose
+// ceiling the line shaft runs. North is low z. Customers, prices and places are in steam-mill.json; the names here are what it refers to.
+//
+// What the height does: coal lies in the cellar, and the power leaves the house two storeys above it. Whatever stands high wants its coal, water or oil carried up;
+// whatever stands low wants its power brought up, by pipe or by shaft. On each floor one place is free, in the west.
+material cobble kind=solid color=0.36,0.33,0.31
+material yard_brick kind=solid color=0.44,0.17,0.11
+material hall_tile kind=solid color=0.27,0.095,0.070
+material stokehold kind=solid color=0.30,0.20,0.165
+
+legend
+c = solid cobble
+d = solid stokehold
+b = solid yard_brick
+t = solid hall_tile
+end
+
+box c 0,0,0..33,0,23
+box d 2,0,10..20,0,15
+box b 2,1,1..20,3,9
+box t 2,4,1..20,4,9
+box b 2,5,1..20,7,4
+box t 2,8,1..20,8,4
+
+// Up from the cellar to the engine floor, and from there on in the same direction to the shaft floor.
+stairs yard_brick 3,1,10 e 8
+stairs yard_brick 13,5,5 e 8
+
+// The old boiler, its fire door to the south. All around it as it was in the yard.
+object firebox 10,1,12 facing=s name=fire
+object boiler 10,2,12
+object ash_pan 11,1,14 name=pan
+object pressure_gauge 11,2,14 facing=n name=boiler
+object water_glass 10,2,14 facing=n name=glass
+object old_safety_valve 10,3,13 name=safety
+object steam_valve 12,2,12 name=main
+// The riser: up out of the cellar and over people's heads to the old engine.
+object steam_pipe 13,2,12 up=6
+object steam_pipe 13,7,11 facing=n length=4
+object steam_pipe 13,5,7 up=3
+object steam_trap 13,5,6 facing=w name=trap
+object small_engine 14,5,7 name=engine
+// Its shaft goes up one storey and joins the line shaft, from which every floor of the mill takes its own.
+object shaft 16,5,7 facing=e length=1
+object shaft 17,5,7 up=7
+object shaft 17,11,6 facing=n length=4
+object shaft 5,11,2 facing=e length=13
+
+// Water from the town, the old steam pump on its pillar, and the filling cock behind the boiler.
+box b 12,1,13
+object town_main 14,1,13 name=town
+object water_pipe 13,1,13 up=2
+object steam_pump 12,2,13 facing=s name=pump
+object water_pipe 13,1,12
+object water_pipe 13,1,11
+object water_pipe 13,1,10
+object water_pipe 13,2,10
+object water_pipe 12,2,10
+object water_pipe 11,2,10
+object filling_cock 11,2,11 facing=e name=cock
+
+object box 13,1,15 name=coal stock=coal:90
+object box 17,1,14 name=ashes
+
+marker foreman 15,1,15
+marker stoker 10,1,15
+marker fitter 11,5,8
+marker boiler 10,2,12

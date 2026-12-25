@@ -3,7 +3,7 @@ using Sim;
 namespace Steam;
 
 /// <summary>What money came from or went to, for the page of the day.</summary>
-public enum Entry { Sold, Coal, Wages, Built, Refunds, Drawings, Town, Rent }
+public enum Entry { Sold, Coal, Wages, Built, Refunds, Drawings, Town, Rent, Threads }
 
 /// <summary>
 /// The money of a level, in hundredths of a crown and never in fractions of them. Coal and wages may take it below zero, as far as its limit; nothing is bought on credit.
@@ -52,8 +52,9 @@ public sealed class Purse : IBuildFunds
         foreach (long c in _today) w.Write(c);
     }
 
-    internal static (long Cents, long Owed, long[] Today) Read(BinaryReader r) =>
-        (r.ReadInt64(), r.ReadInt64(), Enum.GetValues<Entry>().Select(_ => r.ReadInt64()).ToArray());
+    /// <param name="entries">So many kinds of entry there were when it was written; new ones only ever come at the end.</param>
+    internal static (long Cents, long Owed, long[] Today) Read(BinaryReader r, int entries) =>
+        (r.ReadInt64(), r.ReadInt64(), Enumerable.Range(0, entries).Select(_ => r.ReadInt64()).ToArray());
 
     internal void Restore((long Cents, long Owed, long[] Today) from)
     {

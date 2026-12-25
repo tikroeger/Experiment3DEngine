@@ -1,0 +1,434 @@
+{
+  "name": "Monday morning",
+  "map": "steam-mill.level",
+  "edition": 1,
+  "purse": 60,
+  "limit": 80,
+  "scuttle": 0.5,
+  "wage": 6,
+  "rent": 6,
+  "refund": 50,
+  "storey": 5,
+  "secondIsUp": true,
+  "rush": [],
+  "customers": [
+    {
+      "name": "carding",
+      "title": "Carding floor",
+      "type": "power_shaft",
+      "at": "14,11,1",
+      "turn": 3,
+      "wants": 5,
+      "from": 170,
+      "times": [
+        "06:30-12:00",
+        "13:00-18:00"
+      ],
+      "price": 0.17,
+      "per": 75,
+      "sold": "power",
+      "thread": 1
+    },
+    {
+      "name": "spinning",
+      "title": "Spinning floor",
+      "type": "power_shaft",
+      "at": "11,11,1",
+      "turn": 3,
+      "wants": 5,
+      "from": 170,
+      "times": [
+        "07:15-12:00",
+        "13:00-18:00"
+      ],
+      "price": 0.17,
+      "per": 75,
+      "sold": "power",
+      "thread": 1
+    },
+    {
+      "name": "weaving",
+      "title": "Weaving floor",
+      "type": "power_shaft",
+      "at": "8,11,1",
+      "turn": 3,
+      "wants": 6,
+      "from": 170,
+      "times": [
+        "08:00-12:00",
+        "13:00-19:00"
+      ],
+      "price": 0.18,
+      "per": 75,
+      "sold": "power",
+      "thread": 1
+    },
+    {
+      "name": "finishing",
+      "title": "Finishing floor",
+      "type": "power_shaft",
+      "at": "5,11,1",
+      "turn": 3,
+      "wants": 8,
+      "from": 170,
+      "times": [
+        "08:45-12:00",
+        "13:00-20:00"
+      ],
+      "price": 0.18,
+      "per": 75,
+      "sold": "power",
+      "thread": 1
+    }
+  ],
+  "offers": [
+    {
+      "customer": "carding",
+      "signed": true
+    },
+    {
+      "customer": "spinning",
+      "after": {
+        "carding": 60
+      }
+    },
+    {
+      "customer": "weaving",
+      "after": {
+        "carding": 200
+      }
+    },
+    {
+      "customer": "finishing",
+      "after": {
+        "carding": 420
+      }
+    }
+  ],
+  "goal": 4,
+  "sets": [
+    {
+      "name": "regulators",
+      "title": "Two regulators",
+      "called": "two regulators",
+      "about": "One holds the fire at 3 bar, the other the water. Then nobody has to watch the needle.",
+      "pieces": [
+        {
+          "thing": "regulator",
+          "at": "15,1,10",
+          "gauge": "boiler",
+          "sets": "fire",
+          "target": 300,
+          "band": 60
+        },
+        {
+          "thing": "regulator",
+          "at": "16,1,10",
+          "gauge": "glass",
+          "sets": "pump",
+          "target": 600,
+          "band": 100
+        }
+      ]
+    },
+    {
+      "name": "boiler",
+      "title": "Second boiler: cellar",
+      "called": "a second boiler in the cellar",
+      "about": "Beside the first and the coal, and fed by the same pump; its steam goes through the old main valve. It takes the free place in the cellar. Best built in the evening: it comes cold.",
+      "instead": [
+        "boiler_mid",
+        "engine_low"
+      ],
+      "pieces": [
+        {
+          "thing": "firebox",
+          "at": "8,1,12",
+          "turn": 2,
+          "name": "fire_2"
+        },
+        {
+          "thing": "boiler",
+          "at": "8,2,12"
+        },
+        {
+          "thing": "ash_pan",
+          "at": "9,1,14"
+        },
+        {
+          "thing": "safety_valve",
+          "at": "8,3,13"
+        }
+      ]
+    },
+    {
+      "name": "boiler_mid",
+      "title": "Second boiler: engine floor",
+      "called": "a second boiler on the engine floor",
+      "about": "With a pump and a valve of its own: the engines get steam even while the main valve is shut. But every bucket goes up the stairs. Best built in the evening: it comes cold.",
+      "instead": [
+        "boiler",
+        "engine_mid"
+      ],
+      "pieces": [
+        {
+          "thing": "firebox",
+          "at": "5,5,7",
+          "turn": 2,
+          "name": "fire_2"
+        },
+        {
+          "thing": "boiler",
+          "at": "5,6,7",
+          "water": 900
+        },
+        {
+          "thing": "safety_valve",
+          "at": "5,7,8"
+        },
+        {
+          "thing": "ash_pan",
+          "at": "6,5,9"
+        },
+        {
+          "thing": "steam_pipe",
+          "at": "8,6,7 8,7,7 12,7,7"
+        },
+        {
+          "thing": "steam_valve",
+          "at": "7,6,7",
+          "name": "main_2",
+          "open": 1000
+        },
+        {
+          "thing": "water_pipe",
+          "at": "14,1,12 14,8,12 14,8,8 8,8,8 8,6,8"
+        },
+        {
+          "thing": "steam_pump",
+          "at": "7,6,8",
+          "turn": 2,
+          "name": "pump_2",
+          "open": 500
+        },
+        {
+          "thing": "water_glass",
+          "at": "4,6,8",
+          "turn": 1,
+          "name": "glass_2"
+        },
+        {
+          "thing": "regulator",
+          "at": "4,5,8",
+          "gauge": "glass_2",
+          "sets": "pump_2",
+          "target": 600,
+          "band": 100
+        }
+      ]
+    },
+    {
+      "name": "engine_low",
+      "title": "New engine: cellar",
+      "called": "a new engine in the cellar",
+      "about": "Close to the steam, and Ada can oil it. But its shaft goes up through the whole house, and it takes the place of a second boiler down here.",
+      "instead": [
+        "engine_mid",
+        "engine_top",
+        "boiler"
+      ],
+      "pieces": [
+        {
+          "thing": "slide_engine",
+          "at": "4,1,12",
+          "turn": 2,
+          "name": "engine_2"
+        },
+        {
+          "thing": "steam_pipe",
+          "at": "7,1,12 7,4,12 12,4,12"
+        },
+        {
+          "thing": "shaft",
+          "at": "5,1,11 5,11,11 5,11,3"
+        }
+      ]
+    },
+    {
+      "name": "engine_mid",
+      "title": "New engine: engine floor",
+      "called": "a new engine on the engine floor",
+      "about": "Beside the old one: a short pipe and a short shaft. It takes the place of a second boiler up here.",
+      "instead": [
+        "engine_low",
+        "engine_top",
+        "boiler_mid"
+      ],
+      "pieces": [
+        {
+          "thing": "slide_engine",
+          "at": "6,5,7",
+          "turn": 2,
+          "name": "engine_2"
+        },
+        {
+          "thing": "steam_pipe",
+          "at": "9,5,7 9,7,7 12,7,7"
+        },
+        {
+          "thing": "shaft",
+          "at": "7,5,6 7,11,6 7,11,3"
+        }
+      ]
+    },
+    {
+      "name": "engine_top",
+      "title": "New engine: shaft floor",
+      "called": "a new engine on the shaft floor",
+      "about": "Right under the line shaft, and in nobody's way. But the steam has a long way up, and the oil as well.",
+      "instead": [
+        "engine_low",
+        "engine_mid"
+      ],
+      "pieces": [
+        {
+          "thing": "slide_engine",
+          "at": "6,9,3",
+          "turn": 2,
+          "name": "engine_2"
+        },
+        {
+          "thing": "steam_pipe",
+          "at": "13,8,7 13,11,7 13,11,3 9,11,3 9,9,3"
+        },
+        {
+          "thing": "shaft",
+          "at": "7,9,2 7,10,2"
+        }
+      ]
+    },
+    {
+      "name": "third_regulator",
+      "title": "Third regulator",
+      "called": "a third regulator",
+      "about": "Holds the second fire at 3 bar as well.",
+      "needs": [
+        "regulators"
+      ],
+      "pieces": [
+        {
+          "thing": "regulator",
+          "at": "17,1,10",
+          "gauge": "boiler",
+          "sets": "fire_2",
+          "target": 300,
+          "band": 60
+        }
+      ]
+    }
+  ],
+  "catalogue": [
+    {
+      "heading": "Power",
+      "things": [
+        {
+          "name": "slide_engine",
+          "cost": 62,
+          "after": {
+            "carding": 200
+          }
+        },
+        {
+          "name": "shaft",
+          "cost": 1,
+          "after": {
+            "carding": 60
+          }
+        }
+      ]
+    },
+    {
+      "heading": "Looking after itself",
+      "things": [
+        {
+          "name": "regulator",
+          "cost": 10,
+          "after": {
+            "carding": 60
+          }
+        }
+      ]
+    },
+    {
+      "heading": "Fire and steam",
+      "things": [
+        {
+          "name": "boiler",
+          "cost": 25,
+          "after": {
+            "carding": 200
+          }
+        },
+        {
+          "name": "firebox",
+          "cost": 12,
+          "after": {
+            "carding": 200
+          }
+        },
+        {
+          "name": "ash_pan",
+          "cost": 3,
+          "after": {
+            "carding": 200
+          }
+        },
+        {
+          "name": "safety_valve",
+          "cost": 6
+        },
+        {
+          "name": "whistle",
+          "cost": 2
+        },
+        {
+          "name": "steam_pipe",
+          "cost": 1
+        },
+        {
+          "name": "steam_valve",
+          "cost": 3
+        }
+      ]
+    },
+    {
+      "heading": "Water",
+      "things": [
+        {
+          "name": "steam_pump",
+          "cost": 12,
+          "after": {
+            "carding": 200
+          }
+        },
+        {
+          "name": "water_pipe",
+          "cost": 1
+        }
+      ]
+    },
+    {
+      "heading": "To see by",
+      "things": [
+        {
+          "name": "pressure_gauge",
+          "cost": 2
+        },
+        {
+          "name": "water_glass",
+          "cost": 2
+        }
+      ]
+    }
+  ]
+}

@@ -7,7 +7,7 @@ public sealed partial class SteamGame
     private const string SaveKey = "steam";
 
     /// <summary>World, plant, people and clock are saved by whoever they belong to; here is what the game adds: money, customers, drawings.</summary>
-    private void SetUpSaving() => World.AttachState(SaveKey, 5, w =>
+    private void SetUpSaving() => World.AttachState(SaveKey, 6, w =>
     {
         w.Write(LevelName);
         w.Write(Level.Edition);
@@ -50,8 +50,8 @@ public sealed partial class SteamGame
         long tick = r.ReadInt64();
         int steps = r.ReadInt32();
         long[] heat = Enumerable.Range(0, 6).Select(_ => r.ReadInt64()).ToArray();
-        var purse = Purse.Read(r);
-        var customers = _customers.Select(_ => Steam.Customer.Read(r)).ToArray();
+        var purse = Purse.Read(r, version < 6 ? 8 : Enum.GetValues<Entry>().Length); // since version 6 threads break
+        var customers = _customers.Select(_ => Steam.Customer.Read(r, version)).ToArray();
         var drawings = List(() => r.ReadString());
         var workers = List(() => (r.ReadInt32(), r.ReadInt32()));
         long heater = r.ReadInt64();

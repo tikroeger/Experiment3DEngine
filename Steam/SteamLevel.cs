@@ -12,9 +12,12 @@ namespace Steam;
 /// <param name="Wage">For each worker, each day after their first.</param>
 /// <param name="Rent">For the ground the works stand on, every day.</param>
 /// <param name="Rush">Hours in which somebody wants more than usual.</param>
+/// <param name="Refund">Of a hundred crowns so many come back for what is taken down.</param>
+/// <param name="Storey">Where the work of the two hands parts: what stands at this height or above it is up, all else down.</param>
+/// <param name="SecondIsUp">The second hand has the upper floors, and not the lower ones.</param>
 /// <param name="Goal">So many customers served well for one whole day, whichever they are, and the level is done.</param>
 public sealed record SteamLevel(string Name, string Map, double Purse, double Limit, double Scuttle, double Wage,
-    CustomerDef[] Customers, OfferDef[] Offers, int Goal, SetDef[] Sets, ShelfDef[] Catalogue, int Edition = 1, double Rent = 0, RushDef[]? Rush = null)
+    CustomerDef[] Customers, OfferDef[] Offers, int Goal, SetDef[] Sets, ShelfDef[] Catalogue, int Edition = 1, double Rent = 0, RushDef[]? Rush = null, int Refund = 100, int Storey = 3, bool SecondIsUp = false)
 {
     [JsonIgnore] public RushDef[] Rushes => Rush ?? [];
 
@@ -73,7 +76,8 @@ public sealed record SteamLevel(string Name, string Map, double Purse, double Li
 /// <param name="Price">Crowns for <paramref name="Per"/> units.</param>
 /// <param name="Sold">What is sold, for the page of the day.</param>
 /// <param name="Turn">Quarter turns of what stands there; without any, the power comes to it from the west.</param>
-public sealed record CustomerDef(string Name, string Title, string Type, string At, int Wants, int From, string[] Times, double Price, int Per, string Sold, int Turn = 0)
+/// <param name="Thread">Of a mill: what it costs in crowns when the shaft sags under the threads and they break. 0 for all whose work bears it.</param>
+public sealed record CustomerDef(string Name, string Title, string Type, string At, int Wants, int From, string[] Times, double Price, int Per, string Sold, int Turn = 0, double Thread = 0)
 {
     /// <summary>The same in seconds of the clock.</summary>
     [JsonIgnore] public IReadOnlyList<(int From, int To)> Hours { get; } = Times.Select(Span).ToArray();
