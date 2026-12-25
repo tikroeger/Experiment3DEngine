@@ -8,7 +8,7 @@ using Sim;
 // What the mouse points at, what a click there does, and the keys.
 public partial class HauntMain
 {
-    private static readonly Color WalkHere = new(1f, 0.84f, 0.55f);
+    private static Color WalkHere => Ui.Colours.Walk;
 
     private Vector2 _mouse;
     private Pointer _pointer = null!;
@@ -36,7 +36,7 @@ public partial class HauntMain
 
     private void UpdateHover()
     {
-        bool idle = _hud.SheetShown || _game.Over || _menu.Visible || Pointer.OverControls(_layer, _mouse);
+        bool idle = Covered || _game.Over || _menu.Visible || Pointer.OverControls(_layer, _mouse);
         if (idle) _pointer.Clear();
         else _pointer.Update(_camera, _mouse);
         _things.Highlight = Pointed?.Id;
@@ -65,14 +65,13 @@ public partial class HauntMain
         return refused ?? last;
     }
 
-    private static string Tint(string color, string text) => $"[color={color}]{text}[/color]";
-    private string NameOf(Agent who) => $"[color=#{HauntProps.Colors[HauntProps.IndexOf(_game, who)].ToHtml(false)}]{who.Name}[/color]";
+    private string NameOf(Agent who) => Ui.Tint(HauntProps.Colors[HauntProps.IndexOf(_game, who)], who.Name);
 
     private string HintFor()
     {
         if (PointedPerson is { } mate) return Turns ? $"{NameOf(mate)}, {mate.ActionPoints} action points" : $"Choose {NameOf(mate)}";
         if (Pointed is not { } thing || Offer(thing) is not var (who, action)) return "";
-        if (!action.Possible) return $"{HauntGame.Label(action.Target)}\n{Tint("#d8a890", action.WhyNot!)}";
+        if (!action.Possible) return $"{HauntGame.Label(action.Target)}\n{Ui.Tint(Ui.Colours.Bad, action.WhyNot!)}";
         var notes = new List<string>();
         if (Turns) notes.Add($"{action.Cost.ActionPoints} AP");
         else if (action.Cost.Seconds >= 1.5) notes.Add($"{action.Cost.Seconds:0.#} s");
@@ -80,7 +79,7 @@ public partial class HauntMain
         int more = Choices(thing).Count - 1;
         if (more > 0) notes.Add($"right click: {more} more");
         string line = $"{NameOf(who)}: {action.Label}";
-        return notes.Count == 0 ? line : $"{line}\n{Tint("#a8adb8", string.Join("  -  ", notes))}";
+        return notes.Count == 0 ? line : $"{line}\n{Ui.Tint(Ui.Colours.Dim, string.Join("  -  ", notes))}";
     }
 
     private List<(Agent Who, HauntAction Action)> Choices(Entity e)
@@ -159,29 +158,31 @@ public partial class HauntMain
         if (e is InputEventKey { Pressed: true, Echo: false } key) KeyPressed(key);
         else if (e is InputEventMouseButton { Pressed: true, AltPressed: false, ButtonIndex: MouseButton.Left or MouseButton.Right } button)
         {
+            if (Covered) return; // its buttons answer
             UpdateHover(); // for exactly where the click was, not where the mouse was a frame ago
-            if (_hud.SheetShown)
-            {
-                if (!_game.Over) _hud.CloseSheet();
-            }
-            else if (button.ButtonIndex == MouseButton.Left) LeftClick();
+            if (button.ButtonIndex == MouseButton.Left) LeftClick();
             else RightClick();
         }
     }
 
     private void KeyPressed(InputEventKey key)
     {
+        if (_pause.KeyPressed(key.Keycode)) return;
         switch (key.Keycode)
         {
             case Key.F8 or Key.R when _game.Over || key.Keycode == Key.F8:
-                Begin();
-                _hud.ShowIntro();
+                StartAgain();
                 return;
             case Key.F9:
                 QuickLoad();
                 return;
         }
-        if (_game.Over) return;
+        if (_game.Over)
+        {
+            if (key.Keycode == Key.Escape) _pause.Pause();
+            else if (_hud.SheetShown && key.Keycode is Key.Enter or Key.KpEnter) StartAgain();
+            return;
+        }
         if (_hud.SheetShown)
         {
             if (key.Keycode is Key.Enter or Key.KpEnter or Key.Space or Key.Escape or Key.H or Key.P or Key.N) _hud.CloseSheet();
@@ -193,24 +194,22 @@ public partial class HauntMain
                 Select((int)(key.Keycode - Key.Key1));
                 break;
             case Key.Key4 or Key.Key0 when !Turns:
-                for (int i = 0; i < 3; i++) _selected.Add(i);
+                SelectAll();
                 break;
-            case Key.X:
-                foreach (var who in Chosen) _game.OrderPutDown(who);
+            case Key.G:
+                PutDown();
                 break;
             case Key.T:
-                if (Turns) _game.Sim.LeaveTurnMode();
-                else _game.Sim.EnterTurnMode();
-                _hud.Say(null, Turns ? "Turn by turn. Nothing moves while you think." : "Real time.");
+                SwitchTurns();
                 break;
             case Key.Space:
-                if (Leader is { } leader) _camera.CenterOn(FeetOf(leader));
+                GoToLeader();
                 break;
             case Key.B:
                 _highWalls = !_highWalls;
                 break;
             case Key.Enter or Key.KpEnter:
-                if (_turns.Waiting != null) _game.Sim.EndTurn();
+                EndTurn();
                 break;
             case Key.F5:
                 QuickSave();
@@ -221,9 +220,49 @@ public partial class HauntMain
             case Key.H or Key.F1:
                 _hud.ShowHelp();
                 break;
-            case Key.P:
-                _hud.ShowPause();
+            case Key.P or Key.Escape:
+                _pause.Pause();
                 break;
         }
+    }
+
+    // ---- what keys and buttons do ----
+
+    private GameAction[] Actions() => new GameAction[]
+    {
+        new("All three", "4", "users", "Choose all three. 1, 2 and 3 choose one of them.", SelectAll) { On = () => _selected.Count == 3, Shown = () => !Turns },
+        new("Put down", "G", "hand", "Put down what is in the hand, to have it free.", PutDown) { Possible = () => Chosen.Any(w => _game.InHand(w) != null && !_game.IsPanicked(w)) },
+        new("Notebook", "N", "book-open", "What you have read, and a hint what to try next.", () => _hud.ShowNotebook()),
+        new("Go to", "Space", "crosshair", "Move the view to whoever is chosen.", GoToLeader),
+        new("By turns", "T", "footprints", "Turn by turn: nothing moves while you think. Again for real time.", SwitchTurns) { On = () => Turns },
+        new("Menu", "Esc", "menu", "Pause, save, load, help and settings.", () => _pause.Pause()),
+        new("End turn", "Enter", "skip-forward", "The next in the order takes their turn.", EndTurn) { Shown = () => Turns, Possible = () => _turns.Waiting != null, Main = true },
+    };
+
+    private void SelectAll()
+    {
+        for (int i = 0; i < 3; i++) _selected.Add(i);
+    }
+
+    private void PutDown()
+    {
+        foreach (var who in Chosen) _game.OrderPutDown(who);
+    }
+
+    private void SwitchTurns()
+    {
+        if (Turns) _game.Sim.LeaveTurnMode();
+        else _game.Sim.EnterTurnMode();
+        _hud.Say(null, Turns ? "Turn by turn. Nothing moves while you think." : "Real time.");
+    }
+
+    private void GoToLeader()
+    {
+        if (Leader is { } leader) _camera.CenterOn(FeetOf(leader));
+    }
+
+    private void EndTurn()
+    {
+        if (_turns.Waiting != null) _game.Sim.EndTurn();
     }
 }

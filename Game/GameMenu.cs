@@ -14,6 +14,7 @@ public sealed record GameEntry(string Scene, string Title, string About, UiStyle
         new GameEntry("opera", "Full House", "Run an opera that something else calls its home.", UiStyle.Opera),
         new GameEntry("haunt", "Notice to Quit", "Clear out an old house in one night. Somebody still lives there.", UiStyle.Haunt),
         new GameEntry("traps", "The Temple of Traps", "Two explorers, one idol, and a floor that is not to be trusted.", UiStyle.Temple),
+        new GameEntry("tomb", "The Weighing Queen", "One light, one strong, and a tomb in which everything is a scale.", UiStyle.Tomb),
         new GameEntry("plant", "The Steam Plant", "Fire, water, pressure. Build it, and keep it from going up.", UiStyle.Plant),
         new GameEntry("snow", "Snow Day", "Dig yourself out and catch the bus to work.", UiStyle.Snow),
     };

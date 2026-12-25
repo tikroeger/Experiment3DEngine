@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 
 /// <summary>Small signs on the picture of "Notice to Quit": a dot over what can be used, a ring round what matters next, and the names of the rooms.</summary>
@@ -8,10 +10,16 @@ public partial class HauntMarks : Control
     public readonly record struct Mark(Vector3 At, bool Possible, bool Next);
 
     public readonly List<Mark> Marks = new();
-    public readonly List<(Vector3 At, string Name)> Rooms = new();
+    /// <summary>The names of the rooms; that of the room the next goal is about stands out.</summary>
+    public readonly List<(Vector3 At, string Name, bool Next)> Rooms = new();
+    /// <summary>Where panels are: no name of a room is written under one.</summary>
+    public Func<IEnumerable<Rect2>> Taken { get; init; } = () => Array.Empty<Rect2>();
     public required Camera3D Camera { get; init; }
 
-    private static readonly Color Usable = new(0.98f, 0.90f, 0.70f, 0.90f), Not = new(0.72f, 0.66f, 0.62f, 0.60f), Gold = new(1f, 0.80f, 0.40f), Back = new(0.03f, 0.03f, 0.05f, 0.75f);
+    private static Color Usable => Ui.Colours.Text;
+    private static Color Not => Ui.Colours.Dim with { A = 0.6f };
+    private static Color Gold => Ui.Colours.Accent;
+    private static Color Back => Ui.Colours.Panel;
 
     public HauntMarks()
     {
@@ -23,14 +31,16 @@ public partial class HauntMarks : Control
 
     public override void _Draw()
     {
-        var font = ThemeDB.FallbackFont;
-        foreach (var (place, name) in Rooms)
+        var taken = Taken().ToList();
+        foreach (var (place, name, next) in Rooms)
         {
-            const int size = 15;
-            float wide = font.GetStringSize(name, fontSize: size).X;
-            var at = Camera.UnprojectPosition(place) - new Vector2(wide / 2, 0);
-            DrawString(font, at + Vector2.One, name, fontSize: size, modulate: new Color(0, 0, 0, 0.6f));
-            DrawString(font, at, name, fontSize: size, modulate: new Color(0.80f, 0.80f, 0.86f, 0.55f));
+            const int size = Ui.Body;
+            float wide = Ui.Bold.GetStringSize(name, fontSize: size).X;
+            var at = (Camera.UnprojectPosition(place) - new Vector2(wide / 2, 0)).Round();
+            var box = new Rect2(at - new Vector2(4, size), new Vector2(wide + 8, size + 8));
+            if (taken.Any(t => t.Intersects(box))) continue;
+            DrawStringOutline(Ui.Bold, at, name, fontSize: size, size: 7, modulate: Ui.Colours.Panel);
+            DrawString(Ui.Bold, at, name, fontSize: size, modulate: next ? Ui.Colours.Accent : Ui.Colours.Text);
         }
         var inner = new Rect2(Vector2.Zero, GetViewportRect().Size).Grow(-60);
         float beat = Time.GetTicksMsec() % 1600 / 1600f;

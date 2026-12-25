@@ -61,6 +61,11 @@ public sealed record UiStyle(string Name, string TitleFont)
         TitleScale = 1.05f, Corner = 3,
         Colours = new() { Panel = new(0.115f, 0.080f, 0.050f, 0.92f), Raised = new(0.24f, 0.17f, 0.11f, 0.95f), Accent = new(0.98f, 0.79f, 0.38f), Dim = new(0.81f, 0.74f, 0.63f) },
     };
+    public static readonly UiStyle Tomb = new("tomb", "MarcellusSC")
+    {
+        TitleScale = 1.05f, Corner = 4,
+        Colours = new() { Panel = new(0.035f, 0.070f, 0.130f, 0.91f), Raised = new(0.07f, 0.15f, 0.26f, 0.95f), Accent = new(1f, 0.80f, 0.34f), Text = new(0.98f, 0.95f, 0.88f), Dim = new(0.72f, 0.78f, 0.85f) },
+    };
     public static readonly UiStyle Snow = new("snow", "LilitaOne")
     {
         Corner = 14,
