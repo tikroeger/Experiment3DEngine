@@ -1416,6 +1416,8 @@ Measured, as work for a unit of steam with a good vacuum:
 | with a `middle_cylinder` | 14 bar | 4.6 | hardly better than two at 9 bar |
 | `great_turbine` | 14 bar | 5.8 | 3.0 without a vacuum; a minute to get going |
 
+A cylinder that lies has its crankshaft across it: as machines, `slide_engine` and `mill_engine` turn a shaft at their side, along Z, and not in line with the piston. The three cylinders stand in a row on one shaft and hand on along X.
+
 The `fast_engine` is no thriftier than a slide engine, but there in three seconds: for lamps that all want light at once.
 
 **Boilers** come with their fires in them (`FiredBoiler`: a furnace whose heat goes into the vessel it is built into; `MachineDef` has `Node` and `Vessel` together). They need a flue and a chimney.
