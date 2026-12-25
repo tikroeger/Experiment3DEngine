@@ -113,7 +113,7 @@ public class SectionTests
     public void ARoomLosesOnlyItsNearWall(Axis across, ViewSide side)
     {
         var room = Footprint.Box(5, 7, 14, 9);
-        var cut = Cut(Section.Before(room, across, side));
+        var cut = Cut(Section.AtNearEnd(room, across, side));
         for (int z = room.MinZ; z <= room.MaxZ; z++)
         for (int x = room.MinX; x <= room.MaxX; x++) Assert.False(cut.IsHidden(new(x, 3, z)));
         var near = across == Axis.X ? new Int3(side.HighX() ? 15 : 5, 3, 8) : new Int3(8, 3, side.HighZ() ? 10 : 7);

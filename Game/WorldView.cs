@@ -139,7 +139,7 @@ public partial class WorldView : Node3D
     /// <param name="room">The columns inside, without walls built of blocks.</param>
     /// <param name="across">Null: the shorter axis of the room.</param>
     public void OpenRoom(Footprint room, Axis? across = null) =>
-        SetCut(Cutaway.None with { Front = Section.Before(room, across ?? (room.MaxX - room.MinX < room.MaxZ - room.MinZ ? Axis.X : Axis.Z), Side()) });
+        SetCut(Cutaway.None with { Front = Section.AtNearEnd(room, across ?? (room.MaxX - room.MinX < room.MaxZ - room.MinZ ? Axis.X : Axis.Z), Side()) });
 
     /// <summary>
     /// Hides everything at or above a level: within the box of <paramref name="wallCut"/>, whose

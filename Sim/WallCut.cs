@@ -100,7 +100,7 @@ public readonly record struct Section(Axis Across, int At, bool High)
 
     /// <summary>The plane at the near end of a room, so that only its wall and what is outside go and all that is in it stays.</summary>
     /// <param name="room">The columns inside, without walls built of blocks.</param>
-    public static Section Before(Footprint room, Axis across, ViewSide side)
+    public static Section AtNearEnd(Footprint room, Axis across, ViewSide side)
     {
         bool high = side == ViewSide.Any || (across == Axis.X ? side.HighX() : side.HighZ());
         return Before(high ? new Int3(room.MaxX, 0, room.MaxZ) : new Int3(room.MinX, 0, room.MinZ), across, side);
