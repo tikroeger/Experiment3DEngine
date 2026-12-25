@@ -297,7 +297,11 @@ public sealed partial class SteamGame
             if (c.Spins) c.Steadily = full;
             return;
         }
+        int before = c.Steadily;
         c.Steadily = turns >= c.Breaks ? Math.Min(full, c.Steadily + 1) : c.Steadily - (turns >= c.Def.From ? 1 : 4);
+        // Said once for all floors, a moment after it begins: a shaft that only grazes the red line is no news. It also ends the fast time.
+        if (before > full - 2 && c.Steadily <= full - 2 && _customers.TakeWhile(o => o != c).All(o => !o.Spins || o.Steadily > full - 2))
+            Say($"The threads strain! The shaft makes only {turns} turns.", c.Def.Cell, bad: true);
         if (c.Steadily > Steam.Customer.Steady) return;
         c.Steadily = 0;
         c.Broken++;

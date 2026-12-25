@@ -222,6 +222,43 @@ public class SteamMillTests
         Assert.Equal(holds, spins.HoldsFor);
     }
 
+    /// <summary>What the level gives one to begin with is enough for the first two floors, day after day: only who takes on a third strains the threads.</summary>
+    [Fact]
+    public void TwoFloorsRunOnTheFirstBoilerWithoutStrain()
+    {
+        var game = new SteamGame(Mill);
+        var bot = new SteamBot(new("mill", ["spinning"], ["regulators"]));
+        while (game.Day <= 3)
+        {
+            bot.Act(game);
+            game.Step();
+            Assert.False(game.ThreadsStrain, $"day {game.Day} {game.Clock.TimeText}: {game.ShaftTurns} turns at {game.Pressure}");
+        }
+    }
+
+    /// <summary>The card cuts off whoever signed today and counts from tomorrow, before those who can still have a good day; and the strain is news once, not once for each floor.</summary>
+    [Fact]
+    public void WhoCountsTodayStaysOn()
+    {
+        var news = new List<string>();
+        var game = new SteamGame(Mill);
+        game.News += n => news.Add(n.Text);
+        var bot = new SteamBot(new("mill", Floors, ["regulators"]));
+        while (!(game.ThreadsStrain && game.Customers.Any(c => c.Spins && c.Late) && game.Customers.Any(c => c.Spins && !c.Late && c.GoodDay)))
+        {
+            Assert.True(game.Day == 1, "no such moment on the first day");
+            bot.Act(game);
+            game.Step();
+        }
+        news.Clear();
+        var good = game.Customers.Where(c => c.Spins && c.GoodDay).ToList();
+        for (int i = 0; i < 4 * 60; i++) game.Step();
+        Assert.Single(news, n => n.StartsWith("The threads strain!"));
+        game.Advise().Do!();
+        Assert.Contains(good, c => !c.CutOff);
+        Assert.All(game.Customers.Where(c => c.Signed && c.Late), c => Assert.True(c.CutOff));
+    }
+
     /// <summary>
     /// Two boilers and only the old engine: the needle is good and the shaft too weak for all. After the rescue the works are not to stand about for the
     /// rest of the day; it carries 14 then, and two floors go on working.

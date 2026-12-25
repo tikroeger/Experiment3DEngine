@@ -207,16 +207,23 @@ public sealed partial class SteamGame
         if (ThreadsStrain)
         {
             // A shaft that has sagged climbs only if something is left over: so all that can stay on stays, but not more than the engines make at this pressure, less a quarter.
-            var stay = Enumerable.Range(0, 1 << takes.Count).Select(some => takes.Where((_, i) => (some >> i & 1) != 0).ToList()).Where(some => some.Sum(WantsNow) * 4 <= MakesNow * 3).MaxBy(some => some.Sum(WantsNow))!;
-            var off = stay.Count < takes.Count ? takes.Except(stay).ToList() : [takes.MinBy(WantsNow)!]; // strong enough, and yet it has sagged: one less helps it up
+            // And it has to be back in time: for each of power that is left over it gains some three turns in ten seconds.
+            int left = Math.Max(1, takes.Where(c => c.Spins).Min(c => c.HoldsFor) - 2), lacks = takes.Max(c => c.Breaks) - ShaftTurns;
+            int bears = Math.Min(MakesNow * 3 / 4, MakesNow - lacks * 10 / (3 * left));
+            var stay = Enumerable.Range(0, 1 << takes.Count).Select(some => takes.Where((_, i) => (some >> i & 1) != 0).ToList()).Where(some => some.Count == 0 || some.Sum(WantsNow) <= bears)
+                .MaxBy(some => 1000 * some.Count(CanBeGood) + some.Sum(WantsNow))!; // first whoever can still have a good day
+            var off = stay.Count < takes.Count ? takes.Except(stay).ToList() : [takes.MinBy(c => (CanBeGood(c), WantsNow(c)))!]; // strong enough, and yet it has sagged: one less helps it up
             string who = Words(off.Select(c => "the " + c.Def.Title.ToLowerInvariant())).Replace(" or ", " and ");
             return new("The threads strain", $"{ShaftTurns} turns: under {takes.Max(c => c.Breaks)} the threads hold for {Steam.Customer.Holds} seconds, then they break. {(Pressure < 100 ? "There is hardly any steam. " : wants > MakesNow ? $"At this pressure the works make about {MakesNow} of power, and they want {wants}. " : "")}"
                 + $"Cut off {who} until the shaft is fast again.", off[0].Def.Cell, () => { foreach (var c in off) CutOff(c, true); return Reason.None; }, true, Act: off.Count == 1 ? "Cut it off" : "Cut them off", Holds: () => ThreadsStrain);
         }
-        if (ShaftTurns >= WellUp && _customers.Where(c => c.Signed && c.Open && !c.Away && c.CutOff && c.Def.Thread > 0 && wants + WantsNow(c) <= MakesNow).MinBy(WantsNow) is { } back)
+        if (ShaftTurns >= WellUp && _customers.Where(c => c.Signed && c.Open && !c.Away && c.CutOff && c.Def.Thread > 0 && wants + WantsNow(c) <= MakesNow).MinBy(c => (!CanBeGood(c), WantsNow(c))) is { } back)
             return new($"Let them on again: {back.Def.Title}", $"The shaft makes {ShaftTurns} turns and has speed to spare. One after the other, and no more than it bears.", back.Def.Cell, () => { CutOff(back, false); return Reason.None; }, Act: "Let them on", Holds: () => back.CutOff);
         return null;
     }
+
+    /// <summary>Does today still count for them, and can it still become one of the good days that the level asks for?</summary>
+    private static bool CanBeGood(Customer c) => !c.Late && (c.GoodDay || c.WantedToday == 0);
 
     /// <summary>A new engine's wheel stands still, and joined to a shaft that turns it takes the speed away: said before its shaft is put down.</summary>
     private string Drags(PieceDef next) => next.Thing == "shaft" && _customers.Any(c => c.Spins) ? $" Its wheel stands still and will drag the line shaft down: wait until {(Clock.TimeOfDay < 12 * 3600 ? "noon" : $"they shut at {_customers.Where(c => c.Spins).Max(c => c.Def.Hours[^1].To) / 3600}:00")}, or the threads break." : "";
