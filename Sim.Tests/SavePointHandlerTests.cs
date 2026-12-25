@@ -182,7 +182,7 @@ public class SavePointHandlerTests
             kit.Stats.SetBase(kit.Stats.Define(one, "wits", Fixed.Of(1)), Fixed.Of(2));
         });
         Do(() => { kit.Effects.Define(new EffectDef { Name = "wet" }); kit.Effects.Apply(one, "wet", out _); kit.Effects.Remove(one, "wet"); });
-        Do(() => { var deck = kit.Chance.Decks[0]; deck.AddCopies("card", 1, 3); deck.Draw(); deck.DiscardHeld(); kit.Batch(deck.ShuffleDiscardsIn); });
+        Do(() => { var deck = kit.Chance.Decks[0]; deck.AddCopies("card", 1, 3); deck.Draw(); deck.DiscardHeld(); deck.ShuffleDiscardsIn(); });
 
         // The story.
         Do(() =>
