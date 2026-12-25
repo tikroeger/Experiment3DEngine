@@ -91,6 +91,12 @@ public sealed record SightWatchDef(string Name, Viewers By, SightTarget Of)
     /// at the first look at which nobody does; a second keeps a glance over the shoulder from counting.
     /// </summary>
     public long After { get; init; }
+
+    /// <summary>
+    /// Whether a thing nobody has seen yet counts as out of sight, from the beginning of the watch on. Normally it does not: only what was in
+    /// sight once can go out of it, and until then the watch says nothing and <see cref="SightSim.UnseenFor"/> is 0.
+    /// </summary>
+    public bool NeverSeenCounts { get; init; }
 }
 
 /// <summary>One <see cref="SightWatchDef"/> and how things stand with it.</summary>
@@ -116,6 +122,8 @@ public sealed class SightWatch
     /// <summary>What was last told: nothing yet, seen, or out of sight.</summary>
     internal Told LastTold;
     internal enum Told : byte { Nothing, Seen, Unseen }
+    /// <summary>Nobody has seen it yet, and that does not count.</summary>
+    internal bool NotMet => LastTold == Told.Nothing && !Seen && !Def.NeverSeenCounts;
     /// <summary>Tells it from others, and spreads the looks over the ticks.</summary>
     internal readonly int Number;
     /// <summary>Set up with the rules of a level, and there after any load.</summary>

@@ -163,6 +163,47 @@ public class SightTests
     }
 
     [Fact]
+    public void WhatNobodyHasSeenYetIsNotOutOfSight_UnlessTheWatchSaysSo()
+    {
+        var (sim, ann, doll) = Nursery();
+        ann.Facing = TowardsX(ann) + Math.PI; // away from it
+        var told = new List<string>();
+        sim.Sight.Changed += (w, seen) => told.Add(w.Name + (seen ? " seen" : " unseen"));
+        sim.Sight.Watch(new("met", Viewers.Team(0), doll) { After = 30 });
+        sim.Sight.Watch(new("any", Viewers.Team(0), doll) { After = 30, NeverSeenCounts = true });
+        Steps(sim, 60);
+        Assert.Equal(["any unseen"], told);
+        Assert.Equal(0, sim.Sight.UnseenFor("met"));
+        Assert.InRange(sim.Sight.UnseenFor("any")!.Value, 60, 60);
+        // The same after a load.
+        WorldSerializer.LoadInto(sim.World, new MemoryStream(ScenarioKit.Saved(sim.World)));
+        Assert.Equal((false, true), (sim.Sight.Find("met")!.Def.NeverSeenCounts, sim.Sight.Find("any")!.Def.NeverSeenCounts));
+        ann = sim.Agents[0];
+        Steps(sim, 60);
+        Assert.Single(told);
+        ann.Facing += Math.PI;
+        Steps(sim, 12);
+        ann.Facing += Math.PI;
+        Steps(sim, 60);
+        Assert.Equal(["any seen", "any unseen"], told.Skip(1).Where(t => t.StartsWith("any")));
+        Assert.Equal(["met seen", "met unseen"], told.Where(t => t.StartsWith("met")));
+        Assert.True(sim.Sight.UnseenFor("met") > 30);
+    }
+
+    [Fact]
+    public void TheSettingOfAWatchIsWrittenAsRead()
+    {
+        var (sim, _, _) = Nursery();
+        sim.Scenario.LoadJson("""{ "watches": [ { "name": "a", "by": "party", "thing": "x", "neverSeenCounts": true }, { "name": "b", "by": "party", "thing": "x" } ] }""");
+        Assert.True(sim.Sight.Find("a")!.Def.NeverSeenCounts);
+        string json = sim.Scenario.ToJson();
+        Assert.Equal(2, json.Split("neverSeenCounts").Length);
+        var (again, _, _) = Nursery();
+        again.Scenario.LoadJson(json);
+        Assert.Equal(json, again.Scenario.ToJson());
+    }
+
+    [Fact]
     public void AGameThatAsksNothingSavesNothing_AndASaveBringsItsWatches()
     {
         var (plain, _, _) = Nursery();
@@ -187,10 +228,12 @@ public class SightTests
     public void RulesReadAfterTheLoadTakeUpTheWatchOfTheSave()
     {
         var (sim, ann, _) = Nursery();
-        ann.Facing = TowardsX(ann) + Math.PI;
+        ann.Facing = TowardsX(ann);
         sim.Scenario.State.Tag(ann, "party");
         sim.Scenario.LoadJson(Rules);
-        Steps(sim, 40);
+        Steps(sim, 20);
+        ann.Facing += Math.PI; // out of sight, but not for long enough yet
+        Steps(sim, 20);
         var saved = ScenarioKit.Saved(sim.World);
         var into = NewSim(new World(MaterialTable.CreateDefault(), Defs()));
         WorldSerializer.LoadInto(into.World, new MemoryStream(saved));
@@ -240,7 +283,7 @@ public class SightTests
     {
         var (sim, ann, doll) = Nursery();
         ann.Facing = TowardsX(ann) + Math.PI;
-        sim.Sight.Watch(new("doll", Viewers.Team(0), doll) { After = 60 });
+        sim.Sight.Watch(new("doll", Viewers.Team(0), doll) { After = 60, NeverSeenCounts = true });
         sim.EnterTurnMode();
         var told = new List<bool>();
         sim.Sight.Changed += (_, seen) => told.Add(seen);
