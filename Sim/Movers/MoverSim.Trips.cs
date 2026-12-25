@@ -128,7 +128,7 @@ public sealed partial class MoverSim
         if (trip.Job is { } job) job.Away = true;
     }
 
-    /// <summary>Just read from a file: where those on foot were sent to in their turn (<see cref="Agent.SentTo"/>), until <see cref="Link"/>.</summary>
+    /// <summary>Just read from a file: where those on foot were sent to in their turn (<see cref="Agent.SentTo"/>), for <see cref="Link"/>. Of no use after the load.</summary>
     private readonly List<(int Agent, Int3 To)> _sent = new();
 
     /// <summary>
@@ -148,8 +148,7 @@ public sealed partial class MoverSim
             _trips[id] = t;
         }
         foreach (var (id, to) in _sent)
-            if (_sim.AgentById(id) is { Path: not null } walker) walker.SentTo = to;
-        _sent.Clear();
+            if (_sim.AgentById(id) is { Path: not null } walker) walker.SentTo = to; // (called once more when the agents are there: Walk forgets it)
         for (int n = _failed.Count; n > 0; n--)
         {
             var f = _failed.Dequeue();

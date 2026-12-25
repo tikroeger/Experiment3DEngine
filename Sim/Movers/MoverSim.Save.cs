@@ -146,7 +146,6 @@ public sealed partial class MoverSim
 
         var sent = new SortedDictionary<int, Int3>();
         foreach (var a in _sim.Agents) if (a is { Path: not null, SentTo: { } to }) sent.Add(a.Id, to);
-        foreach (var (id, to) in _sent) sent.TryAdd(id, to);
         w.Write(sent.Count);
         foreach (var (id, to) in sent) { w.Write(id); Write(w, to); }
 
