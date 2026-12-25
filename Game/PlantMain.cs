@@ -40,6 +40,10 @@ public partial class PlantMain : Node3D
     private bool _paused;
     private double _words;
     private readonly List<Tag> _machineTags = new();
+    private PlantTasks _tasks = null!;
+    /// <summary>Which line of the tasks is open, and how long its place is still pointed out.</summary>
+    private int _task;
+    private double _taskShown;
 
     public override void _Ready()
     {
@@ -109,6 +113,10 @@ public partial class PlantMain : Node3D
         };
         _layer.AddChild(_hud);
         _cursor.Said += _hud.Say;
+        _tasks = new PlantTasks(site);
+        (_task, _taskShown) = (0, 0);
+        _hud.TaskChosen += ShowTask;
+        _hud.Tasks(_tasks, _task);
 
         foreach (var agent in _sim.Agents)
         {
@@ -126,12 +134,46 @@ public partial class PlantMain : Node3D
     /// <summary>Whoever is not one of the crew does what the player says.</summary>
     private Agent? Foreman => _sim.Agents.FirstOrDefault(a => _sim.Crew.WorkerOf(a) == null);
 
+    /// <summary>Opens a line of the tasks and shows its place; a second click shuts it.</summary>
+    private void ShowTask(int which)
+    {
+        _task = which == _task && _taskShown > 0 ? -1 : which;
+        _hud.Tasks(_tasks, _task);
+        if (_task < 0 || _tasks.All[_task].Where() is not { } at) return;
+        _taskShown = 6;
+        _camera.CenterOn(new Vector3(at.X + 0.5f, 1, at.Z + 0.5f));
+        _camera.SizeGoal = Mathf.Min(_camera.SizeGoal, 13);
+    }
+
+    /// <summary>Does the next of the tasks in the place of the player.</summary>
+    private void DoNextTask()
+    {
+        int next = _tasks.Next;
+        if (next < 0)
+        {
+            _hud.Say("All of it has been done. F7: the finished plant, as new");
+            return;
+        }
+        _taskShown = 0;
+        ShowTask(next);
+        try
+        {
+            _tasks.All[next].Do();
+            _hud.Say(_tasks.All[next].Title);
+        }
+        catch (InvalidOperationException)
+        {
+            _hud.Say("Something stands in the way of that. F8: the empty yard, F7: the finished plant, both as new");
+        }
+    }
+
     private void OnAlarm(NetworkAlarm alarm)
     {
         string what = PlantSite.Title(_sim.Networks.Catalog.Kinds[alarm.Kind].Name);
         string? text = alarm.What switch
         {
-            NetworkAlarmKind.Burst => $"The {what} has burst!", NetworkAlarmKind.Creaking => $"The {what} creaks: too much for it",
+            NetworkAlarmKind.Burst when what == "boiler" => "The boiler has gone up! F7: the finished plant, as new   F8: the empty yard",
+            NetworkAlarmKind.Burst => _tasks.IsRuin ? null : $"The {what} has burst!", NetworkAlarmKind.Creaking => $"The {what} creaks: too much for it",
             NetworkAlarmKind.Dry => $"The {what} runs dry: draw the fire or let water in", NetworkAlarmKind.Frozen => $"The {what} is frozen",
             NetworkAlarmKind.ValveOpened => "The safety valve blows", _ => null,
         };
@@ -194,10 +236,14 @@ public partial class PlantMain : Node3D
             _hud.Show($"{_sim.Building.Funds!.Has(0, PlantSite.Money)} {PlantSite.Money}", $"{seconds:m\\:ss}   {(_paused ? "paused" : _speed == 1 ? "" : $"{_speed} times as fast")}", Keys(),
                 _cursor.Tool switch { BuildTool.Build => _cursor.Def!.Name, BuildTool.TakeDown => "", _ => "-" });
             _hud.Sheet(SheetOf(_selected ?? _pointed));
+            if (_tasks.Look()) _task = _tasks.Next;
+            _hud.Tasks(_tasks, _task);
         }
         _tags.Tags.Clear();
         _tags.Tags.AddRange(_cursor.Tags);
         _tags.Tags.AddRange(_machineTags);
+        if ((_taskShown -= delta) > 0 && _task >= 0 && _tasks.All[_task].Where() is { } place)
+            _tags.Tags.Insert(0, new(new Vector3(place.X + 0.5f, place.Y + 1.3f, place.Z + 0.5f), "here", new Color(1f, 0.83f, 0.40f), 2));
         RunAutomation();
     }
 }

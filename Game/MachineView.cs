@@ -234,7 +234,7 @@ public sealed partial class MachineView : Node3D
                 break;
             case "cooling_tower" when m.Runs:
                 p.NextPuff = _time + 0.2;
-                _puffs.Add(At(0, 2.0f, 0) + new Vector3(0.25f * Mathf.Sin((float)_time * 5), 0, 0.25f * Mathf.Cos((float)_time * 7)), new Color(Steam, 0.5f), 0.8f, 1.7f, 3f);
+                _puffs.Add(At(0, 2.0f, 0) + new Vector3(0.25f * Mathf.Sin((float)_time * 5), 0, 0.25f * Mathf.Cos((float)_time * 7)), new Color(Steam, 0.85f), 1.05f, 2.4f, 3.4f);
                 break;
             case "firebox" when m.Runs:
                 p.NextPuff = _time + 0.4;
@@ -285,6 +285,9 @@ public sealed partial class MachineView : Node3D
         _ => "",
     };
 
+    /// <summary>What one does not know at sight has its name over it.</summary>
+    private static readonly HashSet<string> Named = new() { "engine", "open_engine", "turbine", "generator", "condenser", "cooling_tower", "lathe", "well", "steam_valve", "firebox" };
+
     /// <summary>Words over everything that has something to say: readings, what is held, what is missing.</summary>
     public IEnumerable<Tag> Tags()
     {
@@ -296,18 +299,20 @@ public sealed partial class MachineView : Node3D
             {
                 int value = _sim.Networks.Read(gauge);
                 bool red = quantity is NetworkQuantity.Pressure or NetworkQuantity.Speed && value > Full(quantity) * 3 / 4;
-                yield return new(top, Words(quantity, value), red ? new(1f, 0.45f, 0.36f) : new(0.95f, 0.94f, 0.88f));
+                string of = quantity switch { NetworkQuantity.Level => "water", NetworkQuantity.Satisfied => "power", _ => gauge.Name.Contains(e.Def.Name) ? "" : gauge.Name };
+                yield return new(top, $"{of} {Words(quantity, value)}".Trim(), red ? new(1f, 0.45f, 0.36f) : new(0.95f, 0.94f, 0.88f));
                 continue;
             }
             if (m.Control is { } control)
             {
-                yield return new(top, $"holds {Words(control.Gauge.Quantity, control.Target)}", new(0.66f, 0.94f, 0.70f));
+                yield return new(top, $"{control.Node.Name}: holds {Words(control.Gauge.Quantity, control.Target)}", new(0.66f, 0.94f, 0.70f));
                 continue;
             }
             string trouble = Trouble(m);
             // A pump or well that has nothing to do at the moment is no trouble; near by it is told all the same.
             if (trouble != "") yield return new(top, trouble, m.Broken ? new(1f, 0.40f, 0.32f) : new(1f, 0.80f, 0.36f), m.Broken ? 2 : m.Def?.Recipes.Count > 0 || m.Def?.Regulates == true || m.Def?.Reads != null ? 1 : 0);
             else if (m.Def is { Slots: > 0, Recipes.Count: 0, Intake: null, Outlet: null } && e.Get(InstrumentKeys.Name) is { Kind: EntityValueKind.Text } name) yield return new(top, name.AsText, new(0.86f, 0.88f, 0.92f));
+            else if (Named.Contains(e.Def.Name)) yield return new(top, PlantSite.Title(e.Def.Name), new(0.70f, 0.74f, 0.82f));
         }
         foreach (var net in _sim.Networks.Networks)
             if (_sim.Networks.TryGetState(net.Id, out var state) && (state.Creaking || state.Dry || state.Blocked))

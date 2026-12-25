@@ -15,8 +15,8 @@ public partial class PlantMain
         BuildTool.Build => "Click: build   Right click: back\nR: turn   T / G: higher / lower   F: follow the ground\nU: undo   K: take down",
         BuildTool.TakeDown => "Click, or draw across the ground: take down\nRight click: back   U: undo",
         BuildTool.Point or BuildTool.Haul => "Click on a thing   Right click: back",
-        _ => "Click on a machine: about it   Right click: what can be done   Click on the ground: the foreman goes there\nW A S D: move   Q E: turn   Z X: tilt   wheel: nearer\n"
-            + "Space: pause   1 2 3: speed   U: undo   K: take down\nF5 save   F9 load   F7 finished plant   F8 empty yard",
+        _ => "Click on a machine: about it   Right click: what can be done   On the ground: the foreman goes there   K: take down   U: undo\n"
+            + "W A S D: move   Q E: turn   Z X: tilt   wheel: nearer   Space: pause   1 2 3: speed   F5: save   F9: load",
     };
 
     // ---- pointing ----
@@ -132,14 +132,25 @@ public partial class PlantMain
     {
         var m = _sim.Machines.Of(e);
         var choices = new List<(string, Action?)>();
+        // What a regulator holds would go back at once: whoever takes the wheel switches it off.
+        void ByHand()
+        {
+            if (PlantTasks.Holder(_sim, m) is not { Entity: { } holder }) return;
+            _sim.Machines.Switch(holder, false);
+            _hud.Say("The regulator lets go of it. Right click on the regulator to switch it on again");
+        }
         void Offer(string label, Action act) => choices.Add((label, () => { if (e.Alive) act(); }));
         bool regulator = m?.Def?.Regulates == true;
         if (regulator || e.Def.Name is PlantHands.Handwheel or PlantHands.Lever) Offer("Point it at ...", () => _cursor.ChoosePoint(e));
         if (e.Def.Verb(PlantHands.OpenMore) != null)
         {
-            Offer(regulator ? "Hold more" : "Open a quarter more", () => Order(e, PlantHands.OpenMore));
-            Offer(regulator ? "Hold less" : "Shut a quarter", () => Order(e, PlantHands.OpenLess));
-            if (m?.Node is { } node) Offer(node.Opening > 0 ? "Shut it at once" : "Open it at once", () => node.Opening = node.Opening > 0 ? 0 : PlantSite.Open);
+            Offer(regulator ? "Hold more" : "Open a quarter more", () => { ByHand(); Order(e, PlantHands.OpenMore); });
+            Offer(regulator ? "Hold less" : "Shut a quarter", () => { ByHand(); Order(e, PlantHands.OpenLess); });
+            if (m?.Node is { } node)
+            {
+                if (node.Opening < PlantSite.Open) Offer("Open it at once", () => { ByHand(); node.Opening = PlantSite.Open; });
+                if (node.Opening > 0) Offer("Shut it at once", () => { ByHand(); node.Opening = 0; });
+            }
         }
         if (e.Def.Verb(VerbNames.Toggle) != null) Offer(m?.Status == MachineStatus.Off ? "Switch on" : "Switch off", () => { if (m != null && !regulator) _sim.Machines.Switch(e, m.Status == MachineStatus.Off); else Order(e, VerbNames.Toggle); });
         if (m != null)
@@ -227,6 +238,8 @@ public partial class PlantMain
             case Key.Key1: (_speed, _paused) = (1, false); break;
             case Key.Key2: (_speed, _paused) = (3, false); break;
             case Key.Key3: (_speed, _paused) = (8, false); break;
+            case Key.N: DoNextTask(); break;
+            case Key.H: _hud.TasksShown = !_hud.TasksShown; break;
             case Key.F5: QuickSave(); break;
             case Key.F9: QuickLoad(); break;
             case Key.F7: Begin(PlantSite.Finished()); break;

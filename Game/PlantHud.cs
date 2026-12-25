@@ -14,6 +14,10 @@ public sealed partial class PlantHud : Control
     private PanelContainer _hintBox = null!, _sheetBox = null!;
     private readonly Dictionary<string, Button> _buttons = new();
     private double _messageLeft;
+    private PanelContainer _taskBox = null!;
+    private VBoxContainer _taskList = null!;
+    private Label _taskHead = null!, _taskHow = null!;
+    private readonly List<Button> _taskRows = new();
     private string _hintText = "", _chosen = "";
 
     /// <summary>How much of the left side the list takes.</summary>
@@ -21,6 +25,8 @@ public sealed partial class PlantHud : Control
 
     /// <summary>A line of the list was clicked: the name of what to build, or "" for taking down.</summary>
     public event Action<string>? Chosen;
+    /// <summary>A line of what is worth trying was clicked.</summary>
+    public event Action<int>? TaskChosen;
 
     public static PlantHud Create(Simulation sim)
     {
@@ -98,16 +104,36 @@ public sealed partial class PlantHud : Control
 
         _keys = Line(13, new Color(0.88f, 0.90f, 0.94f));
         _keys.AddThemeStyleboxOverride("normal", Box(Ink, 8));
-        _keys.SetAnchorsPreset(LayoutPreset.BottomRight);
-        (_keys.GrowHorizontal, _keys.GrowVertical) = (GrowDirection.Begin, GrowDirection.Begin);
-        (_keys.OffsetRight, _keys.OffsetBottom) = (-14, -10);
-        _keys.HorizontalAlignment = HorizontalAlignment.Right;
+        // A low strip beside the list, so that little of the yard is behind it.
+        _keys.SetAnchorsPreset(LayoutPreset.BottomLeft);
+        _keys.GrowVertical = GrowDirection.Begin;
+        (_keys.OffsetLeft, _keys.OffsetBottom) = (ListWidth + 6, -12);
         AddChild(_keys);
 
+        // What is worth trying, and below it all about the machine one has clicked on.
+        var right = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        right.AddThemeConstantOverride("separation", 8);
+        right.SetAnchorsPreset(LayoutPreset.TopRight);
+        right.GrowHorizontal = GrowDirection.Begin;
+        (right.OffsetRight, right.OffsetTop) = (-14, 14);
+        AddChild(right);
+        _taskBox = new PanelContainer { MouseFilter = MouseFilterEnum.Stop };
+        _taskBox.AddThemeStyleboxOverride("panel", Box(Ink, 9));
+        right.AddChild(_taskBox);
+        _taskBox.AddChild(_taskList = new VBoxContainer());
+        _taskList.AddThemeConstantOverride("separation", 3);
+        _taskList.AddChild(_taskHead = Line(16, Gold));
+        _taskHow = Line(14, Paper);
+        (_taskHow.AutowrapMode, _taskHow.CustomMinimumSize) = (TextServer.AutowrapMode.WordSmart, new(330, 0));
+        _taskList.AddChild(_taskHow);
+        var keys = Line(13, Dim);
+        keys.Text = "N: have the next one done for you   H: hide this\nF7: finished plant, as new   F8: empty yard";
+        _taskList.AddChild(keys);
+
         (_sheetBox, _sheet) = TextBox(15, 330);
-        _sheetBox.SetAnchorsPreset(LayoutPreset.TopRight);
-        _sheetBox.GrowHorizontal = GrowDirection.Begin;
-        (_sheetBox.OffsetRight, _sheetBox.OffsetTop) = (-14, 14);
+        RemoveChild(_sheetBox);
+        _sheetBox.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+        right.AddChild(_sheetBox);
         (_hintBox, _hint) = TextBox(15, 0);
     }
 
@@ -169,6 +195,34 @@ public sealed partial class PlantHud : Control
         if (at.Y + _hintBox.Size.Y > room.Y - 8) at.Y = mouse.Y - _hintBox.Size.Y - 14;
         _hintBox.Position = at;
     }
+
+    /// <summary>The list of what is worth trying; the words of the one that is open stand below its line.</summary>
+    public void Tasks(PlantTasks tasks, int open)
+    {
+        if (_taskRows.Count == 0)
+            for (int i = 0; i < tasks.All.Count; i++)
+            {
+                int which = i;
+                var row = Entry("", "", () => TaskChosen?.Invoke(which));
+                _taskRows.Add(row);
+                _taskList.AddChild(row);
+                _taskList.MoveChild(row, 1 + i);
+            }
+        _taskHead.Text = tasks.Next < 0 ? $"{tasks.Heading}: all done" : tasks.Heading;
+        for (int i = 0; i < _taskRows.Count; i++)
+        {
+            _taskRows[i].Text = (tasks.IsDone(i) ? "\u2713  " : $"{i + 1}  ") + tasks.All[i].Title;
+            _taskRows[i].SelfModulate = tasks.IsDone(i) ? new Color(0.62f, 0.95f, 0.66f) : Colors.White;
+            _taskRows[i].SetPressedNoSignal(i == open);
+        }
+        _taskHow.Visible = open >= 0;
+        if (open < 0) return;
+        _taskHow.Text = tasks.All[open].How;
+        int line = _taskRows[open].GetIndex(), now = _taskHow.GetIndex();
+        if (now != line + 1) _taskList.MoveChild(_taskHow, now < line ? line : line + 1);
+    }
+
+    public bool TasksShown { get => _taskBox.Visible; set => _taskBox.Visible = value; }
 
     /// <summary>All about one machine, in the corner; empty for nothing.</summary>
     public void Sheet(string text)

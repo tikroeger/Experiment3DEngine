@@ -15,8 +15,8 @@ public partial class PlantMain
     private string? _shotPath, _shots;
 
     /// <summary>
-    /// `-- --play=build|tour|trouble [--shots=folder]` plays by itself and quits, with 0 if all went as it should: builds and starts the small plant, looks around in the finished one,
-    /// or lets things go wrong. Runs of this kind save to a file of their own. `--shot=/path.png [--frames=n]` takes a picture and quits.
+    /// `-- --play=build|tour|trouble|tasks [--shots=folder]` plays by itself and quits, with 0 if all went as it should: builds and starts the small plant, looks around in the finished one,
+    /// lets things go wrong, or has everything on the lists of what is worth trying done. Runs of this kind save to a file of their own. `--shot=/path.png [--frames=n]` takes a picture and quits.
     /// `--tell` prints the state of every machine and pipe.
     /// `--finished` begins with the finished plant; `--ahead=seconds` runs on before anything is drawn; `--yaw= --pitch= --zoom= --look=x,y,z` set the view.
     /// </summary>
@@ -70,6 +70,7 @@ public partial class PlantMain
             if (play == "build") await PlayBuild();
             else if (play == "tour") await PlayTour();
             else if (play == "trouble") await PlayTrouble();
+            else if (play == "tasks") await PlayTasks();
             else throw new ArgumentException($"There is no script '{play}'");
             GD.Print($"plant script '{play}': done");
             code = 0;
@@ -322,6 +323,38 @@ public partial class PlantMain
         if (_sim.Tick > tick + 60) throw new InvalidOperationException("The load did not go back");
         await LookAt(new Vector3(14, 1, 20), 17);
         await Shot("29-after-a-load");
+    }
+
+    /// <summary>Has everything on the list done, by its key, in both yards, and waits until each has come about.</summary>
+    private async Task PlayTasks()
+    {
+        foreach (bool finished in new[] { true, false })
+        {
+            await Key_(finished ? Key.F7 : Key.F8);
+            await Seconds(1);
+            await Shot(finished ? "40-finished-list" : "41-empty-list");
+            for (int i = 0; i < _tasks.All.Count; i++)
+            {
+                int which = i;
+                if (_tasks.IsDone(i)) continue;
+                await Key_(Key.Key1);
+                await Key_(Key.N);
+                await Seconds(3);
+                await Shot($"42-{(finished ? "finished" : "empty")}-{i + 1}");
+                await Key_(Key.Key2);
+                long from = _sim.Tick;
+                await Until(_tasks.All[i].Title, () => _tasks.IsDone(which), 200);
+                GD.Print($"{_tasks.All[i].Title}: {(_sim.Tick - from) / 60 + 3} s");
+                // The main valve is opened again for what comes next.
+                if (finished && i == 0) _sim.Machines.Of(_site.Named("main"))!.Node!.Opening = PlantSite.Open;
+            }
+            await Key_(Key.Key1);
+            await Seconds(2);
+            await Shot(finished ? "43-ruin" : "44-first-plant");
+        }
+        await Key_(Key.Key3);
+        await Seconds(300);
+        if (_tasks.IsRuin || !_sim.Machines.Of(_site.Named("generator"))!.Runs) throw new InvalidOperationException("The first plant does not go on by itself");
     }
 
     /// <summary>What it looks like when things go wrong: the safety valve blows, a pipe bursts, a boiler goes up.</summary>

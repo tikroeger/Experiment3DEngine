@@ -111,7 +111,8 @@ public sealed class PlantSite
             if (good != null) sim.Machines.Put(box, w.EntityDefs[good], count);
         }
         sim.Spawn("Foreman", new Int3(13, 1, 14));
-        for (int i = 0; i < 2; i++) sim.Crew.Enlist(sim.Spawn(i == 0 ? "Stoker" : "Hand", new Int3(5 + 2 * i, 1, 15)));
+        // Four, so that a second lathe is served as well and does not wait behind the first.
+        foreach (string name in new[] { "Stoker", "Ada", "Bert", "Cleo" }) sim.Crew.Enlist(sim.Spawn(name, new Int3(5 + sim.Crew.Workers.Count, 1, 15)));
         return site;
     }
 
