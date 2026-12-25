@@ -124,7 +124,7 @@ public partial class SteamMain : Node3D
 
     private bool IsHouse => _level == "steam-mill";
 
-    private void LookAtAll() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = IsHouse ? (20, new Vector3(10.0f, 7.3f, 8.5f), 29, 29) : (20, new Vector3(10.6f, 2, 9.0f), 15, 15);
+    private void LookAtAll() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = IsHouse ? (20, new Vector3(10.0f, 6.9f, 8.5f), 27.5f, 27.5f) : (20, new Vector3(10.6f, 2, 9.0f), 15, 15);
 
     private void BeginAnew(bool intro = true)
     {
@@ -503,7 +503,8 @@ public partial class SteamMain : Node3D
             foreach (string name in new[] { SteamDefs.SmallEngine, SteamDefs.NewEngine })
                 foreach (var engine in _game.Of(name))
                     if (!engine.Broken && engine.Node != null) _machineTags.Add(new(Middle(engine.Entity!) + Vector3.Up * 1.1f, $"{SteamDefs.Title(name)}: {_sim.Networks.Reading(engine.Node, 1)} turns", Ui.Colours.Text, 1));
-            foreach (var c in _game.Customers) _machineTags.Add(SignOf(c));
+            foreach (var c in _game.Customers)
+                if (SignOf(c) is { Text.Length: > 0 } sign) _machineTags.Add(sign);
             _machineTags.RemoveAll(t => UnderPanel(t));
         }
         _tags.Tags.Clear();
@@ -558,6 +559,8 @@ public partial class SteamMain : Node3D
         var at = new Vector3(c.Def.Cell.X + size.X / 2f, c.Def.Cell.Y + 1.7f, c.Def.Cell.Z + size.Z / 2f);
         if (!c.Signed) return _game.IsOffered(c) ? new(at, $"{c.Def.Title}: wants to sign", Ui.Colours.Accent, 2) : new(at, c.Def.Title, Ui.Colours.Dim with { A = 0.8f }, 0);
         string how = _game.Clock.Paused ? ": waits" : c.Service switch { Service.Well => "", Service.Short or Service.Badly => $": {c.Share / 10} %", Service.Away => ": gone for today", Service.CutOff => ": cut off", _ => "" };
+        // In the whole house the enamel signs say whose outlet it is, with the mark of the card: a name would lie over them. There only what is wrong is written, under the sign.
+        if (IsHouse && _camera.Size > 22) return new(at + Vector3.Down * 0.9f, how.TrimStart(':', ' '), SteamHud.ColourOf(c.Service), 2);
         return new(at, c.Def.Title + how, SteamHud.ColourOf(c.Service), c.Service is Service.Short or Service.Badly or Service.Away ? 2 : 1);
     }
 }

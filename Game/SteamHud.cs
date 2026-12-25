@@ -70,6 +70,8 @@ public sealed partial class SteamHud : Control
             _left.AddChild(card);
             _cards.Add(card);
         }
+        // Under the cards, whose hours it shows. In the middle at the top it lay over the outlets of a house.
+        _left.AddChild(_strip = new DayStrip { Game = _game, MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new(Wide, DayStrip.Tall) });
         AddChild(_right = Column(Ui.Gap));
         _right.SetAnchorsAndOffsetsPreset(LayoutPreset.TopRight);
         _right.GrowHorizontal = GrowDirection.Begin;
@@ -164,11 +166,11 @@ public sealed partial class SteamHud : Control
 
     // ---- top middle ----
 
-    private const float StatusTall = 74, StripTop = Ui.Margin + StatusTall + 4, BelowStatus = StripTop + DayStrip.Tall + Ui.Gap;
+    private const float StatusTall = 74, StatusWide = 480;
 
     private void MakeStatus()
     {
-        AddChild(_status = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new(DayStrip.Wide, StatusTall) });
+        AddChild(_status = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new(StatusWide, StatusTall) });
         _status.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterTop);
         _status.GrowHorizontal = GrowDirection.Both;
         _status.OffsetTop = _status.OffsetBottom = Ui.Margin;
@@ -189,19 +191,16 @@ public sealed partial class SteamHud : Control
             row.AddChild(button);
             _paces.Add((button, pace));
         }
-        AddChild(_strip = new DayStrip { Game = _game, MouseFilter = MouseFilterEnum.Ignore, Size = new(DayStrip.Wide, DayStrip.Tall) });
-        _strip.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterTop);
-        (_strip.OffsetLeft, _strip.OffsetRight, _strip.OffsetTop, _strip.OffsetBottom) = (-DayStrip.Wide / 2, DayStrip.Wide / 2, StripTop, StripTop + DayStrip.Tall);
     }
 
     /// <summary>Who wants power at which hour, and where in the day one is.</summary>
     private sealed partial class DayStrip : Control
     {
-        public const float Wide = 480, Tall = 62;
+        public const float Tall = 62;
         private const float Edge = 14, From = 6, To = 22;
         public required SteamGame Game;
 
-        private static float At(double hour) => Edge + (float)((hour - From) / (To - From)) * (Wide - 2 * Edge);
+        private float At(double hour) => Edge + (float)((hour - From) / (To - From)) * (Size.X - 2 * Edge);
 
         public override void _Process(double delta) => QueueRedraw();
 
@@ -280,7 +279,7 @@ public sealed partial class SteamHud : Control
     /// <summary>A customer: how they are served now, how today has been, what they think and pay.</summary>
     private sealed partial class Card : Control
     {
-        private const float Tall = 62;
+        private const float Tall = 56;
         public required SteamHud Hud;
         public required Customer Customer;
         private Button _sign = null!, _yes = null!, _no = null!;
@@ -290,16 +289,16 @@ public sealed partial class SteamHud : Control
         {
             CustomMinimumSize = new(Wide, Tall);
             MouseDefaultCursorShape = CursorShape.PointingHand;
-            TooltipText = "Click to go there. Mood grows with good service and falls without it.";
+            TooltipText = "Click to go there.";
             MouseEntered += () => _hover = true;
             MouseExited += () => _hover = false;
             AddChild(_sign = LowButton("Sign", () => Hud.SignAsked?.Invoke(Customer), size: Ui.Body));
             Sheet.MakeMain(_sign);
-            (_sign.Position, _sign.Size) = (new(Wide - 78, 14), new(66, 34));
+            (_sign.Position, _sign.Size) = (new(Wide - 78, 11), new(66, 34));
             AddChild(_yes = LowButton("Yes", () => Hud.RushAnswered?.Invoke(Customer, true), size: Ui.Body));
             AddChild(_no = LowButton("No", () => Hud.RushAnswered?.Invoke(Customer, false), size: Ui.Body));
             Sheet.MakeMain(_yes);
-            (_yes.Position, _yes.Size, _no.Position, _no.Size) = (new(Wide - 122, 14), new(56, 34), new(Wide - 62, 14), new(50, 34));
+            (_yes.Position, _yes.Size, _no.Position, _no.Size) = (new(Wide - 122, 11), new(56, 34), new(Wide - 62, 11), new(50, 34));
         }
 
         public override void _GuiInput(InputEvent e)
@@ -332,7 +331,7 @@ public sealed partial class SteamHud : Control
             if (known) DrawSign(new(28, 18), Hud._game.Customers.TakeWhile(o => o != c).Count() + 1);
             Ui.Write(this, new(known ? 46 : 16, 24), known ? c.Def.Title : "Somebody else, later", Ui.Body, known ? C.Text : C.Dim, bold: known);
             if (!known) { Ui.Write(this, new(16, 46), "They hear of good service.", Ui.Small, C.Dim); return; }
-            string pays = $"{c.CrownsAnHour:0.0} an hour";
+            string pays = $"{c.CrownsAnHour:0.0} crowns/h";
             if (offered) { Ui.Write(this, new(16, 46), $"wants to sign, pays {pays}", Ui.Small, C.Accent); return; }
             var (rush, state) = Hud._game.WishOf(c) is { } wish ? (wish.Def, wish.State) : (null, RushState.None);
             if (Asks) { Ui.Write(this, new(16, 46), $"{rush!.From}-{rush.To}, {(rush.Pays == 2 ? "double" : $"{rush.Pays:0.#} times")} pay?", Ui.Small, C.Accent); return; }
@@ -347,7 +346,6 @@ public sealed partial class SteamHud : Control
             };
             Ui.Write(this, new(16, 46), now, Ui.Small, now.StartsWith("threads break", StringComparison.Ordinal) ? C.Bad : color);
             if (today >= 0 && (!c.Late || now.Length < 16)) Ui.WriteRight(this, new(Wide - 12, 46), c.Late ? "counts from tomorrow" : $"today {today} %", Ui.Small, c.Late ? C.Dim : today >= 95 ? C.Good : C.Warn);
-            Ui.DrawBar(this, new Rect2(16, 53, Wide - 28, 4), c.Mood / 100f, c.Mood >= 60 ? C.Good : c.Mood >= 30 ? C.Warn : C.Bad);
         }
 
         /// <summary>The enamel sign that hangs at their outlet, in its colour and with its shape.</summary>
@@ -361,7 +359,7 @@ public sealed partial class SteamHud : Control
             {
                 case 1: DrawCircle(at, 5.5f, white, antialiased: true); break;
                 case 2: Bar(10, 10); break;
-                case 3: Corners(new(-6.5f, 5), new(0, -6), new(6.5f, 5)); break;
+                case 3: Corners(new(-5, -6.5f), new(6, 0), new(-5, 6.5f)); break;
                 case 4: Corners(new(-6.5f, 0), new(0, -6.5f), new(6.5f, 0), new(0, 6.5f)); break;
                 case 5: Bar(12, 4); Bar(4, 12); break;
                 default: Bar(13, 3.5f, -3); Bar(13, 3.5f, 3); break;
@@ -371,7 +369,7 @@ public sealed partial class SteamHud : Control
         private string NextOpening(Customer c)
         {
             long now = Hud._game.Clock.TimeOfDay;
-            if (c.Def.OpenAt(now)) return "opens now";
+            if (c.Def.OpenAt(now)) return Hud._game.Clock.Paused ? "waits for the shaft" : "opens now";
             foreach (var (from, _) in c.Def.Hours)
                 if (from > now) return $"opens {from / 3600:00}:{from / 60 % 60:00}";
             return "closed for today";
@@ -524,7 +522,7 @@ public sealed partial class SteamHud : Control
     private sealed partial class Gauges : Control
     {
         public const float Wide = 400, Tall = 132, WithShaft = 532;
-        private const float Top = 700, Low = 150, High = 370, Blows = 400;
+        private const float Top = 700, Low = SteamGame.GoodNeedle, High = 370, Blows = 400;
         public required SteamGame Game;
         private float _pressure, _level, _before, _turns;
         private double _since;
@@ -709,7 +707,7 @@ public sealed partial class SteamHud : Control
         if (_game.Purse.Cents < 0) text += "\n" + Ui.Tint(C.Warn, $"You are in debt. Coal still comes, down to {_game.Purse.Limit / 100} crowns below nothing, but nothing can be bought.") + "\n";
         if (page.Notes.Count > 0) text += $"\n{Strong(C.Accent, "What happened")}\n" + string.Join("\n", page.Notes) + "\n";
         int good = _game.Customers.Count(c => c.GoodDay);
-        text += _game.Done ? "\n" + Strong(C.Good, $"{good} customers were served well all day. The level is won!") + "\n" : $"\nServed well all day: {good} of {_game.Level.Goal}.\n";
+        text += _game.Done ? "\n" + Strong(C.Good, $"{good} customers were served well all day. The level is won!") + "\n" : $"\nServed well all day: {good} of {_game.Level.Goal}.{(_game.Customers.Any(c => c.Signed && c.Late) ? " Whoever signed during the day counts from tomorrow." : "")}\n";
         text += "\n" + Strong(C.Accent, "For tomorrow: ") + _game.Question();
         Page(_game.Done ? "The works are running" : $"Day {page.Day} is over", text, 760, (_game.Done ? "One more day" : "Next day", "play", next));
     }

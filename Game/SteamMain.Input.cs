@@ -78,7 +78,7 @@ public partial class SteamMain
         var lines = new List<string> { $"[font_size={Ui.Large}][b]{Capital(TitleOf(e))}[/b][/font_size]" };
         if (CustomerAt(e) is { } c)
         {
-            lines.Add($"Wants {c.Def.Wants * 4} horsepower, {string.Join(" and ", c.Def.Times)}.");
+            lines.Add($"Wants {c.Def.Wants} of power, {string.Join(" and ", c.Def.Times)}.");
             lines.Add($"Pays up to {c.CrownsAnHour:0.0} crowns an hour. Their shaft has to make {c.Def.From} turns a minute at least.");
             if (c.Signed) lines.Add($"Mood {c.Mood} of 100. Today they paid {c.CentsToday / 100.0:0.0} crowns" + (c.Complaints > 0 ? Ui.Tint(Ui.Colours.Bad, $" and complained {(c.Complaints == 1 ? "once" : $"{c.Complaints} times")}") : "") + ".");
             return string.Join("\n", lines);
@@ -175,6 +175,7 @@ public partial class SteamMain
         _words = 0;
         if (_cursor.Cancel()) return true;
         if (_marks.Shown != null) { _marks.Shown = null; return true; }
+        if (_hud.Pieces) { TogglePieces(); return true; }
         if (_selected == null) return false;
         _selected = null;
         return true;
