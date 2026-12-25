@@ -47,6 +47,11 @@ public sealed record Look
 
     public WeatherLook? Weather { get; init; }
 
+    /// <summary>A soft halo around what is brighter than white: lamps, fire, a spark on brass. None unless a look asks for it.</summary>
+    public GlowLook? Glow { get; init; }
+    /// <summary>What polished metal mirrors. Without it metal is only as bright as the lamps on it, and turns almost black in a dark room.</summary>
+    public ShineLook? Shine { get; init; }
+
     // ---- presets ----
 
     /// <summary>Clear, even daylight without a mood of its own, for judging shapes and materials.</summary>
@@ -159,3 +164,16 @@ public sealed record WeatherLook(int Count, float Size, Color Color, Vector3 Vel
     /// <summary>Leave out <see cref="LookRig.Indoors"/>, so it does not snow into a house whose roof is hidden.</summary>
     public bool StaysOutdoors { get; init; }
 }
+
+/// <param name="Strength">How bright the halo is.</param>
+/// <param name="From">Brightness from which a thing has one; 1 is white paper in full light.</param>
+/// <param name="Wide">0 keeps it close around the light, 1 spreads it far.</param>
+public sealed record GlowLook(float Strength = 0.6f, float From = 1.0f, float Wide = 0.5f);
+
+/// <summary>
+/// The room as metal mirrors it: tall lit windows all around, and a dark floor. It is not the real room but one that suits every place in it,
+/// which nobody notices on round and moving parts.
+/// </summary>
+/// <param name="Color">Colour of the windows and lamps.</param>
+/// <param name="Room">Colour between them.</param>
+public sealed record ShineLook(Color Color, Color Room, float Strength = 2f);

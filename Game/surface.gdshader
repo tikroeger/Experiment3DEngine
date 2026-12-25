@@ -3,12 +3,15 @@ shader_type spatial;
 // have one. The meshes hold no material, only its colour, so a grain is found by the colour. See SurfaceLook.cs.
 render_mode diffuse_burley, specular_schlick_ggx;
 
-const int MOST = 4;
+#include "res://patterns.gdshaderinc"
+
+const int MOST = 8;
 uniform int grains = 0;
 uniform vec3 grain_colour[MOST];   // as in the vertices, scaled to a highest part of 1
 uniform vec3 grain_dark[MOST] : source_color;
 uniform vec3 grain_light[MOST] : source_color;
-uniform vec4 grain_shape[MOST];    // lumps per metre, strength, pebbles, unevenness
+uniform vec4 grain_shape[MOST];    // lumps per metre, strength, pebbles, unevenness; for laid pieces only the last, their dirt
+uniform int grain_laid[MOST];      // bricks, tiles and so on; 0 for a grain
 
 varying vec3 at;
 varying vec3 up;
@@ -59,6 +62,15 @@ void fragment() {
 		if (distance(tone, grain_colour[i]) > 0.012) continue;
 		vec4 shape = grain_shape[i];
 		float pixel = 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+		if (grain_laid[i] != 0) {
+			vec3 c, tilt;
+			float rough;
+			lay(grain_laid[i], at, up, pixel, ALBEDO, grain_dark[i], shape.w, c, tilt, rough);
+			ALBEDO = c;
+			ROUGHNESS = rough;
+			NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * tilt);
+			break;
+		}
 		float fine = shape.y * (1.0 - smoothstep(0.02, 0.09, pixel)); // no glitter when zoomed out
 		// Broad patches, as damp and dry ground, then crumbs, then a few pale pebbles.
 		float broad = noise(at * vec3(0.55, 0.8, 0.55)) * 0.65 + noise(at * 1.7 + 5.0) * 0.35;
