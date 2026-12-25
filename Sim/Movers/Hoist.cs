@@ -183,6 +183,10 @@ public sealed class Hoist
     //
     // Both movers always have the same calls, each to its own stops. So each is under way to somewhere by its own account
     // too, and goes on by itself when the rope is taken off.
+    //
+    // At a stop the one may have its place there while the other has not: something stands where that belongs, or it was turned
+    // round there. A call to this very stop then means nothing to the first, and the second keeps it. That does not count as a
+    // difference, and is made up for when they leave.
 
     /// <summary>The other mover gets the calls this one has.</summary>
     internal void CallOther(Mover m)
@@ -193,6 +197,15 @@ public sealed class Hoist
         if (other.Docking) other.Requests.Add(other.At); // it is there but for what stands in its place
         foreach (int k in m.Requests)
             if (!(other.InGrid && other.At == to[k]) && !other.Requests.Contains(to[k])) other.Requests.Add(to[k]);
+    }
+
+    /// <summary>They have both left a stop: what only one of them was called to there, both are.</summary>
+    internal void AgreeOnCalls()
+    {
+        if (Other is not { } other) return;
+        foreach (int k in other.Requests)
+            if (!Mover.Requests.Contains(_back[k])) Mover.Requests.Add(_back[k]);
+        CallOther(Mover);
     }
 
     /// <summary>Do both have the same calls? (One that has its place at the stop already has forgotten that call.)</summary>

@@ -60,9 +60,9 @@ public sealed partial class MoverSim
             {
                 var result = b == null ? BeginStep(a) : BeginBoth(a, b);
                 if (result != StepResult.Done) { Halt(result == StepResult.Blocked); return; }
-                a.BlockedBy = null;
-                a.CrushWait = 0;
-                if (b != null) (b.BlockedBy, b.CrushWait) = (null, 0);
+                LookPast(a);
+                if (b != null) LookPast(b);
+                if (a.Offset == 0) h.AgreeOnCalls();
                 _insisted = 0;
             }
             long take = Math.Min(left, Unit - a.Offset % Unit);
@@ -123,7 +123,10 @@ public sealed partial class MoverSim
     {
         m.Velocity = 0;
         if (!m.InGrid && m.Offset == 0 && m.Points[m.At].IsStop && (h.Braked || h.Loose)) Dock(m); // (one that was stopped stays as it is: see Stop)
+        else LookPast(m); // it wants nowhere, so nothing is in its way
     }
+
+    private static void LookPast(Mover m) => (m.BlockedBy, m.CrushWait) = (null, 0);
 
     /// <summary>Up (1) or down (-1) from here.</summary>
     private void Turn(Mover m, int way)
@@ -141,6 +144,8 @@ public sealed partial class MoverSim
     private StepResult BeginBoth(Mover a, Mover b)
     {
         var result = Examine(a);
+        if (result == StepResult.Done) LookPast(a);
+        else if (result == StepResult.Blocked) LookPast(b); // nobody has looked whether that still holds
         LetGoOfPushed(a);
         if (a.InGrid) a.Entities.Clear();
         if (result != StepResult.Done || (result = BeginStep(b)) != StepResult.Done || (result = BeginStep(a)) == StepResult.Done) return result;
@@ -172,18 +177,26 @@ public sealed partial class MoverSim
         }
         // At a stop all of it is in the world. What would leave with the mover counts.
         var o = m.Origin;
-        var with = new HashSet<int>();
+        // Lent out while in use: the game's function for what somebody weighs may ask for a load itself.
+        var with = _weighed ?? new HashSet<int>();
+        _weighed = null;
+        with.Clear();
         foreach (int id in m.Attached)
             if (store.Get(id) is { Placement: EntityPlacement.Cells or EntityPlacement.Face } e && with.Add(id)) sum += Grams(store.WeightOf(e));
-        if (!m.Spec.Carries) return sum;
+        if (!m.Spec.Carries)
+        {
+            _weighed = with;
+            return sum;
+        }
         foreach (var a in _sim.Agents)
             if (!a.TakenOut && !a.OffTheGround && a.LeavesTraces && m.DeckSet.Contains(a.Cell - o) && (MoverAtStop(a.Cell) ?? m) == m && _sim.FallingIfAny?.IsFalling(a) != true) sum += GramsOf(a);
         if (store.Count > 0)
         {
-            var standing = new List<Entity>();
-            ListStanding(m, o, with, standing);
-            foreach (var e in standing) sum += Grams(store.WeightOf(e));
+            ListStanding(m, o, with, _standing);
+            foreach (var e in _standing) sum += Grams(store.WeightOf(e));
+            _standing.Clear();
         }
+        _weighed = with;
         bool any = false;
         foreach (var k in m.Deck) any |= World.GetFill(o + k).Amt > 0;
         if (!any) return sum;
@@ -192,6 +205,8 @@ public sealed partial class MoverSim
         SetDeck(m, true);
         return sum;
     }
+
+    private HashSet<int>? _weighed = new();
 
     internal long GramsOf(Agent agent) => Grams(_sim.WeightOf(agent));
 
