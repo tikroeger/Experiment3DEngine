@@ -30,9 +30,15 @@ public static class PlantMachines
         ["condenser"] = new(2, 1, 1), ["cooling_tower"] = new(2, 2, 2),
         ["condensing_engine"] = new(2, 1, 1), ["condensing_turbine"] = new(3, 1, 1), ["surface_condenser"] = new(2, 1, 1),
         ["cornish_boiler"] = new(2, 2, 4), ["lancashire_boiler"] = new(3, 2, 5), ["water_tube_boiler"] = new(2, 4, 3),
-        ["slide_engine"] = new(3, 1, 1), ["mill_engine"] = new(5, 2, 2), ["fast_engine"] = new(1, 2, 1), ["high_cylinder"] = new(2, 2, 1), ["middle_cylinder"] = new(2, 2, 1), ["low_cylinder"] = new(2, 3, 2),
+        ["slide_engine"] = new(3, 2, 1), ["mill_engine"] = new(5, 2, 2), ["fast_engine"] = new(1, 2, 1), ["high_cylinder"] = new(2, 2, 1), ["middle_cylinder"] = new(2, 2, 1), ["low_cylinder"] = new(2, 3, 2),
         ["great_turbine"] = new(5, 2, 2), ["great_generator"] = new(3, 2, 2),
     };
+
+    /// <summary>
+    /// Engines whose cylinder lies along X. Their crankshaft lies across it and so leaves at the side, along Z, from this cell of their length.
+    /// Those that stand, or stand in a row along one shaft, and turbines hand on along X.
+    /// </summary>
+    private static readonly Dictionary<string, int> Cranks = new() { ["slide_engine"] = 1, ["mill_engine"] = 3 };
 
     private static readonly HashSet<string> OnTop = new() { "safety_valve", "whistle", "electric_heater" };
 
@@ -69,7 +75,7 @@ public static class PlantMachines
                 });
             var at = port.Offset;
             if (onTop && port.Medium != PlantKit.Power) at += Int3.Down;
-            ports[i] = port with { Offset = Out(at, size) };
+            ports[i] = port with { Offset = port.Medium == PlantKit.Rotation && Cranks.TryGetValue(name, out int crank) ? new(crank, 0, size.Z) : Out(at, size) };
         }
         return new MachineDef(name) { Node = node.Relaid(node.Name, ports, Out(node.HeatOffset, size)), Connections = connections };
     }
