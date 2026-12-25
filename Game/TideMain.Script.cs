@@ -207,7 +207,7 @@ public partial class TideMain
         int floor = TideGame.FloorOf((int)MathF.Floor(place.Y));
         for (int i = 0; i < 4 && _shownFloor != floor; i++) await Press(Key.Tab);
         _camera.CenterOn(place);
-        for (int i = 0; i < 240 && (_camera.Focus - place).Length() > 0.05f; i++) await Frames(1);
+        for (double left = 5; left > 0 && (_camera.Focus - place).Length() > 0.05f; left -= GetProcessDeltaTime()) await Frames(1);
         await Frames(3);
     }
 

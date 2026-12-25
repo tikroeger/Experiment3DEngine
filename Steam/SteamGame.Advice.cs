@@ -13,11 +13,13 @@ public sealed partial class SteamGame
     /// <summary>What the gauges on the boiler show: hundredths of a bar, and thousandths of full.</summary>
     public int Pressure => Sim.Networks.FindGauge("boiler")?.Value ?? 0;
     public int WaterLevel => Sim.Networks.FindGauge("glass")?.Value ?? 0;
-    /// <summary>Scuttles in a firebox, any that is begun counted whole: those waiting, and the loose coal on the grate in its first cell.</summary>
+    /// <summary>Scuttles in a firebox, any that is begun counted whole: those waiting, and the loose coal on the grate.</summary>
     public int CoalOn(Entity fire)
     {
-        var fill = World.GetFill(fire.Cell);
-        int loose = (World.Materials[fill.Mat].Name == "coal" ? fill.Amt : 0) + (Sim.Machines.Of(fire)?.Node?.Level(0) ?? 0);
+        int loose = Sim.Machines.Of(fire)?.Node?.Level(0) ?? 0;
+        // It lies in one corner of the firebox; which one depends on how that is turned.
+        foreach (var cell in World.Entities.CellsOf(fire))
+            if (World.GetFill(cell) is var fill && World.Materials[fill.Mat].Name == "coal") loose += fill.Amt;
         return Sim.Machines.CountOf(fire, World.EntityDefs["coal"]) + (loose + SteamDefs.Scuttle - 1) / SteamDefs.Scuttle;
     }
 

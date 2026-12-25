@@ -86,14 +86,21 @@ public sealed partial class NetworkSim
         _made = 0;
         if (pool <= 0 || node.Parts![fall.Steam].Of is not { } of || node.Segs[fall.Steam] < 0 || _nets[_segs[node.Segs[fall.Steam]]!.Net] is not { Fluid: not null } before) return 0;
         var phase = PhaseOf(before);
-        int boils = of.BoilsAt(phase.Absolute);
+        long pressure = phase.Absolute;
+        if (fall.Throttled)
+        {
+            int could = Share(node.Def.MaxCycles, Gauge(before), node.Ports[fall.Steam]);
+            if (cycles < could) pressure = Math.Max(Air, pressure * Math.Max(cycles * 1000L / could, 250) / 1000);
+        }
+        int boils = of.BoilsAt(pressure);
         int hot = boils + Math.Max(0, phase.Units - boils) / 4; // hotter than it need be helps, but little of the heat is taken in there
         long behind = Air;
         if (node.Segs[fall.Exhaust] >= 0 && _nets[_segs[node.Segs[fall.Exhaust]]!.Net] is { Fluid: not null } after)
             behind = Catalog.Kinds[after.Kind].HoldsVacuum ? Gauge(after) + Air : Math.Max(Air, PhaseOf(after).Absolute);
         int cold = of.BoilsAt(Math.Max(behind, fall.LeastBehind));
         if (hot <= cold) return 0;
-        long can = (long)((Int128)pool * fall.Quality * (hot - cold) / (hot + Substance.Zero) / 1000);
+        int over = fall.Span == 0 ? 0 : Math.Max(0, hot - cold - fall.Span * World.TemperatureScale);
+        long can = (long)((Int128)pool * (fall.Quality * (1000 - node.Wasted) / 1000) * (hot - cold - over + over / 2) / (hot + Substance.Zero) / 1000);
         long amount = node.Ports[fall.Work].Amount, cost = (long)node.Def.UsesHeat * unit;
         _made = (int)Math.Min(can * amount / cost, cycles * amount);
         return Math.Min(pool, _made * cost / amount);

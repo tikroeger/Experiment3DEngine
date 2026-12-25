@@ -19,10 +19,12 @@ public partial class SteamMain
 
     /// <summary>
     /// `-- --play=clicks [--shots=folder] [--fast=n]` plays the first day and a morning with the mouse and quits, with 0 if all went as it should; every picture is also checked for panels
-    /// that cover each other. `-- --bot=greedy|thrifty|cautious [--fast=n]` lets a bot play for one to watch. Such runs save to files of their own.
+    /// that cover each other. `-- --bot=greedy|thrifty|cautious [--fast=n]` lets a bot play for one to watch. `--play=remote`: see SteamMain.Remote.cs. Such runs save to files of their own; `--slot=name` gives this
+    /// run (or a player) files of that name, so that two at a time do not write into each other's.
     /// </summary>
     private void ReadArguments()
     {
+        string slot = "";
         foreach (string arg in OS.GetCmdlineUserArgs())
         {
             string value = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : "";
@@ -30,12 +32,16 @@ public partial class SteamMain
             {
                 case "--play": _play = value; break;
                 case "--shots": _shots = value; break;
+                case "--slot": slot = string.Concat(value.Where(char.IsLetterOrDigit)); break;
+                case "--remote": _remote = value; break;
                 case "--fast": _fast = int.Parse(value); break;
                 case "--bot": _bot = new SteamBot(new[] { SteamBot.Greedy, SteamBot.Thrifty, SteamBot.Cautious }.First(p => p.Name == value)); break;
             }
         }
         _scripted = _play != "" || _bot != null;
-        if (_scripted) _savePath = ScriptSave;
+        if (_scripted && slot == "") slot = "script";
+        if (slot != "") (_savePath, _journalPath) = ($"user://steam-{slot}.save", $"user://steam-journal-{slot}.txt");
+        if (_remote != "") (_savePath, _journalPath) = ($"{_remote}/steam.save", $"{_remote}/journal.txt");
         if (_play != "") Callable.From(() => { _ = Run(); }).CallDeferred();
     }
 
@@ -52,8 +58,9 @@ public partial class SteamMain
         try
         {
             await Frames(20);
-            if (_play != "clicks") throw new ArgumentException($"There is no script '{_play}'");
-            await PlayClicks();
+            if (_play == "clicks") await PlayClicks();
+            else if (_play == "remote") await PlayRemote();
+            else throw new ArgumentException($"There is no script '{_play}'");
             GD.Print($"steam script '{_play}': done");
             code = 0;
         }
@@ -120,7 +127,7 @@ public partial class SteamMain
 
     private async Task Settle()
     {
-        for (int i = 0; i < 240 && ((_camera.Focus - _camera.Target).Length() > 0.03f || Mathf.Abs(_camera.Size - _camera.SizeGoal) > 0.03f); i++) await Frames(1);
+        for (double left = 5; left > 0 && ((_camera.Focus - _camera.Target).Length() > 0.03f || Mathf.Abs(_camera.Size - _camera.SizeGoal) > 0.03f); left -= GetProcessDeltaTime()) await Frames(1);
         await Frames(3);
     }
 

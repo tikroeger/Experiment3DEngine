@@ -171,15 +171,16 @@ public class SteamTests(ITestOutputHelper output)
     public void NothingIsBoughtOnCreditAndWhatIsLockedSaysSo()
     {
         var game = new SteamGame();
-        var engine = new BuildOrder(new BuildItem("small_engine", new(15, 1, 15), 0));
+        int cost = game.Things["small_engine"].Cost;
+        var engine = new BuildOrder(new BuildItem("small_engine", new(14, 1, 13), 0));
         Assert.Equal(BuildReason.NotUnlocked, game.Sim.Building.Build(engine).First);
         Seconds(game, 120, new SteamBot(SteamBot.Idle));
         Assert.True(game.IsUnlocked("small_engine"));
-        if (game.Purse.Free < 45) Assert.False(game.Sim.Building.Build(engine).Ok);
-        while (game.Purse.Free < 45) game.Step();
+        if (game.Purse.Free < cost) Assert.False(game.Sim.Building.Build(engine).Ok);
+        while (game.Purse.Free < cost) game.Step();
         long before = game.Purse.Cents;
         Assert.True(game.Sim.Building.Build(engine).Ok);
-        Assert.Equal(before - 4500, game.Purse.Cents);
+        Assert.Equal(before - 100 * cost, game.Purse.Cents);
         Assert.Equal(SteamGame.NoMoney, game.BuyDrawing("exhaust_heater"));
         Assert.False(game.IsUnlocked("exhaust_heater"));
         // What came with the works is not for sale.
@@ -221,7 +222,7 @@ public class SteamTests(ITestOutputHelper output)
         Assert.False(game.Clock.Paused);
         while (game.Phase == SteamPhase.Day) game.Step();
         long purse = game.Purse.Cents, built = game.Page.Spent.Where(s => s.What == Entry.Built).Sum(s => s.Cents);
-        Assert.True(game.Sim.Building.Build(new BuildOrder(new BuildItem("whistle", new(8, 3, 7), 0))).Ok);
+        Assert.True(game.Sim.Building.Build(new BuildOrder(new BuildItem("whistle", new(8, 5, 7), 0))).Ok);
         Assert.Equal(built - 200, game.Page.Spent.Single(s => s.What == Entry.Built).Cents);
         Assert.Equal(purse - 200, game.Purse.Cents);
         var other = new SteamGame();

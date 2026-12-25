@@ -7,9 +7,10 @@ public sealed partial class SteamGame
     private const string SaveKey = "steam";
 
     /// <summary>World, plant, people and clock are saved by whoever they belong to; here is what the game adds: money, customers, drawings.</summary>
-    private void SetUpSaving() => World.AttachState(SaveKey, 1, w =>
+    private void SetUpSaving() => World.AttachState(SaveKey, 2, w =>
     {
         w.Write(LevelName);
+        w.Write(Level.Edition);
         w.Write((byte)Phase);
         w.Write((byte)((Done ? 1 : 0) | (Helped ? 2 : 0)));
         w.Write(_netTick);
@@ -23,9 +24,11 @@ public sealed partial class SteamGame
         foreach (var (agent, since) in _workers) { w.Write(agent); w.Write(since); }
         w.Write(_heaterAtDawn);
         w.Write(_waiting ?? "");
-    }, (r, _) =>
+    }, (r, version) =>
     {
         if (r.ReadString() is var level && level != LevelName) throw new InvalidDataException($"The save is of another level: {level}");
+        // Its plant would stand where this map has other things.
+        if (version < 2 || r.ReadInt32() != Level.Edition) throw new InvalidDataException("The save is of an older map of this level; please begin the level again");
         var phase = (SteamPhase)r.ReadByte();
         int flags = r.ReadByte();
         long tick = r.ReadInt64();

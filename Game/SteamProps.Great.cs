@@ -75,7 +75,7 @@ public static partial class SteamProps
                 // The box of the valve in front, with a dial that one reads from the platform.
                 b.Add(ModelKit.Box(Green, new(r * 1.1f, tall * 0.72f, 0.34f), 0.03f), new(c.X, foot + tall * 0.48f, r + 0.16f));
                 b.Add(ModelKit.Box(Steel, new(r * 1.0f, tall * 0.62f, 0.03f), 0.02f), new(c.X, foot + tall * 0.48f, r + 0.34f));
-                Dial(b, new(c.X, foot + tall * 0.55f, r + 0.40f), 0.15f * scale + 0.02f);
+                Dial(b, new(c.X, foot + tall * 0.55f, r + 0.40f), 0.15f * scale + 0.02f, good: 0.60f * (1 - 0.6f * Array.IndexOf(stands, c) / stands.Length));
             }
             for (int i = 0; i + 1 < stands.Length; i++) // from one to the next over a stout pipe
             {
@@ -107,6 +107,18 @@ public static partial class SteamProps
             }
             if (wheel > 0) Flywheel(b, GreatWheelX, wheel, 0.62f, 8);
         }, new(0, shaft, 0)), (n, s, _) => n.Rotation = new(s.Turn, 0, 0));
+        // The governor on a stand of its own over the free end of the shaft: that is where one sees from afar that such an engine races.
+        float stand = right + 0.12f;
+        model.With(Part("Stand", b =>
+        {
+            b.Add(ModelKit.Box(Green, new(0.26f * scale, shaft + 0.30f * scale - bed, 0.30f * scale), 0.03f, taper: 0.7f), new(stand, (bed + shaft + 0.30f * scale) / 2, 0.42f * scale));
+            Turned(b, Brass, new(stand, shaft + 0.28f * scale, 0.42f * scale), default, 20, (0.13f * scale, 0), (0.13f * scale, 0.04f), (0.05f, 0.08f));
+            b.Rod(Steel, new(stand, shaft, 0), new(stand, shaft, 0.42f * scale), 0.035f * scale, 12);
+        }));
+        var balls = Governor();
+        balls.Scale = Vector3.One * 1.5f * scale;
+        balls.Position = new(stand, shaft + 0.32f * scale, 0.42f * scale);
+        model.With(balls, (n, s, _) => { Swing(n, s); n.Scale = Vector3.One * 1.5f * scale; });
         return model.Bearing(new(stands[0].X - 0.42f * scale, shaft, 0), 0.20f * scale, 0.22f * scale);
     }
 
@@ -153,7 +165,7 @@ public static partial class SteamProps
     /// </summary>
     public static SteamModel TallBoiler()
     {
-        const float wide = 4f, deep = 3.4f, floor = SteamIron.Storey, top = 6.55f, drum = 7.55f, front = deep / 2, radius = 0.50f;
+        const float wide = 4f, deep = 3.4f, floor = SteamIron.Storey, top = 6.85f, drum = 7.85f, front = deep / 2, radius = 0.50f;
         var model = new SteamModel { Name = "TallBoiler" };
         model.With(Part("Body", b =>
         {

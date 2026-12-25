@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 using static PropKit;
 using static SteamModel;
@@ -10,6 +11,17 @@ using static SteamModel;
 /// </summary>
 public static partial class SteamProps
 {
+    /// <summary>Pipes for <see cref="PipeView.Create"/> that leave the eye to the fires: dark copper, petrol blue, bottle green, with brass where they meet.</summary>
+    public static IReadOnlyDictionary<string, PipeLook> Pipes { get; } = new Dictionary<string, PipeLook>
+    {
+        ["steam_pipe"] = new(new(0.40f, 0.21f, 0.135f), 0.13f) { Flange = 0.19f, FlangeColor = new(0.62f, 0.43f, 0.18f), Glow = 0.10f },
+        ["wrapped_steam_pipe"] = new(new(0.50f, 0.42f, 0.32f), 0.17f) { Flange = 0, Rings = 2, RingRadius = 0.18f, FlangeColor = new(0.62f, 0.43f, 0.18f), Glow = 0.03f },
+        ["water_pipe"] = new(new(0.10f, 0.20f, 0.27f), 0.13f) { Flange = 0.19f, FlangeColor = new(0.62f, 0.43f, 0.18f) },
+        ["thin_water_pipe"] = new(new(0.12f, 0.24f, 0.31f), 0.06f) { Flange = 0.09f, FlangeColor = new(0.62f, 0.43f, 0.18f) },
+        ["exhaust_pipe"] = new(new(0.075f, 0.19f, 0.15f), 0.30f) { Flange = 0.37f, FlangeColor = new(0.62f, 0.43f, 0.18f), Glow = 0.03f },
+        ["shaft"] = new(new(0.60f, 0.60f, 0.62f), 0.06f) { Flange = 0.11f, FlangeColor = Oxblood, Glow = 0 },
+    };
+
     /// <summary>
     /// Puts the models that exist so far under the names of the machines they are, after <see cref="PlantModels.Register"/>; a <see cref="SteamView"/> moves them.
     /// </summary>
@@ -23,6 +35,16 @@ public static partial class SteamProps
         Machine("small_engine", OldEngine);
         Machine("steam_pump", () => SteamPump(pumpFeeds));
         Machine("steam_valve", StopValve);
+        Machine("condensing_engine", CondensingEngine);
+        Machine("condensing_turbine", CondensingTurbine);
+        Machine("surface_condenser", SurfaceCondenser);
+        Machine("air_pump", () => AirPump(false));
+        Machine("electric_air_pump", () => AirPump(true));
+        Machine("copper", WashCopper);
+        Machine("mangle", Mangle);
+        Machine("bath", Baths);
+        Machine("town_main", TownMain);
+        Machine("exhaust_heater", ExhaustHeater);
         // Not made for this look yet.
         Machine("old_safety_valve", PlantModels.SafetyValve);
         Machine("filling_cock", () => PlantProps.Valve(new(0.20f, 0.42f, 0.66f), new(0.84f, 0.63f, 0.26f)));
@@ -101,16 +123,25 @@ public static partial class SteamProps
 
     private static MeshInstance3D Needle(Vector3 at, float length) => Part("Needle", b =>
     {
-        b.Add(ModelKit.Box(Red, new(length * 0.10f, length, 0.008f), 0.003f, taper: 0.4f), new(0, length * 0.38f, 0));
+        b.Add(ModelKit.Box(Red, new(length * 0.17f, length, 0.008f), 0.003f, taper: 0.4f), new(0, length * 0.38f, 0));
         b.Add(ModelKit.Disc(Brass, length * 0.13f, 0.02f, 0.004f, 12), default, AlongZ);
     }, at);
 
-    /// <summary>A dial facing +Z: brass rim, cream face, black marks. Its hand is a part of its own.</summary>
-    private static void Dial(ModelBuilder b, Vector3 at, float radius)
+    /// <summary>
+    /// A dial facing +Z: brass rim, cream face, black marks. Its hand is a part of its own. A green arc shows where the hand should stand, with its middle at
+    /// <paramref name="good"/> (0 to 1 as for <see cref="Point"/>, below 0 for none), so that one can tell from afar without reading a number.
+    /// </summary>
+    private static void Dial(ModelBuilder b, Vector3 at, float radius, float good = 0.60f, bool red = true)
     {
         Turned(b, Brass, at, AlongZ, 32, (radius, -0.05f), (radius * 1.12f, 0), (radius * 1.12f, 0.03f), (radius, 0.045f), (radius * 0.95f, 0.02f));
         b.Add(ModelKit.Disc(b.Paint(Cream, 0.5f, 0.10f), radius, 0.02f, 0.002f, 32), at + new Vector3(0, 0, 0.012f), AlongZ);
-        for (int i = 0; i < 6; i++) // where it gets dangerous
+        for (int i = -3; i <= 3 && good >= 0; i++)
+        {
+            float degrees = Mathf.Lerp(-120, 120, good) + i * 9;
+            var way = Vector3.Up.Rotated(Vector3.Back, -Mathf.DegToRad(degrees));
+            b.Add(ModelKit.Box(b.Paint(new(0.10f, 0.42f, 0.20f), 0.6f, 0.15f), new(radius * 0.17f, radius * 0.20f, 0.006f), 0.002f), at + way * radius * 0.80f + Vector3.Back * 0.022f, new(0, 0, -degrees));
+        }
+        for (int i = 0; i < 6 && red; i++) // where it gets dangerous
         {
             float angle = Mathf.DegToRad(70 + i * 9);
             var way = new Vector3(Mathf.Sin(angle), Mathf.Cos(angle), 0);
@@ -120,7 +151,7 @@ public static partial class SteamProps
         {
             float angle = Mathf.DegToRad(-120 + i * 30);
             var way = new Vector3(Mathf.Sin(angle), Mathf.Cos(angle), 0);
-            b.Rod(i > 6 ? b.Paint(new(0.75f, 0.08f, 0.04f), 0.6f) : b.Paint(Black, 0.6f), at + way * radius * 0.68f + Vector3.Back * 0.024f, at + way * radius * 0.88f + Vector3.Back * 0.024f, radius * 0.035f, 4);
+            b.Rod(i > 6 && red ? b.Paint(new(0.75f, 0.08f, 0.04f), 0.6f) : b.Paint(Black, 0.6f), at + way * radius * 0.68f + Vector3.Back * 0.024f, at + way * radius * 0.88f + Vector3.Back * 0.024f, radius * 0.035f, 4);
         }
     }
 
