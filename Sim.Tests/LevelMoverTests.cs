@@ -22,6 +22,8 @@ public class LevelMoverTests
         var defs = EntityDefTable.CreateDefault();
         defs.Add(new EntityDef("lever") { Verbs = new VerbDef[] { new(HoistSim.BrakeVerb, 0.2, 1) } });
         defs.Add(new EntityDef("crank") { BlocksMovement = true, Verbs = new VerbDef[] { new(HoistSim.CrankVerb, 0.5, 1) } });
+        defs.Add(defs["crank"] with { Name = "windlass", Verbs = new VerbDef[] { new(HoistSim.CrankVerb, 0.5, 1), new(HoistSim.BrakeVerb, 0.2, 1) } });
+        defs.Add(defs["crank"] with { Name = "crank of m", Properties = new Dictionary<string, EntityValue> { ["hoist"] = "m" } });
         defs.Add(new EntityDef("button") { Verbs = new VerbDef[] { new(MoverSim.CallVerb, 0.2, 1) } });
         return defs;
     }
@@ -172,10 +174,34 @@ public class LevelMoverTests
         Wrong("object mover 6,0,2 name=m up=5 body=block of=stone", "object mover at 6,0,2 (line 8): ", "there is no room for it at 6,0,2, where it starts");
         Wrong("object button 3,1,2 mover=@m stop=attic\nobject mover 6,1,2 name=m up=5", "object button at 3,1,2 (line 8): ", "stop=attic is no stop; there is down, up");
         Wrong("object crank 3,1,2 hoist=@m stop=attic\nobject hoist 6,1,2 name=m up=5 crank=true", "object crank at 3,1,2 (line 8): ", "stop=attic is no stop; there is down, up");
+        // A crank for one that has none, whether it is listed before it or after it, and whatever else moves that.
+        Wrong("object crank 3,1,2 hoist=@m\nobject hoist 6,1,2 name=m up=5", "object crank at 3,1,2 (line 8): ", "the hoist 'm' has no crank= that it could turn");
+        Wrong("object hoist 6,1,2 name=m up=5 crank=false node=w\nobject crank 3,1,2 hoist=@m stop=up", "object crank at 3,1,2 (line 9): ", "the hoist 'm' has no crank= that it could turn");
+        Wrong("object hoist 6,1,2 name=m up=5 crank=0\nobject crank 3,1,2 hoist=@m", "object crank at 3,1,2 (line 9): ", "the hoist 'm' has no crank= that it could turn");
         // What a reference points at is seen when the file is read, by line and column.
         var e = Assert.Throws<LevelFormatException>(() => Read("object button 3,1,2 mover=@lift"));
         Assert.Equal(("test.level", 8), (e.File, e.Line));
         Assert.Contains("'@lift' refers to nothing", e.Message);
+    }
+
+    /// <summary>What is a lever as well may stand at a hoist that has no crank; and what a crank is for, code may add after the level is built.</summary>
+    [Theory]
+    [InlineData("object hoist 6,1,2 name=m up=5 braked=true\nobject windlass 3,1,2 hoist=@m", 1)]
+    [InlineData("object hoist 6,1,2 name=m up=5 crank=true\nobject \"crank of m\" 3,1,2", 1)]
+    [InlineData("object hoist 6,1,2 name=m up=5 crank=true\nobject crank 3,1,2 hoist=m", 1)]
+    [InlineData("object hoist 6,1,2 name=m up=5 crank=true\nobject crank 3,1,2", 1)]
+    [InlineData("object mover 6,1,2 name=m up=5\nobject crank 3,1,2 hoist=@m", 0)]
+    [InlineData("object mover 6,1,2 name=m up=5\nobject crank 3,1,2 hoist=later", 0)]
+    [InlineData("object mover 6,1,2 name=m up=5\nobject crank 3,1,2", 0)]
+    public void CranksThatAreNoMistake(string text, int hoists)
+    {
+        var sim = Build(text);
+        Assert.Equal((hoists, 1), (sim.Hoists.Count, sim.Movers.Count));
+        if (hoists > 0) return;
+        var crank = sim.Entities.All.Single(e => e.Def.Name == "crank");
+        sim.Hoists.Add(new HoistSpec("later", "m") { Weight = 50_000, Crank = 15_000 });
+        crank.Set("hoist", "later");
+        Assert.Equal(Reason.None, sim.ActionOn(sim.Spawn("a", new(3, 1, 3)), crank, HoistSim.CrankVerb).Refusal);
     }
 
     private static void Wrong(string text, string where, string what)
@@ -290,7 +316,7 @@ public class LevelMoverTests
         size 12 12 10
         object mover 1,0,1 name=lift size=2x3 run=u4,r5 body=cabin open=l stops=down,-,far
         object button 0,0,0 mover=@lift stop=far
-        object hoist 8,0,1 name=coal up=5 size=1x2 node=@winch other=@back
+        object hoist 8,0,1 name=coal up=5 size=1x2 node=@winch other=@back crank=true
         object mover 10,0,1 name=back up=5 size=1x2 facing=n start=up
         object machine 5,0,8 type=winch name=winch
         object crank 11,0,9 hoist=@coal
