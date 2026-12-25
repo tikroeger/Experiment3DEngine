@@ -198,7 +198,7 @@ public partial class BrigadeHud : Control
             var known = _game.Residents.Where(r => r.Flat == flat && (r.Found || r.Reported)).ToList();
             int said = _game.Setup.Words.Where(w => w.Flat == flat).Sum(w => w.Count);
             int searched = _game.Searched.Count(r => r.StartsWith(flat, StringComparison.Ordinal));
-            bool through = searched >= 3 && known.All(k => k.Out);
+            bool through = searched >= 3 && !_game.StillInside.Any(k => k.Flat == flat);
             text += $"{Tint(through ? Dim : Paper, $"{_game.Setup.Families[flat]}, {CallSetup.FlatLabel(flat)}")} {Tint(searched >= 3 ? Good : Dim, searched >= 3 ? "searched" : searched > 0 ? $"{searched} of 3 rooms" : "")}\n";
             foreach (var p in known) text += $"   {Tint(Tone(p), $"{p.Name}: {Word(p)}")}\n";
             if (said > known.Count && !through) text += $"   {Tint(Gold, $"{(known.Count > 0 ? "still " : "")}{said - known.Count} said to be there")}\n";
@@ -209,11 +209,12 @@ public partial class BrigadeHud : Control
         _list.Text = _listText = text;
         _listBox.ResetSize();
 
-        static Color Tone(Person p) => p.State switch { PersonState.Safe => Good, PersonState.Dead => Dim, PersonState.Down => Bad, PersonState.Carried => Water, _ => p.Leader >= 0 ? Water : Gold };
+        static Color Tone(Person p) => p.OnlySaid ? Gold : p.State switch { PersonState.Safe => Good, PersonState.Dead => Dim, PersonState.Down => Bad, PersonState.Carried => Water, _ => p.Leader >= 0 ? Water : Gold };
     }
 
     private string Word(Person p) => p.State switch
     {
+        _ when p.OnlySaid => p.SaidAt is { } said ? $"said to be in there, {_game.PlaceLabel(said).Split(',')[0]}" : "missing, not where they were said to be",
         PersonState.Safe => "safe",
         PersonState.Dead => "dead",
         PersonState.Carried => $"carried by {_game.People[p.Leader].Name}",

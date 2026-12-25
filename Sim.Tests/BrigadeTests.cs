@@ -354,6 +354,127 @@ public class BrigadeTests
         Assert.False(game.Go(Finn(game), new Int3(17, 1, 12)).IsNone);
     }
 
+    [Theory]
+    [InlineData(0, "A night to be proud of")]
+    [InlineData(1, "Everybody but one of us")]
+    [InlineData(2, "Everybody but two of us")]
+    [InlineData(3, "Everybody but three of us")]
+    public void TheTitleCountsTheDeadOfTheCrew(int dead, string title)
+    {
+        var game = Quiet();
+        foreach (var r in game.Residents.ToList()) r.State = PersonState.Safe;
+        foreach (var c in game.Crew.Take(dead).ToList()) c.State = PersonState.Dead;
+        Assert.True(game.EndCall());
+        Assert.Equal(title, game.Result!.Title);
+        Assert.Equal(dead, game.Result.CrewLost);
+    }
+
+    [Fact]
+    public void NobodyIsMissingWhenAllOfWhomTheNeighboursSpokeAreAccountedFor()
+    {
+        // A night on which the neighbours are sure of somebody in a flat where nobody is at home.
+        var game = Enumerable.Range(0, 60).Select(i => Quiet("middle", (ulong)i)).First(g => g.Setup.Words.Any(w => w.Count > 0 && g.Residents.All(r => r.Flat != w.Flat)));
+        string empty = game.Setup.Words.First(w => w.Count > 0 && game.Residents.All(r => r.Flat != w.Flat)).Flat;
+        foreach (var e in game.World.Entities.All.Where(game.IsDoor)) e.Set(StateKeys.Locked, false);
+        Assert.False(game.NobodyMissing);
+        foreach (var r in game.Residents.ToList()) { r.State = PersonState.Up; Put(game, r, game.Pump); }
+        Assert.True(RunUntil(game, () => game.Residents.All(r => r.State == PersonState.Safe), 5));
+        Assert.Empty(game.StillInside);
+        Assert.False(game.NobodyMissing);
+        int before = game.RoomsToSearch;
+        foreach (var room in game.World.Zones.All.Where(z => z.Name.StartsWith(empty + "_")).ToList())
+        {
+            Assert.False(game.NobodyMissing);
+            Assert.True(game.Search(Finn(game), room).IsNone);
+            Assert.True(RunUntil(game, () => game.Searched.Contains(room.Name)), room.Name);
+        }
+        Assert.True(game.NobodyMissing);
+        Assert.Equal(before - 3, game.RoomsToSearch);
+    }
+
+    [Fact]
+    public void WhoIsOnlyReportedCountsAsInsideUntilSomebodyHasSeenThem()
+    {
+        var game = Quiet("middle", 3);
+        var who = game.Residents.First();
+        Assert.DoesNotContain(who, game.StillInside);
+        who.Reported = true;
+        Assert.Contains(who, game.StillInside);
+        who.State = PersonState.Dead; // which nobody can know
+        Assert.Contains(who, game.StillInside);
+        who.Found = true;
+        Assert.DoesNotContain(who, game.StillInside);
+    }
+
+    [Fact]
+    public void WhoIsOnlyReportedIsShownWhereTheyWereSaidToBe()
+    {
+        // Two of one flat; one comes out by themselves and tells of the other, who then goes to another room.
+        var game = Enumerable.Range(0, 60).Select(i => Quiet("middle", (ulong)i)).First(g => g.Residents.GroupBy(r => r.Flat).Any(f => f.Count() > 1));
+        var home = game.Residents.GroupBy(r => r.Flat).First(f => f.Count() > 1).ToList();
+        Person tells = home[0], other = home[1];
+        foreach (var r in game.Residents.ToList()) r.State = PersonState.Asleep;
+        Zone Room(string name) => game.World.Zones[$"{other.Flat}_{name}"];
+        Int3 Floor(Zone room) => room.Cells().Last(c => c.Y == room.Bounds.Min.Y && Nav.IsStandable(game.World, c));
+        Put(game, other, Floor(Room("front")));
+        tells.State = PersonState.Up;
+        Put(game, tells, game.Pump);
+        Assert.True(RunUntil(game, () => other.Reported, 5));
+        Assert.True(other.OnlySaid);
+        Assert.True(Room("front").Contains(other.SaidAt!.Value));
+        var said = other.SaidAt;
+        Put(game, other, Floor(Room("bedroom")));
+        for (int i = 0; i < 30; i++) game.Step();
+        Assert.Equal(said, other.SaidAt);
+
+        using var file = new MemoryStream();
+        game.Save(file);
+        file.Position = 0;
+        Assert.Equal(said, BrigadeGame.Open(file).People[other.Id].SaidAt);
+
+        // The room is searched and they are not in it: then it is no longer said.
+        foreach (var e in game.World.Entities.All.Where(game.IsDoor)) { e.Set(StateKeys.Locked, false); e.Set(StateKeys.Open, false); }
+        Assert.True(game.Search(Finn(game), Room("front")).IsNone);
+        Assert.True(RunUntil(game, () => game.Searched.Contains(Room("front").Name)));
+        if (!other.Found) Assert.Null(other.SaidAt);
+        Assert.True(game.Search(Finn(game), Room("bedroom")).IsNone);
+        Assert.True(RunUntil(game, () => other.Found));
+        Assert.False(other.OnlySaid);
+    }
+
+    [Fact]
+    public void WhoIsSentToWhereAMateStandsGoesBesideThem()
+    {
+        var game = Quiet();
+        Person jory = Jory(game), pell = Pell(game);
+        var room = game.World.Zones["s1.right_front"];
+        foreach (var e in game.World.Entities.All.Where(game.IsDoor)) e.Set(StateKeys.Locked, false);
+        // In every corner of the room, also where a wall or a door is next to it.
+        foreach (var cell in room.Cells().Where(c => c.Y == room.Bounds.Min.Y && Nav.IsStandable(game.World, c)).Where((_, i) => i % 5 == 0).ToList())
+        {
+            Put(game, pell, cell);
+            Put(game, jory, game.Pump);
+            Assert.Equal(pell, game.WhoStandsAt(jory, cell));
+            Assert.True(game.Go(jory, cell).IsNone);
+            Assert.True(RunUntil(game, () => Idle(jory)));
+            Assert.NotEqual(cell, jory.Cell);
+            Assert.True(BrigadeGame.Near(jory.Cell, cell, 1), $"{jory.Cell} is not beside {cell}");
+            Assert.True(room.Contains(jory.Cell));
+            // Once more, and there is no better place: that is said.
+            var why = game.Go(jory, cell);
+            Assert.False(why.IsNone);
+            Assert.Contains("Pell", why.Text);
+        }
+        // All four to one place: four places.
+        foreach (var c in game.Crew.ToList()) Assert.True(game.Go(c, room.Bounds.Min + new Int3(2, 0, 2)).IsNone || Idle(c));
+        Assert.True(RunUntil(game, () => game.Crew.All(Idle)));
+        Assert.Equal(4, game.Crew.Select(c => c.Cell).Distinct().Count());
+        foreach (var c in game.Crew.ToList()) Assert.True(game.GoOut(c).IsNone);
+        Assert.True(RunUntil(game, () => game.Crew.All(Idle)));
+        Assert.Equal(4, game.Crew.Select(c => c.Cell).Distinct().Count());
+        Assert.All(game.Crew, c => Assert.True(BrigadeGame.Near(c.Cell, game.Pump, 2)));
+    }
+
     [Fact]
     public void ACarefulBotSavesMoreThanOneThatDoesNothing()
     {

@@ -66,7 +66,7 @@ public partial class BrigadeSheets : Control
             + $"{Tint(Gold, "Every door is a decision.")} A shut door holds fire and smoke back for minutes. An open one feeds them. The hose keeps its doors open.\n"
             + $"{Tint(Gold, "Smoke fills the stairs from above.")} Open the hatch over the stairs ({Key("O")}) and it goes out there.\n"
             + $"{Tint(Gold, "Get out in time.")} Boards that flicker red are about to fall, and the stairs are the only way.\n\n"
-            + $"{Key("Space")} stops time, and you can give orders while it stands.   {Key("H")} all keys.\n\n[center]{Tint(Good, "Click to begin: time stands still until you have given the first orders")}[/center]");
+            + $"{Key("Space")} stops time, and you can give orders while it stands.   {Key("H")} all keys.\n\n[center]{Tint(Good, "Click to begin. Time stands still: give the first orders, then press Space")}[/center]");
     }
 
     /// <summary>"kitchen, second floor, left", for each room in which it began: the windows show it.</summary>
@@ -81,9 +81,9 @@ public partial class BrigadeSheets : Control
         + $"{Key("O")}  open the hatch above the stairs, from the top landing      {Key("G")}  put down the nozzle, or whoever you carry\n"
         + $"{Key("Backspace")}  stop, and shut the nozzle\n\n"
         + $"{Tint(Water, "The hose:")} click the brass nozzle by the engine to take it. Whoever has it: {Key("right click")} sends the water there, until told otherwise. A second one "
-        + "helps (click the one with the nozzle): stronger, farther, faster. The tank is soon empty; somebody has to connect the hydrant.\n"
+        + "helps (choose them, then click the one with the nozzle): stronger, farther, faster. The tank is soon empty; somebody has to connect the hydrant.\n"
         + $"{Tint(Water, "Doors:")} the crew feel a door before they go through. {Tint(Bad, "Hot")}: they stop and tell you; send them again and they go. Locked: Magda breaks it in three seconds, the others need nine.\n"
-        + $"{Tint(Water, "People:")} adults walk by themselves if they dare; children and those who have fainted are carried, the old need a hand. No way down any more: open or smash a window and jump into the sheet. It hurts.\n\n"
+        + $"{Tint(Water, "People:")} adults walk by themselves if they dare; children and those who have fainted are carried, the old need a hand. No way down any more: open or smash a window and jump into the sheet. It hurts. A {Key("?")} in a room: somebody is said to be there, and nobody has seen them yet.\n\n"
         + $"{Key("Tab")}  back to the floor of the one chosen      {Key("PageUp PageDown")} or {Key("R V")}  look at another floor      {Key("B")}  walls up or down\n"
         + $"{Key("W A S D")}  move the view      {Key("Q E")}  turn it      {Key("Z X")}  tilt it      {Key("Mouse wheel")}  nearer or farther\n"
         + $"{Key("Enter")}  end the call, when the whole crew is outside      {Key("F5")}  quick save      {Key("F9")}  quick load      {Key("F8")}  other call\n\n"
@@ -91,11 +91,11 @@ public partial class BrigadeSheets : Control
 
     public void AskEnd(BrigadeGame game)
     {
-        int known = game.Residents.Count(r => !r.Out && (r.Found || r.Reported));
+        int known = game.StillInside.Count();
         int rooms = game.World.Zones.All.Count(z => z.HasTag("room")) - game.Searched.Count;
         Show(Title("Is everybody out?")
-            + $"[center]{(known > 0 ? Tint(Bad, $"{known} people are known to be still inside.") : "Nobody is known to be still inside.")}\n"
-            + $"{(rooms > 0 ? $"{rooms} rooms were never searched." : "Every room was searched.")}\n\nWhoever is left in there is given up.\n\n"
+            + $"[center]{(known > 0 ? Tint(Bad, known == 1 ? $"{game.StillInside.First().FullName} is known to be still inside." : $"{known} people are known to be still inside.") : "Nobody is known to be still inside.")}\n"
+            + $"{(rooms > 0 ? rooms == 1 ? "One room was never searched." : $"{rooms} rooms were never searched." : "Every room was searched.")}\n\nWhoever is left in there is given up.\n\n"
             + $"{Tint(Good, "Enter: end the call")}      {Tint(Dim, "anything else: go on")}[/center]");
     }
 

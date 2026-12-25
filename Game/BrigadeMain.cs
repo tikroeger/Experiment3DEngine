@@ -264,6 +264,8 @@ public partial class BrigadeMain : Node3D
         }
     }
 
+    /// <summary>The advice last given, so that the log has each once.</summary>
+    private string _advised = "";
     private BrigadeMeasure? _measure;
     /// <summary>Milliseconds the simulation took since the last frame, while that is measured.</summary>
     private double _stepped;
@@ -281,7 +283,7 @@ public partial class BrigadeMain : Node3D
             var p = _game.People[view.Agent.Id];
             var cell = p.State == PersonState.Carried ? _game.People[p.Leader].Cell : p.Cell;
             // Those of the house are seen while somebody sees them, or for a moment after.
-            bool seen = p.IsCrew || p.State is PersonState.Safe or PersonState.Carried || p.SeenAt >= 0 && _game.Sim.Time / Simulation.MaterialInterval - p.SeenAt < 12;
+            bool seen = p.IsCrew || p.State is PersonState.Safe or PersonState.Carried || _game.InSight(p);
             view.Visible = seen && !_view.IsHidden(cell) && (_game.Outside(cell) || !_closed);
             view.Selected = p.IsCrew && _selected.Contains(p.Id);
             if (view.Visible) BrigadeGlow.Show(_outlines[p.Id], _game.Outside(cell) ? 0 : 0.12f + 0.75f * Math.Min(1, _game.DangerAt(cell).Smoke / 110f));
@@ -291,7 +293,9 @@ public partial class BrigadeMain : Node3D
         bool quiet = _sheets.Shown;
         _plan.Visible = !quiet;
         _toldFirst |= BrigadeAdvice.FirstDone(_game) && !_paused || _game.Seconds > 90;
-        _hud.Advice = quiet ? "" : !_toldFirst ? BrigadeAdvice.FirstOrders(_game, _paused) : BrigadeAdvice.Next(_game);
+        string advice = quiet ? "" : !_toldFirst ? BrigadeAdvice.FirstOrders(_game, _selected, _paused) : BrigadeAdvice.Next(_game, _selected);
+        if (_toldFirst && advice.Length > 0 && advice != _advised) Log("= " + (_advised = advice).Replace('\n', ' '));
+        _hud.Advice = advice;
         _hud.Quiet = _marks.Quiet = quiet;
         _hud.Pace = _paused ? "STOPPED (Space)" : Paces[_pace] switch { 1 => "", < 1 => "slow", _ => "fast" };
         UpdateHover();

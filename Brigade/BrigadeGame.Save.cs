@@ -7,7 +7,7 @@ namespace Brigade;
 public sealed partial class BrigadeGame
 {
     private const string SaveKey = "brigade";
-    private const int SaveVersion = 1;
+    private const int SaveVersion = 2; // 2: where somebody is said to be
     private const uint FileMark = 0x31475242; // "BRG1"
 
     /// <summary>
@@ -17,7 +17,7 @@ public sealed partial class BrigadeGame
     /// </summary>
     private void SetUpSaving()
     {
-        World.AttachState(SaveKey, SaveVersion, WriteState, (r, _) => ReadState(r));
+        World.AttachState(SaveKey, SaveVersion, WriteState, ReadState);
         World.Loaded += () =>
         {
             IndexNames();
@@ -45,6 +45,7 @@ public sealed partial class BrigadeGame
             w.Write(p.Busy); w.Write(p.BusyOf); w.Write(p.Feeling); w.Write(p.FeltDoor);
             w.Write(p.Crawls); w.Write(p.ShutsDoors); w.Write(p.Leader); w.Write(p.Carrying); w.Write(p.DoorBehind);
             w.Write(p.Found); w.Write(p.Reported); w.Write(p.Waits); w.Write(p.SeenAt); w.Write(p.CalledAt); w.Write(p.HeardAt);
+            w.Write(p.SaidAt != null); Write(w, p.SaidAt ?? default);
         }
         w.Write(_notices.Count);
         foreach (var n in _notices) { w.Write(n.Tick); w.Write(n.Text); Write(w, n.At); w.Write(n.Bad); }
@@ -71,7 +72,7 @@ public sealed partial class BrigadeGame
         WriteStory(w);
     }
 
-    private Action ReadState(BinaryReader r)
+    private Action ReadState(BinaryReader r, int version)
     {
         if (r.ReadInt32() != _people.Count) throw new InvalidDataException("The save is of another household");
         var set = new List<Action>();
@@ -89,6 +90,8 @@ public sealed partial class BrigadeGame
             int leader = Someone(r), carrying = Someone(r), behind = r.ReadInt32();
             bool found = r.ReadBoolean(), reported = r.ReadBoolean(), waits = r.ReadBoolean();
             long seen = r.ReadInt64(), called = r.ReadInt64(), heard = r.ReadInt64();
+            bool isSaid = version >= 2 && r.ReadBoolean();
+            var said = version >= 2 ? ReadCell(r) : default;
             if (state == PersonState.Carried && leader < 0) throw new InvalidDataException("The save has somebody carried by nobody");
             set.Add(() =>
             {
@@ -96,6 +99,7 @@ public sealed partial class BrigadeGame
                 (p.Busy, p.BusyOf, p.Feeling, p.FeltDoor) = (busy, busyOf, feeling, felt);
                 (p.Crawls, p.ShutsDoors, p.Leader, p.Carrying, p.DoorBehind) = (crawls, shuts, leader, carrying, behind);
                 (p.Found, p.Reported, p.Waits, p.SeenAt, p.CalledAt, p.HeardAt) = (found, reported, waits, seen, called, heard);
+                p.SaidAt = isSaid ? said : null;
             });
         }
         var notices = Many(r, 100, () => new Notice(r.ReadInt64(), r.ReadString(), ReadCell(r), r.ReadBoolean()));

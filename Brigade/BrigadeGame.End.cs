@@ -63,6 +63,19 @@ public sealed partial class BrigadeGame
     /// <summary>Is everybody of the crew in the street, or beyond being ordered? Then the call can be ended.</summary>
     public bool CanEnd => !Over && Crew.All(c => c.State == PersonState.Dead || c.State != PersonState.Carried && Outside(c.Cell));
 
+    /// <summary>Those of the house of whom the crew knows, by its own eyes or from the neighbours, and does not know that they are out, or dead.</summary>
+    public IEnumerable<Person> StillInside => Residents.Where(r => (r.Found || r.Reported) && r.State != PersonState.Safe && (r.State != PersonState.Dead || !r.Found));
+
+    /// <summary>Rooms nobody has looked through and in which somebody could still be alive.</summary>
+    public int RoomsToSearch => _rooms.Count(z => !_searched.Contains(z.Name) && !_burntOut.Contains(z.Name));
+
+    /// <summary>
+    /// Has everybody been accounted for of whom the crew has heard: found, or not there though every room of the flat was searched? It goes by what
+    /// can be known. Of somebody whom nobody has mentioned it says nothing: for that there is <see cref="RoomsToSearch"/>.
+    /// </summary>
+    public bool NobodyMissing => !StillInside.Any() && Setup.Words.All(w => w.Count <= Residents.Count(r => r.Flat == w.Flat && (r.Found || r.Reported))
+        || _rooms.All(z => !z.Name.StartsWith(w.Flat + "_", StringComparison.Ordinal) || _searched.Contains(z.Name)));
+
     /// <summary>"Is everybody out?" The player says yes. Whoever is still in there is given up.</summary>
     public bool EndCall()
     {
@@ -80,11 +93,12 @@ public sealed partial class BrigadeGame
         int count = Residents.Count(), lost = Crew.Count(c => c.State == PersonState.Dead || c.State != PersonState.Dead && !safeInside && !Outside(c.Cell) && !c.OnFeet);
         int points = Residents.Where(r => r.State == PersonState.Safe || safeInside && r.State != PersonState.Dead).Sum(Worth) + Standing * 2 - lost * 150 - Math.Min(60, Soaked / 3);
         int best = Residents.Sum(Worth) + 200;
-        string title = lost > 0 ? (saved == count ? "Everybody but one of us" : "A black night")
+        string title = lost > 0 ? (saved == count ? $"Everybody but {Number(lost)} of us" : "A black night")
             : saved == count ? (Standing >= 80 ? "A night to be proud of" : "Everybody out")
             : saved * 2 >= count ? "Not everybody" : "Too late";
         Result = new(title, why, saved, count, lost, Standing, Soaked, Math.Max(0, points), best, (int)Seconds);
 
+        static string Number(int n) => n switch { 1 => "one", 2 => "two", 3 => "three", _ => "four" };
         static int Worth(Person p) => p.Kind == PersonKind.Child ? 150 : 100;
     }
 }

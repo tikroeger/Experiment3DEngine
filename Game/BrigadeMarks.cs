@@ -7,7 +7,7 @@ using Sim;
 
 /// <summary>
 /// Signs over the picture that smoke cannot hide: a number over each of the crew, a head over whoever was found, a call for help
-/// where it came from, and what a hand on a door has told.
+/// where it came from, a question mark in the room where somebody is said to be, and what a hand on a door has told.
 /// </summary>
 public partial class BrigadeMarks : Control
 {
@@ -74,9 +74,24 @@ public partial class BrigadeMarks : Control
 
     private void Resident(Person p)
     {
+        if (p.OnlySaid)
+        {
+            // Somebody said so: the room, and no more than that.
+            if (p.SaidAt is not { } said) return;
+            var all = Game.Residents.Where(r => r.OnlySaid && r.SaidAt == said).ToList();
+            if (all[0] != p) return; // one sign for all who are said to be in the same room
+            bool there = OnFloor(said);
+            var tint = BrigadeHud.Gold with { A = there ? 0.9f : 0.4f };
+            var over = On(new Vector3(said.X + 0.5f, said.Y + 1.4f, said.Z + 0.5f));
+            DrawCircle(over, 10, Back, antialiased: true);
+            DrawArc(over, 10, 0, Mathf.Tau, 24, tint, 1.5f, true);
+            Text(over + new Vector2(0, 5), "?", 15, tint);
+            if (there) Text(over + new Vector2(0, -14), $"{string.Join(", ", all.Select(r => r.Name))}, they say", 12, tint);
+            return;
+        }
         if (p.Out) return;
         float beat = Time.GetTicksMsec() % 1200 / 1200f;
-        if (!p.Found && !p.Reported)
+        if (!p.Found)
         {
             // Heard, but not seen: only about where, and only for a while.
             if (p.HeardAt < 0 || Game.Sim.Tick - p.HeardAt > 60 * 14) return;
