@@ -96,7 +96,7 @@ public sealed partial class MoverSim
     public event Action<MoverEvent>? Happened;
     /// <summary>
     /// An agent whose order led through a mover has given it up on the way, without another order:
-    /// where it was going, and why. <see cref="Reason.WaitedTooLong"/>, or that there is no way (any more).
+    /// where it was going, and why. <see cref="Reason.WaitedTooLong"/>, that there is no way (any more), or <see cref="Reason.Falling"/>.
     /// Of an agent on its way to a job <see cref="Simulation.WorkFailed"/> tells the same.
     /// </summary>
     public event Action<Agent, Int3, Reason>? TripFailed;
@@ -588,6 +588,7 @@ public sealed partial class MoverSim
         _agentOn.Remove(id);
         if (m == null) return;
         m.Agents.RemoveAll(t => t.Id == id);
+        NoteRoom(m);
         if (_sim.MoverAgent(id) != null) Note(m, MoverEventKind.RiderOff, agent: id);
     }
 
@@ -598,7 +599,9 @@ public sealed partial class MoverSim
     internal void Leave(Agent agent)
     {
         Forget(agent);
-        if (_agentOn.Remove(agent.Id, out int on)) Get(on)?.Agents.RemoveAll(t => t.Id == agent.Id);
+        if (!_agentOn.Remove(agent.Id, out int on) || Get(on) is not { } m) return;
+        m.Agents.RemoveAll(t => t.Id == agent.Id);
+        NoteRoom(m);
     }
 
     private void Note(Mover m, MoverEventKind kind, string? stop = null, int agent = -1, MoverBlock? block = null)

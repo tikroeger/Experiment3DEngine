@@ -89,11 +89,15 @@ public sealed class LiquidSources
     /// <summary>The source of a name; an exception if there is none.</summary>
     public LiquidSource this[string name] => Find(name) ?? throw new KeyNotFoundException($"There is no liquid source '{name}'");
 
-    /// <summary>All levels stand still and everything has followed them: the next step looks at no cell unless something happens.</summary>
+    /// <summary>
+    /// All levels stand still and everything has followed them: the next step looks at no cell unless something happens. True as well
+    /// where there is no source; what one that was taken away has left runs on by itself (<see cref="MaterialSim.AwakeCount"/>).
+    /// </summary>
     public bool Settled
     {
         get
         {
+            if (_sources.Count == 0) return _soaked.IsEmpty;
             if (_unsettled) return false;
             foreach (var source in _sources) if (source.Level != source.Shown || source.Course.Count > 0 || source.Adding) return false;
             return true;
@@ -108,9 +112,16 @@ public sealed class LiquidSources
     /// cells of it that are open; from the next step of the world on it goes further. The mouth is what is always at the level: the open sea
     /// around a house, the last cells of a pipe. What lies behind doors and walls does not belong to it, and what lies outside of
     /// <see cref="MaterialSim.Bounds"/> does not count. Whatever cannot be put into water, as a mover of full blocks, has to be there before.
+    /// <para>The game hears of the water when all of it is there (<see cref="World.Changed"/>). If one of its handlers throws, the caller gets that
+    /// exception, but only after everybody has heard, and the source is there and stays, as with every other change of the world:
+    /// it is found by its name, and not to be added once more.</para>
     /// </summary>
     /// <param name="open">False for one that is shut (<see cref="LiquidSource.Open"/>): nothing comes yet.</param>
-    public LiquidSource Add(string name, string liquid, IEnumerable<Box3> mouth, double metres, bool open = true)
+    public LiquidSource Add(string name, string liquid, IEnumerable<Box3> mouth, double metres, bool open = true) =>
+        Add(name, liquid, mouth, metres, open, speed: 2, course: null, repeats: false);
+
+    /// <summary>With its speed and its course, which it has before anybody hears of its water.</summary>
+    internal LiquidSource Add(string name, string liquid, IEnumerable<Box3> mouth, double metres, bool open, int speed, IReadOnlyList<(double Second, double Metres)>? course, bool repeats)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentNullException.ThrowIfNull(mouth);
@@ -120,7 +131,8 @@ public sealed class LiquidSources
         var boxes = mouth.ToArray();
         if (MouthProblem(boxes) is { } wrong) throw new ArgumentException(wrong, nameof(mouth));
         Array.Sort(boxes, InOrder);
-        var source = new LiquidSource(this, name, id, boxes, LiquidSource.Units(metres), speed: 2, open);
+        var source = new LiquidSource(this, name, id, boxes, LiquidSource.Units(metres), LiquidSource.CheckSpeed(speed), open);
+        if (course != null) source.Follow(course, repeats);
         CutToBounds();
         source.CutTo(_bounds);
         _sources.Add(source);
@@ -157,7 +169,7 @@ public sealed class LiquidSources
         return true;
     }
 
-    /// <summary>What <see cref="Add(string, string, IEnumerable{Box3}, double, bool)"/>, and <see cref="LiquidSource.Follow"/> after it, would complain about; null if nothing.</summary>
+    /// <summary>What <see cref="Add(string, string, IEnumerable{Box3}, double, bool)"/> and <see cref="LiquidSource.Follow"/> would complain about; null if nothing.</summary>
     internal static string? Problem(IReadOnlyList<Box3> mouth, double metres, List<(double, double)> course, bool repeats)
     {
         try

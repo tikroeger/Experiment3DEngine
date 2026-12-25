@@ -144,6 +144,12 @@ public sealed class Agent
     internal List<int>? StepCosts;
 
     /// <summary>
+    /// In turns: where the order leads that this path belongs to, which may be farther than the points reach (<see cref="Goal"/> is the end of the
+    /// path). Null if it has been stopped, is no order to move, or there are no movers: only they ask for it, and save it.
+    /// </summary>
+    internal Int3? SentTo;
+
+    /// <summary>
     /// Puts the agent on a path, at a position in it, or on none. The only way the simulation
     /// changes these three: what the steps cost belongs to one path and must not outlive it (a
     /// save in which they do not match is refused).
@@ -155,6 +161,7 @@ public sealed class Agent
         ThinksAgain = false;
         if (InLeap is { } leap && (path == null || path[next] != leap.To)) InLeap = null;
         StepCosts = path == null ? null : costs;
+        SentTo = null;
     }
 
     /// <summary>Shortens the path: the position <paramref name="end"/> is the last.</summary>
@@ -1049,13 +1056,24 @@ public sealed partial class Simulation
         else Replan(agent);
     }
 
-    /// <summary>The way ahead is no longer passable, in real time: try another route from this cell, or give up here.</summary>
+    /// <summary>The way ahead is no longer passable, in real time: try another route from this cell, on foot or else with a lift, or give up here.</summary>
     private void Replan(Agent agent)
     {
         var standing = StandingOf(agent);
+        var farther = agent.SentTo; // set out in turns, and only as far as the points went
+        var sentTo = agent.Path is { Count: > 1 } ? farther ?? agent.Goal : null; // a single cell is a step aside (ForceStep), not an order
         var path = agent.Goal is { } goal && !NoLongerBoards(agent, goal) ? Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus, mover: agent) : null;
         if (agent.Path != standing.Path) return; // the game's terms for a door have other plans for it
-        if (path is { Count: > 1 } && StandingOf(agent) == standing) agent.Walk(path, 1);
-        else agent.Walk(null);
+        bool same = StandingOf(agent) == standing;
+        if (path is { Count: > 1 } && same)
+        {
+            agent.Walk(path, 1);
+            agent.SentTo = farther;
+        }
+        else
+        {
+            agent.Walk(null);
+            if (path == null && same && sentTo is { } to) _movers?.RideInstead(agent, to);
+        }
     }
 }

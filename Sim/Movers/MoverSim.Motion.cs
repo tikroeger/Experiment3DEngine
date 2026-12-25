@@ -802,7 +802,7 @@ public sealed partial class MoverSim
                 if (Stepping(a) || (a.Held == 0 && _insisted < LeaveTicks && Sweep.Standing(World, a.Path[a.Next]) is var there
                     && !there.Meets(_front, Int3.Zero) && there.CutBy(_sliding) == null)) _sim.CutToStep(a);
                 else Simulation.StayPut(a);
-                Forget(a);
+                EndTrip(a, Reason.Cancelled);
                 walking |= a.Path != null;
             }
             if (walking) continue; // once these have ended their step

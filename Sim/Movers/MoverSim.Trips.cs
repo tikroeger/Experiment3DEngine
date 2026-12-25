@@ -70,6 +70,8 @@ public sealed partial class MoverSim
         public int Tries;
         /// <summary>In turns: for how many of its turns in a row it has only waited, and the mover not moved since.</summary>
         public int Idle;
+        /// <summary>In turns: in how many rounds the mover has stood here full while it waited, since somebody last got off it, and the last of them. See <see cref="NoteFull"/>.</summary>
+        public int Full, FullRound;
         /// <summary>Tells an agent's trips apart; not saved.</summary>
         public long Number;
     }
@@ -126,6 +128,9 @@ public sealed partial class MoverSim
         if (trip.Job is { } job) job.Away = true;
     }
 
+    /// <summary>Just read from a file: where those on foot were sent to in their turn (<see cref="Agent.SentTo"/>), for <see cref="Link"/>. Of no use after the load.</summary>
+    private readonly List<(int Agent, Int3 To)> _sent = new();
+
     /// <summary>
     /// After loading, agents and trips come in one order or the other: which job a trip is for is
     /// seen when both are there.
@@ -142,6 +147,8 @@ public sealed partial class MoverSim
             if (t.Job is { } job) job.Away = true;
             _trips[id] = t;
         }
+        foreach (var (id, to) in _sent)
+            if (_sim.AgentById(id) is { Path: not null } walker) walker.SentTo = to; // (called once more when the agents are there: Walk forgets it)
         for (int n = _failed.Count; n > 0; n--)
         {
             var f = _failed.Dequeue();
@@ -239,6 +246,27 @@ public sealed partial class MoverSim
         Take(agent, trip);
     }
 
+    /// <summary>
+    /// Somebody on the way on foot to where they were sent finds it cut off, and there is no other to walk: the deck that was part of it has
+    /// left, say. As when they were sent, a mover will do. If none leads there either they stand where they are, and a job of theirs
+    /// ends as out of reach.
+    /// </summary>
+    internal void RideInstead(Agent agent, Int3 goal)
+    {
+        if (_trips.ContainsKey(agent.Id) || Routes() == null) return; // a trip looks for another way itself
+        var job = agent.Work;
+        if (!_sim.TakesTurnsNow(agent))
+        {
+            if (job != null) _sim.WorkAgain(agent, job);
+            else Order(agent, goal, 20000);
+            return;
+        }
+        var why = _sim.GoOnInTurn(agent, goal, job, out _, out _, out var trip);
+        if (!why.IsNone || trip is not { } ride || agent.Work != job || _trips.ContainsKey(agent.Id)) return;
+        if (job != null) job.Short = false;
+        SetOutInTurn(agent, ride, job);
+    }
+
     /// <summary>Carried off in the middle of a walk: on to the goal from wherever the mover stops.</summary>
     private void CarryOnLater(Agent agent, Int3 goal)
     {
@@ -325,7 +353,7 @@ public sealed partial class MoverSim
                 }
                 if (t.Again > 0 && --t.Again > 0 && t.Waited % HeldUpWait != 0) return true;
                 bool toWork = t.Job != null;
-                var path = PlaceOnDeck(m, agent, m.Points[t.To].Cell, t.Goal, out bool full);
+                var path = PlaceOnDeck(m, agent, agent.Cell, m.Points[t.To].Cell, t.Goal, out bool full, out bool shunned);
                 // As at any door: what the game's terms have done with the agent holds, and if it is to get on here all the same, so does the answer.
                 if (!agent.Present || agent.Path != null || (agent.Work is { Away: true }) != toWork || (agent.Work != null && !toWork) || agent.Cell != t.Landing || Get(t.Mover) != m) return true;
                 if (!_trips.TryGetValue(agent.Id, out var now) || (now.Goal, now.Mover, now.From, now.To, now.Landing) != (t.Goal, t.Mover, t.From, t.To, t.Landing)) return true;
@@ -336,11 +364,16 @@ public sealed partial class MoverSim
                 {
                     // It waits for the next, or for the way on to be free.
                     if (!full) t.Again = AskAgain;
+                    if (_sim.TakesTurnsNow(agent))
+                    {
+                        if (full) NoteFull(ref t, m);
+                        else if (shunned) return Replan(agent, ref t); // rounds may go by without end before the ticks have
+                    }
                     return full || t.Waited % HeldUpWait != 0 || Replan(agent, ref t);
                 }
                 if (_sim.TakesTurnsNow(agent)) _sim.SendFree(agent, path);
                 else _sim.SendAlong(agent, path);
-                t.Stage = TripStage.Boarding;
+                (t.Stage, t.Full) = (TripStage.Boarding, 0);
                 return true;
 
             case TripStage.Boarding:
@@ -415,7 +448,7 @@ public sealed partial class MoverSim
             // It goes there when it is its turn.
             if (way.Mover is not { } other || way.OnDeck) return LookAgain(agent, ref t);
             (t.Mover, t.From, t.To, t.Landing, t.Goal, t.Stage) = (other.Id, way.From, way.To, way.Walk[^1], way.End, TripStage.Walking);
-            (t.Waited, t.Again, t.DoneRound, t.Idle, t.Paid, t.Replans) = (0, 0, 0, 0, false, t.Replans + 1);
+            (t.Waited, t.Again, t.DoneRound, t.Idle, t.Full, t.Paid, t.Replans) = (0, 0, 0, 0, 0, false, t.Replans + 1);
             return true;
         }
         int replans = t.Replans + 1;
@@ -433,6 +466,13 @@ public sealed partial class MoverSim
         return false;
     }
 
+    /// <summary>Something has happened to the agent that ends its trip. Told with <see cref="TripFailed"/>, unless it was for a job: the end of that is told by whoever takes it.</summary>
+    internal void EndTrip(Agent agent, Reason why)
+    {
+        if (_trips.TryGetValue(agent.Id, out var t) && t.Job == null && !t.ForWork) GiveUp(agent, t, why);
+        Forget(agent);
+    }
+
     /// <summary>A trip that came to nothing, to be told: with <see cref="TripFailed"/>, or by the end of the job it was for.</summary>
     private struct GivenUp
     {
@@ -445,9 +485,11 @@ public sealed partial class MoverSim
 
     /// <summary>
     /// The way onto the deck, to the place farthest in that nobody has taken, and none the agent knows to be dangerous if there is another. Null
-    /// if it is full, or if there is room but no way to it, or only where the agent never goes.
+    /// if it is full, or if there is room but no way to it, or only where the agent never goes (<paramref name="shunsAll"/>).
     /// </summary>
-    private List<Int3>? PlaceOnDeck(Mover m, Agent agent, Int3 arrives, Int3 goal, out bool full)
+    /// <param name="from">The cell beside the deck it gets on from.</param>
+    /// <param name="arrives">Where the mover will be when it gets off.</param>
+    private List<Int3>? PlaceOnDeck(Mover m, Agent agent, Int3 from, Int3 arrives, Int3 goal, out bool full, out bool shunsAll)
     {
         var o = m.Origin;
         var free = new List<(float Danger, int Far, Int3 Cell)>();
@@ -460,22 +502,38 @@ public sealed partial class MoverSim
             foreach (var a in _sim.Agents)
                 taken |= a != agent && a.InTheWay && (a.Cell == c || (a.Path is { } p && p[^1] == c));
             float danger = 0;
-            if (World.WayCost is { } ways && !Suits(ways, agent, agent.Cell, c, arrives + k, goal, ref danger)) shunned = true;
+            if (World.WayCost is { } ways && !Suits(ways, agent, from, c, arrives + k, goal, ref danger)) shunned = true;
             else if (taken) occupied = true;
-            else free.Add((danger, Math.Abs(c.X - agent.Cell.X) + Math.Abs(c.Z - agent.Cell.Z) + 4 * Math.Abs(c.Y - agent.Cell.Y), c));
+            else free.Add((danger, Math.Abs(c.X - from.X) + Math.Abs(c.Z - from.Z) + 4 * Math.Abs(c.Y - from.Y), c));
         }
+        shunsAll = shunned && !occupied && free.Count == 0;
         // Farthest first on the agent's own level, so that the entrance stays free. Not onto the roof.
         free.Sort((a, b) =>
         {
-            bool la = Math.Abs(a.Cell.Y - agent.Cell.Y) <= 1, lb = Math.Abs(b.Cell.Y - agent.Cell.Y) <= 1;
+            bool la = Math.Abs(a.Cell.Y - from.Y) <= 1, lb = Math.Abs(b.Cell.Y - from.Y) <= 1;
             if (la != lb) return la ? -1 : 1;
             if (a.Danger != b.Danger) return a.Danger.CompareTo(b.Danger);
             return a.Far != b.Far ? b.Far.CompareTo(a.Far) : Compare(a.Cell, b.Cell);
         });
-        full = (occupied || !shunned) && !free.Exists(f => Math.Abs(f.Cell.Y - agent.Cell.Y) <= 1);
+        full = (occupied || !shunned) && !free.Exists(f => Math.Abs(f.Cell.Y - from.Y) <= 1);
+        Dictionary<Int3, (double Seconds, Int3? Before)>? across = null;
         for (int i = 0; i < free.Count && i < 8; i++)
-            if (Nav.FindPath(World, agent.Cell, free[i].Cell, 400, wadeBonus: agent.WadeBonus, mover: agent) is { } path && path.TrueForAll(c => c == agent.Cell || m.DeckSet.Contains(c - o)))
-                return path;
+        {
+            if (Nav.FindPath(World, from, free[i].Cell, 400, wadeBonus: agent.WadeBonus, mover: agent) is { } path
+                && path.TrueForAll(c => c == from || m.DeckSet.Contains(c - o))) return path;
+            // Where cells count differently, a way round the outside may be no shorter than the one across the deck, or a dear cell have the
+            // search look everywhere else first until it gives up. Then the way across is taken all the same, as the preview says.
+            if (World.WayCost == null) continue;
+            across ??= WayOnDeck(m, o, from, agent, gettingOn: true);
+            if (!across.ContainsKey(free[i].Cell - o)) continue;
+            var over = new List<Int3>();
+            for (Int3? k = free[i].Cell - o; k is { } c; k = across[c].Before) over.Add(o + c);
+            over.Add(from);
+            over.Reverse();
+            bool open = true;
+            for (int j = 1; j < over.Count && open; j++) open = Nav.CanGo(World, over[j - 1], over[j], agent.WadeBonus, agent);
+            if (open) return over;
+        }
         return null;
     }
 

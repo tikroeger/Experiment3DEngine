@@ -282,14 +282,18 @@ public sealed partial class Simulation
         return taken;
     }
 
+    /// <summary>For several jobs that ended together. A handler that throws keeps nobody else's from being told; one that loads a file ends it.</summary>
     private void TellFailed(List<(Agent Agent, WorkOrder Job, Reason Why)> taken)
     {
+        List<Exception>? errors = null;
         int loads = World.LoadCount;
         foreach (var (agent, job, why) in taken)
         {
-            if (World.LoadCount != loads) return;
-            TellFailed(agent, job, why);
+            if (World.LoadCount != loads) break;
+            try { TellFailed(agent, job, why); }
+            catch (Exception e) { World.Note(e, ref errors); }
         }
+        World.Throw(errors);
     }
 
     private sealed class SavedAgent

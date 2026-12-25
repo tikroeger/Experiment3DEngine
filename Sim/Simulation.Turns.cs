@@ -132,15 +132,13 @@ public sealed partial class Simulation
         }
     }
 
-    /// <summary>For several agents that lost their jobs together.</summary>
+    /// <summary>For several agents that lost their jobs together, for one reason.</summary>
     private void TellFailed(List<(Agent Agent, WorkOrder? Job)> dropped, Reason why)
     {
-        int loads = World.LoadCount;
+        var taken = new List<(Agent, WorkOrder, Reason)>();
         foreach (var (agent, job) in dropped)
-        {
-            if (World.LoadCount != loads) return;
-            TellFailed(agent, job, why);
-        }
+            if (job != null) taken.Add((agent, job, why));
+        TellFailed(taken);
     }
 
     /// <summary>Goes by the rules of turn-based mode: everybody while it lasts, except bystanders who carry on.</summary>
@@ -699,6 +697,7 @@ public sealed partial class Simulation
         else if (!why.IsNone) return why;
         _movers?.Forget(agent);
         FollowTurn(agent, plan!.Value.Path, plan.Value.Costs);
+        if (agent.Path != null && _movers is { Used: true }) agent.SentTo = goal;
         before = TakeWork(agent, Reason.Replaced);
         return OrderResult.Ok;
     }
@@ -742,14 +741,20 @@ public sealed partial class Simulation
         int end = agent.Next;
         while (end < path.Count - 1 && IsOccupied(path[end], agent)) end++;
         agent.CutAfter(end);
+        agent.SentTo = null; // it is over
     }
 
-    /// <summary>The way ahead closed while walking in turn-based mode: go round if the points allow, else stop.</summary>
+    /// <summary>
+    /// The way ahead closed while walking in turn-based mode: go round if the points allow, else with a lift to where it was sent, which may be
+    /// farther than this turn's walk, or stop.
+    /// </summary>
     private void ReplanTurn(Agent agent)
     {
         List<Int3>? path = null;
         List<int>? costs = null;
         var standing = StandingOf(agent);
+        var sentTo = agent.FreeMove ? null : agent.SentTo;
+        var workFrom = agent.FreeMove || agent.Work == null ? null : agent.Goal;
         if (agent.Goal is { } goal && !NoLongerBoards(agent, goal))
         {
             if (agent.FreeMove) path = Nav.FindPath(World, agent.Cell, goal, wadeBonus: agent.WadeBonus, mover: agent);
@@ -761,12 +766,19 @@ public sealed partial class Simulation
         {
             agent.Walk(path, 1, costs);
             agent.Goal = path[^1];
+            agent.SentTo = sentTo;
             ChargeStep(agent);
             return;
         }
 
+        bool same = StandingOf(agent) == standing;
         agent.Walk(null);
-        if (!InTurns(agent) || !IsOccupied(agent.Cell, agent)) return;
+        if (!InTurns(agent)) return;
+        if (!IsOccupied(agent.Cell, agent))
+        {
+            if (path == null && same && (sentTo ?? workFrom) is { } to) _movers?.RideInstead(agent, to);
+            return;
+        }
 
         // Stranded on somebody else's cell: step aside for free.
         standing = StandingOf(agent);
