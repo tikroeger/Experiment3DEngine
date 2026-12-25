@@ -269,12 +269,25 @@ public partial class WorldView : Node3D
         if (!_world.Chunks.ContainsKey(cc)) _chunks.Remove(cc);
     }
 
+    /// <summary>
+    /// The mesh of each instance, held until another takes its place and then let go of here. Otherwise the garbage collector does that on a thread of its own, now and then
+    /// just while Godot swaps it ("Handle is not initialized").
+    /// </summary>
+    private readonly Dictionary<MeshInstance3D, ArrayMesh> _shown = new();
+
     /// <summary>Puts new geometry into a mesh instance, creating or removing it as needed.</summary>
     private MeshInstance3D? Show(MeshInstance3D? instance, MeshData data, Int3 cc, string name)
     {
+        ArrayMesh? old = null;
+        if (instance != null) _shown.Remove(instance, out old);
         if (MeshOf(data) is not { } mesh)
         {
-            instance?.QueueFree();
+            if (instance != null)
+            {
+                instance.Mesh = null;
+                instance.QueueFree();
+            }
+            old?.Dispose();
             return null;
         }
         if (instance == null)
@@ -283,6 +296,8 @@ public partial class WorldView : Node3D
             AddChild(instance);
         }
         instance.Mesh = mesh;
+        old?.Dispose();
+        _shown.Add(instance, mesh);
         return instance;
     }
 
