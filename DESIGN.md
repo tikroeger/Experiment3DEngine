@@ -1609,7 +1609,9 @@ floor, every act and everybody in the house.
   the light. Guests look at the stage, turn round for a noise (two of three do), and leave after three frights. Three people can be sent about.
 - **It** (`OperaGame.It.cs`): each evening it needs three of the five things of its purpose. It picks one nobody sees; if there is none it throws its
   voice so that heads turn, or puts out a lamp nobody sees. The sign of a deed shows for exactly the last five seconds of the work, never
-  less. What it has done stays done until morning, but for one spare part an evening. From the third evening on it is in two places, at the gala in three.
+  less. What it has done stays done until morning, but for one spare part an evening, which only an order to put a broken thing right uses
+  (`Hand.Mends`): whoever was sent to watch and comes too late just stands there, so the part is there for the last moment. The piece asks
+  only for machines that are in play, since only those have a sign and a line in the list. From the third evening on it is in two places, at the gala in three.
   Chance is only `Npcs.NextRandom`, which is saved.
 - **The bots** (`OperaBot.cs`) differ only in how they build; in the evening they all do the same. That is what measures whether covering what
   nobody sees pays.
