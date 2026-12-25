@@ -97,7 +97,7 @@ public sealed partial class BlastView : Node3D
         }
         _gone.Clear();
         foreach (int id in _scorched.Keys)
-            if (_sim.Entities.Get(id) is not { Placement: EntityPlacement.Cells } e || !_sim.Machines.Of(e)!.Broken) _gone.Add(id);
+            if (_sim.Entities.Get(id) is not { Placement: EntityPlacement.Cells } e || _sim.Machines.Of(e) is not { Broken: true }) _gone.Add(id);
         foreach (int id in _gone)
         {
             _scorched[id].QueueFree();

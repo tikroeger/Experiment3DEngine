@@ -35,8 +35,8 @@ public sealed class PlantTasks
     public PlantTasks(PlantSite site)
     {
         _site = site;
-        // The finished plant is known by a name that only its list of steps gives, so it is recognised after a load too.
-        bool finished = Find("drain") != null;
+        // The finished plant is known by what is written on the depot, so it is recognised after a load too; in older files by a name that only its list of steps gives.
+        bool finished = Find("depot") is { } yard && yard.Get(PlantSite.Given).AsText.Length > 0 || Find("drain") != null;
         Heading = finished ? "Worth trying" : "A first small plant";
         About = finished ? "A small power plant at work: coal makes steam, steam turns the engine, the engine a generator, and that drives a lathe."
             : "Build one yourself from the list on the left: water and fire make steam, steam makes power, power drives a lathe.";
@@ -60,6 +60,10 @@ public sealed class PlantTasks
     }
 
     private Entity? Find(string name) => Sim.Entities.All.FirstOrDefault(e => e.Get(InstrumentKeys.Name).AsText == name);
+    /// <summary>The thing of that name, or if the player has built one anew, which has no name, any of its type.</summary>
+    private Entity? Find(string name, string type) => Of(type).FirstOrDefault(m => m.Entity!.Get(InstrumentKeys.Name).AsText == name)?.Entity ?? Of(type).FirstOrDefault()?.Entity;
+    private Entity? Main => Find("main", "steam_valve");
+    private Entity? Fire => Find("fire", "firebox");
     private IEnumerable<Machine> Of(string type) => Sim.Machines.All.Where(m => m.Entity is { Placement: EntityPlacement.Cells } e && e.Def.Name == type);
     private Int3? PlaceOf(string type) => Of(type).FirstOrDefault()?.Entity?.Cell;
     private int LevelIn(Entity boiler) => Sim.Networks.StateAt(boiler.Cell, Sim.Networks.Catalog.KindId("boiler")).Level;
@@ -71,13 +75,17 @@ public sealed class PlantTasks
     private Task[] Trials() => new Task[]
     {
         new("Shut the main valve", "Right click on it: Shut it at once. The engine runs down, and after some twenty seconds the lathe has no power. Open it again afterwards.",
-            () => Find("main")?.Cell, () => Find("main") is { } e && Sim.Machines.Of(e)?.Node is { Opening: 0 } && Of("engine").Any(m => !m.Runs),
-            () => Set("main", 0)),
+            () => Main?.Cell ?? Planned("main").Corners[0], () => Main is { } e && Sim.Machines.Of(e)?.Node is { Opening: 0 } && !Of("engine").Any(m => m.Runs),
+            () =>
+            {
+                if (Main == null) _site.Do(Planned("main"));
+                Set(Main, 0);
+            }),
         new("Sound a whistle", "Choose the whistle under Fire and steam and put it on top of the boiler. Then right click on it: Open it at once. Shut it again, for it costs steam.",
             () => WhistleAt, () => Of("whistle").Any(m => m.Node != null && m.Node.Flow(0) != 0),
             () =>
             {
-                Set("main", PlantSite.Open);
+                Set(Main, PlantSite.Open);
                 if (!Of("whistle").Any()) Build("whistle", WhistleAt);
                 foreach (var m in Of("whistle")) m.Node!.Opening = PlantSite.Open;
             }),
@@ -94,17 +102,17 @@ public sealed class PlantTasks
                 }
             }),
         new("Let the fire roar", "Right click on the firebox: Open it at once. The regulator lets go of it, the pressure climbs, and the safety valve on the boiler blows.",
-            () => Find("fire")?.Cell, () => Sim.Networks.Nodes.Any(n => n.Blowing),
-            () => { Quiet(); LetGo("fire"); Set("fire", PlantSite.Open); }),
+            () => Fire?.Cell, () => Sim.Networks.Nodes.Any(n => n.Blowing),
+            () => { Quiet(); LetGo(Fire); Set(Fire, PlantSite.Open); }),
         new("Now without the safety valve", "With the fire open and the main valve shut: press K and click on the safety valve on the boiler. The boiler creaks, and then it goes up. F7 begins anew.",
             () => PlaceOf("safety_valve") ?? PlaceOf("boiler"), () => IsRuin,
             () =>
             {
                 foreach (var m in Of("safety_valve").Concat(Of("whistle")).ToList())
                     if (Sim.Building.ThingOf(m.Entity!) is { } thing) Sim.Building.TakeDown(new[] { thing });
-                LetGo("fire");
-                Set("fire", PlantSite.Open);
-                Set("main", 0);
+                LetGo(Fire);
+                Set(Fire, PlantSite.Open);
+                Set(Main, 0);
             }),
     };
 
@@ -135,21 +143,21 @@ public sealed class PlantTasks
             () => Find("coal")?.Cell, () => Of("firebox").Any(m => m.Runs), () => Haul("coal", 0, Find("coal"), Of("firebox").FirstOrDefault()?.Entity)),
         new("An engine and a dynamo", "A steam valve against the boiler, steam pipe from it down to the ground, an open engine, and a generator at its shaft. Right click on the valve: Open it at once.",
             () => PlaceOf("open_engine") ?? First[3][2].Corners[0], () => Of("generator").Any(m => m.Runs),
-            () => { Do(3); Set("main", PlantSite.Open); }),
+            () => { Do(3); Set(Main, PlantSite.Open); }),
         new("Something to drive", "A wire from the generator and a lathe on it. Right click on the box \"depot\": have iron brought to the lathe; and on the lathe: have its parts brought to the box \"store\".",
             () => PlaceOf("lathe") ?? First[4][1].Corners[0], () => Of("lathe").Any(m => m.RunsDone > 0),
             () =>
             {
                 Do(4);
-                Haul("iron", 4, Find("depot"), Find("lathe"));
-                Haul("part", 0, Find("lathe"), Find("store"));
+                Haul("iron", 4, Find("depot"), Find("lathe", "lathe"));
+                Haul("part", 0, Find("lathe", "lathe"), Find("store"));
             }),
         new("Keep it from going up", "Put a pressure gauge against the boiler and a regulator beside it. At 3 bar click on the regulator, then on the gauge, then on the firebox: it holds what it has.",
             () => PlaceOf("pressure_gauge") ?? First[5][0].Corners[0], () => Of(PlantMachines.Regulator).Any(m => m.Control != null),
             () =>
             {
                 Do(5);
-                if (Of(PlantMachines.Regulator).FirstOrDefault()?.Entity is not { } regulator || Find("boiler") is not { } gauge || Find("fire") is not { } fire) return;
+                if (Of(PlantMachines.Regulator).FirstOrDefault()?.Entity is not { } regulator || Find("boiler", PlantMachines.PressureGauge) is not { } gauge || Fire is not { } fire) return;
                 Sim.Machines.Point(regulator, gauge);
                 Sim.Machines.Point(regulator, fire);
                 Sim.Machines.Regulate(regulator, 330, 60); // below what the hand pump can still push against
@@ -167,17 +175,19 @@ public sealed class PlantTasks
     private void Build(string def, Int3 cell)
     {
         var check = Sim.Building.Build(new BuildOrder(new[] { new BuildItem(def, cell, 0) }));
-        if (!check.Ok) throw new InvalidOperationException($"{def} at {cell}: {check.First}");
+        if (!check.Ok) throw new PlantSite.CannotBuild(def, cell, check);
     }
 
     private void Haul(string good, int keep, Entity? from, Entity? to)
     {
-        if (from != null && to != null) Sim.Crew.Add(Sim.World.EntityDefs[good], keep, from, to, 1, keep: true);
+        if (from != null && to != null && !Sim.Crew.Hauls.Any(h => h.Good == good && h.From.EntityId == from.Id && h.To.EntityId == to.Id)) Sim.Crew.Add(Sim.World.EntityDefs[good], keep, from, to, 1, keep: true);
     }
 
-    private void Set(string name, int opening)
+    private static PlantSite.Step Planned(string name) => PlantSite.SmallPlant.First(s => s.Name == name);
+
+    private void Set(Entity? of, int opening)
     {
-        if (Find(name) is { } e && Sim.Machines.Of(e)?.Node is { } node) node.Opening = opening;
+        if (of is { } e && Sim.Machines.Of(e)?.Node is { } node) node.Opening = opening;
     }
 
     private void Quiet()
@@ -185,9 +195,9 @@ public sealed class PlantTasks
         foreach (var m in Of("whistle")) m.Node!.Opening = 0;
     }
 
-    private void LetGo(string name)
+    private void LetGo(Entity? of)
     {
-        if (Find(name) is { } e && Holder(Sim, Sim.Machines.Of(e)) is { Entity: { } regulator }) Sim.Machines.Switch(regulator, false);
+        if (of is { } e && Holder(Sim, Sim.Machines.Of(e)) is { Entity: { } regulator }) Sim.Machines.Switch(regulator, false);
     }
 
     /// <summary>The regulator that sets a machine at the moment. Whoever wants to set it by hand has to switch that off first.</summary>

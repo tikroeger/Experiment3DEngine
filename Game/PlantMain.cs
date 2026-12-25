@@ -126,7 +126,7 @@ public partial class PlantMain : Node3D
         _layer.AddChild(_hud);
         _cursor.Said += _hud.Say;
         _tasks = new PlantTasks(site);
-        (_task, _taskShown) = (0, 0);
+        (_task, _taskShown) = (_tasks.Next, 0);
         _hud.TaskChosen += ShowTask;
         _hud.Tasks(_tasks, _task);
 
@@ -173,9 +173,10 @@ public partial class PlantMain : Node3D
             _tasks.All[next].Do();
             _hud.Say(_tasks.All[next].Title);
         }
-        catch (InvalidOperationException)
+        catch (PlantSite.CannotBuild not)
         {
-            _hud.Say("Something stands in the way of that. F8: the empty yard, F7: the finished plant, both as new");
+            _hud.Say($"{PlantSite.Title(not.Def)}: {BuildCursor.Why(not.Check)}. " + (not.Check.First == BuildReason.TooExpensive
+                ? "A lathe uses up iron as well; what you take down gives some back" : "F8: the empty yard, F7: the finished plant, both as new"));
         }
     }
 
@@ -196,11 +197,19 @@ public partial class PlantMain : Node3D
 
     private void QuickSave()
     {
-        using var memory = new MemoryStream();
-        _site.Save(memory);
-        using var file = Godot.FileAccess.Open(_savePath, Godot.FileAccess.ModeFlags.Write);
-        file?.StoreBuffer(memory.ToArray());
-        _hud.Say(file == null ? "The yard could not be saved" : "Saved. F9 goes back to here");
+        // Beside the old one first: if the disk is full or the game is killed meanwhile, that is still there.
+        string path = ProjectSettings.GlobalizePath(_savePath), beside = path + ".new";
+        try
+        {
+            using (var file = File.Create(beside)) _site.Save(file);
+            File.Move(beside, path, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _hud.Say("The yard could not be saved");
+            return;
+        }
+        _hud.Say("Saved. F9 goes back to here");
     }
 
     private void QuickLoad()
