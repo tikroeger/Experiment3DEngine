@@ -67,12 +67,12 @@ public sealed class ModelBuilder
         var mesh = new ArrayMesh();
         foreach (var (material, surface) in _surfaces)
         {
-            var arrays = new Godot.Collections.Array();
+            using var arrays = new Godot.Collections.Array();
             arrays.Resize((int)Mesh.ArrayType.Max);
             arrays[(int)Mesh.ArrayType.Vertex] = surface.Points.ToArray();
             arrays[(int)Mesh.ArrayType.Normal] = surface.Normals.ToArray();
             arrays[(int)Mesh.ArrayType.Index] = surface.Indices.ToArray();
-            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+            mesh.AddTriangles(arrays);
             mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, material);
         }
         return new MeshInstance3D { Name = name, Mesh = mesh };
@@ -160,13 +160,13 @@ public static class ModelKit
             indices.AddRange(new[] { last, last + i, last + next });
         }
 
-        var arrays = new Godot.Collections.Array();
+        using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = points.ToArray();
         arrays[(int)Mesh.ArrayType.Normal] = normals.ToArray();
         arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
         var mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        mesh.AddTriangles(arrays);
         mesh.SurfaceSetMaterial(0, material);
         return mesh;
     }

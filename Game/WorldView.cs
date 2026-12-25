@@ -275,7 +275,7 @@ public partial class WorldView : Node3D
         for (int i = 0, k = 0; i < vertexCount; i++, k += 3) _colors[i] = new Color(rgb[k], rgb[k + 1], rgb[k + 2]);
 
         // Godot copies what it is given.
-        var arrays = new Godot.Collections.Array();
+        using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = Variant.CreateFrom(MemoryMarshal.Cast<float, Vector3>(CollectionsMarshal.AsSpan(data.Positions)));
         arrays[(int)Mesh.ArrayType.Normal] = Variant.CreateFrom(MemoryMarshal.Cast<float, Vector3>(CollectionsMarshal.AsSpan(data.Normals)));
@@ -283,7 +283,7 @@ public partial class WorldView : Node3D
         arrays[(int)Mesh.ArrayType.Index] = Variant.CreateFrom(CollectionsMarshal.AsSpan(data.Indices));
 
         var mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        mesh.AddTriangles(arrays);
         mesh.SurfaceSetMaterial(0, _material);
         return mesh;
     }
