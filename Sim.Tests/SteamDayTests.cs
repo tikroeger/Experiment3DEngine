@@ -294,6 +294,63 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.DoesNotContain(said, t => t.Contains("does not get"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // somebody is already on the way when the day ends
+    public void WhatIsSetAtNightIsNotUndoneByAnOldErrandInTheMorning(bool under)
+    {
+        var game = Busy();
+        foreach (var regulator in game.Of("regulator").ToList()) game.Sim.Machines.Switch(regulator.Entity!, false);
+        var main = game.Find("main")!;
+        while (game.Clock.TimeOfDay < game.Closing - 60) game.Step();
+        for (int i = 0; game.Phase == SteamPhase.Day; i++)
+        {
+            Assert.True(i < 60 * 60);
+            if (!game.IsSent(main))
+            {
+                if (!under) Assert.True(game.SetOpening(game.Find("engine")!, game.OpeningAsked(game.Find("engine")!) == 750 ? 1000 : 750).IsNone);
+                Assert.True(game.SetOpening(main, game.OpeningOfMain() == 500 ? 250 : 500).IsNone);
+            }
+            game.Step();
+        }
+        Assert.True(game.IsSent(main));
+        foreach (int to in new[] { 1000, 750 })
+        {
+            Assert.True(game.SetOpening(main, to).IsNone);
+            Assert.Equal(to, game.OpeningAsked(main));
+            Assert.Equal(to, game.OpeningOfMain());
+        }
+        game.NextMorning();
+        for (int i = 0; i < 30 * 60; i++)
+        {
+            game.Step();
+            Assert.Equal(750, game.OpeningOfMain());
+        }
+        Assert.False(game.IsSent(main));
+    }
+
+    [Fact]
+    public void AFireThatIsOutWhenOneSavesIsSpokenOfAfterTheLoadAsWell()
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(SteamBot.Greedy);
+        while (game.Sim.Agents.Count == 0 || game.CoalOn(game.Find("fire")!) > 0) { bot.Act(game); game.Step(); }
+        for (int i = 0; i < 60; i++) game.Step();
+        using var file = new MemoryStream();
+        game.Save(file);
+        file.Position = 0;
+        var other = new SteamGame();
+        other.Load(file);
+        foreach (var g in new[] { game, other })
+        {
+            var said = new List<string>();
+            g.News += n => said.Add(n.Text);
+            for (int i = 0; i < 5 * 60; i++) g.Step();
+            Assert.Contains(said, t => t.StartsWith("A fire has burnt down"));
+        }
+        Assert.Equal(game.Page.Notes, other.Page.Notes);
+    }
+
     [Fact]
     public void TheCockIsNotOpenedWhenThereIsWaterEnough()
     {
