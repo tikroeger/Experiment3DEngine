@@ -318,6 +318,7 @@ public sealed partial class World
     /// </summary>
     internal bool Tell(Event what, Int3 p)
     {
+        if (what is Event.Changed or Event.Blocking) ObstacleVersion++;
         (what switch
         {
             Event.Changed => ChangedNow,
