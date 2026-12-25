@@ -98,6 +98,7 @@ public partial class TideMain
         if (DisplayServer.GetName() == "headless") GetWindow().Size = new Vector2I(1600, 1000);
         try
         {
+            _hud.Heard += text => GD.Print($"   {_game.Seconds:0} s {(Turns ? "(turns) " : "")}\"{text}\"");
             _hud.ShowIntro();
             await Frames(30);
             await Shot(play + "-intro");
@@ -112,11 +113,16 @@ public partial class TideMain
         catch (Exception e)
         {
             GD.PrintErr($"tide script '{play}' FAILED at {_game.Seconds:0} s: {e.Message}");
+            GD.PrintErr(Party());
             await Shot(play + "-failed");
         }
         PrintTimes();
         GetTree().Quit(code);
     }
+
+    /// <summary>How everybody is, for the log.</summary>
+    private string Party() => string.Join("; ", _game.Party.Select(m => $"{m.First} {m.State} at {m.Agent.Cell} in the {_game.RoomAt(m.Agent.Cell)}, wounds {m.Wounds:0} nerve {m.Nerve:0.0}, lamp {(_game.LampOf(m) is { } l ? $"{(l.IsOn ? "on" : "off")} {TideGame.OilIn(l)}" : "none")}, {(_game.RelicOf(m.Agent) is { } r ? _game.Label(r) : "no thing")}"))
+        + $"; oil {_game.Flasks}, clues {_game.Known.Count()}, answers left {_game.StillPossible().Count()}, sea {_game.SeaLevel:0.00}, Drowned {string.Join(" ", _game.Drowned.Select(d => d.Cell))}";
 
     // ---- what a hand does ----
 
@@ -135,9 +141,21 @@ public partial class TideMain
             if (_game.Over) throw new InvalidOperationException($"the game was over while waiting for: {what} ({_game.Result})");
             if (_game.Seconds > end || Time.GetTicksMsec() > stuck) throw new TimeoutException($"waited too long for: {what}");
             // In turn mode somebody has to end the turns.
-            if (_turns.Waiting is { } mine && !_game.Sim.ActionInProgress && !Paused && mine.Job == null && mine.InteractTarget == null) await Press(Key.Enter);
+            if (_turns.Waiting is { } mine && !_game.Sim.ActionInProgress && !Paused && mine.Job == null && mine.InteractTarget == null) await PlayTurn(mine);
             await Frames(1);
         }
+    }
+
+    /// <summary>A turn as somebody plays it who has read the first page: light, or into the light, and wait there.</summary>
+    private async Task PlayTurn(Agent mine)
+    {
+        if (_game.MemberOf(mine) is { Able: true } who && !_game.IsLit(mine.Cell))
+        {
+            if (_game.LampOf(who) is { IsOn: false }) await Press(Key.L);
+            else if (_game.Sim.ReachableCells(mine).Where(c => _game.IsLit(c.Key) && _game.DepthAt(c.Key) < 0.3).OrderBy(c => c.Value).Select(c => (Int3?)c.Key).FirstOrDefault() is { } lit) await ClickGround(lit);
+            for (int i = 0; i < 600 && (_game.Sim.ActionInProgress || mine.Moving); i++) await Frames(1);
+        }
+        if (_turns.Waiting == mine) await Press(Key.Enter);
     }
 
     private async Task Press(Key key, bool shift = false)
@@ -205,18 +223,14 @@ public partial class TideMain
             if (line < 0) throw new InvalidOperationException($"{verb} is not offered for {_game.Label(thing)}: {string.Join(", ", Chosens.SelectMany(c => _game.ActionsFor(c, thing)).Select(a => $"{a.Label} ({a.WhyNot})"))}");
             await Click(spot, MouseButton.Right);
             if (!_menu.Visible) throw new InvalidOperationException("a right click opened no menu");
-            for (int i = 0; i <= line; i++) await PressInMenu(Key.Down);
-            await PressInMenu(Key.Enter);
+            if (!_menu.GetItemText(line).Contains(choices[line].Action.Label)) throw new InvalidOperationException($"line {line} of the menu says {_menu.GetItemText(line)}");
+            // The menu is a window of its own, out of reach of made-up keys and clicks: what the engine tells it when a line is picked.
+            _menu.EmitSignal(PopupMenu.SignalName.IndexPressed, line);
+            _menu.Hide();
+            await Frames(2);
             return choices[line].Who;
         }
         throw new InvalidOperationException($"the mouse cannot find the {_game.Label(thing)} at {thing.Cell}, shown {IsShown(thing.Cell)}, seen {Knows(thing)}, offered {Offer(thing)?.Action.Label ?? "nothing"}, now at {_pointed}");
-    }
-
-    /// <summary>A popup menu is a window of its own, which gets its keys itself.</summary>
-    private async Task PressInMenu(Key key)
-    {
-        _menu.PushInput(new InputEventKey { Device = ScriptDevice, Keycode = key, PhysicalKeycode = key, Pressed = true });
-        await Frames(2);
     }
 
     private async Task Shot(string name)
@@ -233,11 +247,12 @@ public partial class TideMain
     /// <summary>All three to a thing, whoever can does it, and wait for the end of it.</summary>
     private async Task Together(Entity thing, string verb)
     {
+        GD.Print($"{_game.Seconds:0} s: {verb} the {_game.Label(thing)} in the {_game.RoomAt(thing.Cell)}. {string.Join(", ", _game.Party.Select(m => $"{m.First[..1]} {m.State} w{m.Wounds:0} n{m.Nerve:0} {(_game.IsLit(m.Agent.Cell) ? "lit" : "dark")}"))}, oil {_game.Flasks}, sea {_game.SeaLevel:0.0}");
         await Press(Key.Key4);
-        var near = _game.Sim.InteractionSpots(thing).Where(c => Nav.IsStandable(_world, c, wadeBonus: 60)).DefaultIfEmpty(thing.Cell).First();
-        if (_game.Able.Any(m => TideGame.FloorOf(m.Agent.Cell.Y) != TideGame.FloorOf(near.Y) || Math.Abs(m.Agent.X - near.X) + Math.Abs(m.Agent.Z - near.Z) > 5))
+        // What nobody has seen yet cannot be clicked: walk there first.
+        if (!Knows(thing))
         {
-            await ClickGround(near);
+            await ClickGround(_game.Sim.InteractionSpots(thing).Where(c => Nav.IsStandable(_world, c, wadeBonus: 60)).DefaultIfEmpty(thing.Cell).First());
             await Until($"everybody at the {_game.Label(thing)}", Idle, 40);
             await Press(Key.Key4);
         }
@@ -248,10 +263,14 @@ public partial class TideMain
     /// <summary>Pours oil before a lamp runs dry.</summary>
     private async Task MindTheLamp()
     {
-        if (_game.Flasks == 0 || _game.LampOf(_game.Party[0]) is not { } lamp || TideGame.OilIn(lamp) > 40) return;
-        await Press(Key.Key1);
-        await Press(Key.O);
-        await Until("a full lantern", Idle, 20);
+        foreach (var who in _game.Party.Take(2))
+        {
+            if (!who.Able || _game.LampOf(who) is not { } lamp || TideGame.OilIn(lamp) > 40 && (lamp.IsOn || _game.IsLit(who.Agent.Cell))) continue;
+            await Press(who.Index == 0 ? Key.Key1 : Key.Key2);
+            if (TideGame.OilIn(lamp) > 40) await Press(Key.L);
+            else if (_game.Flasks > 0) await Press(Key.O);
+            await Until("a full lantern", Idle, 20);
+        }
     }
 
     // ---- whole evenings ----
@@ -314,7 +333,12 @@ public partial class TideMain
         await Shot("win-relic");
         var place = _game.Find($"place_{answer.Where}");
         await OpenTheWay(place.Cell);
-        await Together(place, TideVerbs.NameOne + answer.Who);
+        // One of the Drowned in the way interrupts it: then once more.
+        for (int i = 0; i < 6 && !_game.Ebbing; i++)
+        {
+            await MindTheLamp();
+            await Together(place, TideVerbs.NameOne + answer.Who);
+        }
         await Shot("win-named");
         for (int i = 0; i < 2000 && !_game.Over; i++) await Frames(1);
         await Frames(10);

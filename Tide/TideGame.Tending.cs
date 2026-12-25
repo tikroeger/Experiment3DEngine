@@ -141,6 +141,29 @@ public sealed partial class TideGame
 
     public OrderResult OrderMove(Member who, Int3 goal) => who.Able ? Sim.OrderMove(who.Agent, goal) : No($"{who.First} cannot do anything now");
 
+    /// <summary>
+    /// Has the others go along with somebody who has just been sent off to do something far away: whoever is near enough
+    /// already, or has work of their own, stays. So a party that is chosen together stays together, and in its light.
+    /// Returns how many go. Not in turn mode, where everybody has a turn of their own.
+    /// </summary>
+    public int GoWith(IEnumerable<Member> others, Member who)
+    {
+        if (Sim.Mode == TimeMode.TurnBased || who.Agent.Goal is not { } goal) return 0;
+        const int near = 4;
+        var places = Nav.NearbyStandable(World, goal, 12, who.Agent.WadeBonus, who.Agent).Skip(1).ToList();
+        int gone = 0;
+        foreach (var other in others.Where(m => m != who && m.Able).ToList())
+        {
+            var agent = other.Agent;
+            if (agent.InteractTarget != null || agent.Job != null || Math.Abs(agent.X - goal.X) + Math.Abs(agent.Z - goal.Z) <= near && Math.Abs(agent.Y - goal.Y) < 2) continue;
+            int free = places.FindIndex(c => Sim.OrderMove(agent, c));
+            if (free < 0) continue;
+            places.RemoveAt(free);
+            gone++;
+        }
+        return gone;
+    }
+
     /// <summary>Sends several people to one place, each to a cell of their own. Returns how many go.</summary>
     public int OrderMove(IEnumerable<Member> group, Int3 goal) => Sim.OrderGroupMove(group.Where(m => m.Able).Select(m => m.Agent).ToList(), goal);
 }

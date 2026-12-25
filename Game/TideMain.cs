@@ -156,8 +156,15 @@ public partial class TideMain : Node3D
         _endShown = false;
         _lastActive = null;
         ShowPeople();
-        _camera.Target = new Vector3(20.5f, 4, 10);
+        _camera.Target = new Vector3(20.5f, 4, 9.5f);
+        _camera.SizeGoal = 17;
+        _beacon = GroundMarker.Create(TideHud.Gold, new Vector2(2.6f, 1.6f), corner: 0.4f, fill: 0.2f, arrowHeight: 0.6f);
+        _beacon.Position = new Vector3(20.5f, 4, 11);
+        _stage.AddChild(_beacon);
     }
+
+    /// <summary>Where to click first; gone as soon as somebody is in the house.</summary>
+    private GroundMarker? _beacon;
 
     /// <summary>One figure for every agent there is; done again when one comes or goes, and after a load, which replaces them.</summary>
     private void ShowPeople()
@@ -303,10 +310,17 @@ public partial class TideMain : Node3D
         var cell = Leader?.Agent.Cell ?? new Int3(20, 4, 14);
         int floor = TideGame.FloorOf(cell.Y);
         bool inside = _world.Zones.Contains("house", cell) || floor == 3;
+        if (inside && _beacon != null)
+        {
+            _beacon.QueueFree();
+            _beacon = null;
+        }
+        if (_beacon != null) _beacon.Visible = !Paused;
         if (!inside) floor = 1; // before the front door
         if (floor != _leaderFloor) (_leaderFloor, _otherFloor) = (floor, null); // the view goes along when the chosen one takes the stairs
         _shownFloor = _otherFloor ?? floor;
-        CutOpen(!inside && _otherFloor == null && _game.Seconds < 1);
+        // Whole only behind the first page: what cannot be seen cannot be clicked, and the way in must be plain.
+        CutOpen(_game.Seconds < 1 && _hud.SheetShown);
         if (_otherFloor is { } other) _camera.Target = _camera.Target with { Y = 1 + 3 * other };
     }
 

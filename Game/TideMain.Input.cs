@@ -84,8 +84,9 @@ public partial class TideMain
     private (Member Who, TideAction Action)? Offer(Entity e)
     {
         (Member, TideAction)? refused = null;
-        // Whoever has the best chance at a clue goes first, else whoever is nearest.
-        foreach (var who in Chosens.OrderByDescending(c => e.Def.Name == TideDefs.Clue && !e.Get(TideKeys.Known).AsBool ? _game.Odds(c, e) : 0).ThenBy(c => Far(c, e)))
+        // Whoever has the best chance at a clue goes first, the strongest to a stuck door, the quickest to a search; else whoever is nearest.
+        bool stuck = !e.IsOpen && (e.Get(TideKeys.Jammed).AsBool || e.Def.Name is TideDefs.Door or TideDefs.GlassDoor && _game.Pressed(e)), search = e.Get(TideKeys.Search).AsBool;
+        foreach (var who in Chosens.OrderByDescending(c => e.Def.Name == TideDefs.Clue && !e.Get(TideKeys.Known).AsBool ? _game.Odds(c, e) : stuck ? c.Profile.Strength : search ? c.Profile.Learning : 0).ThenBy(c => Far(c, e)))
         foreach (var action in _game.ActionsFor(who, e))
         {
             if (action.Possible) return (who, action);
@@ -173,6 +174,13 @@ public partial class TideMain
             _hud.Say(Turns ? $"{who.First} cannot get there and do that with {who.Agent.ActionPoints} action points." : $"{who.First} finds no way there. Is a door jammed, or the water too deep?");
     }
 
+    /// <summary>The same, and the rest of those chosen come along, and the light with them.</summary>
+    private void DoTogether(Member who, TideAction action)
+    {
+        Do(who, action);
+        if (action.Thing is { Placement: not EntityPlacement.Held } && _selected.Count > 1 && _selected.Contains(who.Index)) _game.GoWith(Chosens, who);
+    }
+
     private void LeftClick()
     {
         if (PointedMember is { } mate)
@@ -183,7 +191,7 @@ public partial class TideMain
         }
         if (_pointed != null && Offer(_pointed) is var (who, action))
         {
-            Do(who, action);
+            DoTogether(who, action);
             return;
         }
         // Whoever clicks on one of them does not want to walk up to it.
@@ -227,7 +235,7 @@ public partial class TideMain
     {
         // Things may have changed while the menu was open.
         var now = action.Thing is { } thing ? _game.ActionsFor(who, thing) : action.Other is { } other ? _game.ActionsFor(who, other) : new List<TideAction>();
-        if (now.FirstOrDefault(a => a.Verb == action.Verb && a.Item == action.Item) is { } still) Do(who, still);
+        if (now.FirstOrDefault(a => a.Verb == action.Verb && a.Item == action.Item) is { } still) DoTogether(who, still);
         else _hud.Say("That cannot be done any more.");
     }
 
@@ -276,7 +284,7 @@ public partial class TideMain
     private void CloseSheet()
     {
         _hud.CloseSheet();
-        if (_game.Seconds < 1) _hud.Say("Click the floor behind the front door to go in. All three are chosen; 1, 2 and 3 choose one.");
+        if (_game.Seconds < 1) _hud.Say("Click the marked place behind the front door to go in. All three are chosen and stay together.");
     }
 
     private void KeyPressed(InputEventKey key)
