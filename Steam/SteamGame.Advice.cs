@@ -7,8 +7,9 @@ namespace Steam;
 /// <param name="Do">Does it for the player; null if there is nothing to do but to wait or to choose.</param>
 /// <param name="Urgent">Something breaks if nobody does it.</param>
 /// <param name="Act">What the button says that does it; null for "Do it for me".</param>
+/// <param name="Holds">Whether it still makes sense, for one that somebody may have followed in another way; null for always.</param>
 /// <param name="Buys">It would spend money on this: a player is only shown the places, and pays piece by piece.</param>
-public sealed record Advice(string Title, string How, Int3? Where = null, Func<Reason>? Do = null, bool Urgent = false, string? Act = null, SetDef? Buys = null);
+public sealed record Advice(string Title, string How, Int3? Where = null, Func<Reason>? Do = null, bool Urgent = false, string? Act = null, SetDef? Buys = null, Func<bool>? Holds = null);
 
 /// <summary>
 /// The advice as a person can read it. What is most worth doing may change ten times a second when a needle trembles; a card that does so is no use. One stands for some
@@ -26,7 +27,7 @@ public sealed class AdviceCard
     {
         var next = game.Advise(chosen);
         bool other = _shown == null || next.Title != _shown.Title;
-        if (other && _shown is { Urgent: false } && !next.Urgent && _chosen == (chosen?.Name ?? "") && game.Phase == SteamPhase.Day && game.Sim.Tick - _since is >= 0 and < Stands * 60) return _shown;
+        if (other && _shown is { Urgent: false } && _shown.Holds?.Invoke() != false && !next.Urgent && _chosen == (chosen?.Name ?? "") && game.Phase == SteamPhase.Day && game.Sim.Tick - _since is >= 0 and < Stands * 60) return _shown;
         if (other) _since = game.Sim.Tick;
         _chosen = chosen?.Name ?? "";
         return _shown = next;
@@ -78,7 +79,7 @@ public sealed partial class SteamGame
     /// <param name="chosen">The set whose places the player has had chalked on the ground.</param>
     public Advice Advise(SetDef? chosen = null)
     {
-        if (Phase == SteamPhase.Night) return new("Turn the page", "Read what the day brought, then go on to the next one.");
+        if (Phase == SteamPhase.Night) return new("Turn the page", "Read what the day brought, then go on to the next one.", Holds: () => Phase == SteamPhase.Night);
         var fires = Of("firebox").Select(m => m.Entity!).ToList();
         int pressure = Pressure, level = WaterLevel;
         bool open = _customers.Any(c => c.Open && !c.Away), started = !Clock.Paused;
@@ -130,12 +131,12 @@ public sealed partial class SteamGame
         if (_rush == RushState.Asked && Rush is { } rush)
             return new($"Yes or no: {Customer(rush.Customer).Def.Title.ToLowerInvariant()}", $"{Capital(rush.Why)} Promise it only if the needle stands well above 2 bar. If you promise and fail they will be cross; a no costs nothing.", Customer(rush.Customer).Def.Cell);
         if (chosen != null && IsOpen(chosen) && !IsBuilt(chosen) && NextOf(chosen) is { } first && CostOf(first) <= Purse.Free)
-            return new($"{chosen.Title}: build it", $"Click the outline that glows. {(chosen.Pieces.Length > 1 ? $"There are {chosen.Pieces.Length} pieces, {CostOf(chosen)} crowns in all; n" : "N")}ext is the {SteamDefs.Title(first.Thing)}.", first.Corners[0], () => Place(chosen), Act: "Show the place", Buys: chosen);
+            return new($"{chosen.Title}: build it", $"Click the outline that glows. {(chosen.Pieces.Length > 1 ? $"There are {chosen.Pieces.Length} pieces, {CostOf(chosen)} crowns in all; n" : "N")}ext is the {SteamDefs.Title(first.Thing)}.", first.Corners[0], () => Place(chosen), Act: "Show the place", Buys: chosen, Holds: () => !IsBuilt(chosen));
         if (_customers.FirstOrDefault(c => IsOffered(c) && HasRoom(c)) is { } next)
-            return new($"Sign: {next.Def.Title}", $"They pay up to {next.CrownsAnHour:0.0} crowns an hour. Click \"Sign\" on their card.", next.Def.Cell, () => Accept(next), Act: "Sign");
+            return new($"Sign: {next.Def.Title}", $"They pay up to {next.CrownsAnHour:0.0} crowns an hour. Click \"Sign\" on their card.", next.Def.Cell, () => Accept(next), Act: "Sign", Holds: () => IsOffered(next));
         if (Level.Sets.FirstOrDefault(s => IsOpen(s) && IsBegun(s)) is { } begun)
             return Purse.Free >= CostOf(NextOf(begun)!)
-                ? new($"{begun.Title}: go on building", $"Next is the {SteamDefs.Title(NextOf(begun)!.Thing)}, chalked on the ground.", NextOf(begun)!.Corners[0], () => Place(begun), Act: "Show the place", Buys: begun)
+                ? new($"{begun.Title}: go on building", $"Next is the {SteamDefs.Title(NextOf(begun)!.Thing)}, chalked on the ground.", NextOf(begun)!.Corners[0], () => Place(begun), Act: "Show the place", Buys: begun, Holds: () => !IsBuilt(begun))
                 : new($"{begun.Title}: save up", $"The next piece costs {CostOf(NextOf(begun)!)} crowns.", NextOf(begun)!.Corners[0]);
         var shop = Level.Sets.Where(s => IsOpen(s) && !IsBuilt(s)).ToList();
         long due = DueTonight, spare = (Purse.Cents - due + Overdraft) / 100;

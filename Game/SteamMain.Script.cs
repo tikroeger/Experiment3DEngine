@@ -16,6 +16,7 @@ public partial class SteamMain
     private string _play = "";
     private SteamBot? _bot;
     private int _fast = 1;
+    private long _cared = -1000;
 
     /// <summary>
     /// `-- --play=clicks [--shots=folder] [--fast=n]` plays the first day and a morning with the mouse and quits, with 0 if all went as it should; every picture is also checked for panels
@@ -38,6 +39,7 @@ public partial class SteamMain
                 case "--bot": _bot = new SteamBot(new[] { SteamBot.Greedy, SteamBot.Thrifty, SteamBot.Cautious }.First(p => p.Name == value)); break;
             }
         }
+        if (_play == "clicks" && _fast == 1) _fast = 12; // it only waits that fast; what a hand does goes at the speed of the game
         _scripted = _play != "" || _bot != null;
         if (_scripted && slot == "") slot = "script";
         if (slot != "") (_savePath, _journalPath) = ($"user://steam-{slot}.save", $"user://steam-journal-{slot}.txt");
@@ -262,16 +264,24 @@ public partial class SteamMain
         await Picture("12-new-engine");
     }
 
+    /// <summary>A glance every four seconds of play, however many of them pass in a frame.</summary>
+    private bool TimeToLook()
+    {
+        if (_game.Phase != SteamPhase.Day || Math.Abs(_sim.Tick - _cared) < 240) return false;
+        _cared = _sim.Tick;
+        return true;
+    }
+
     /// <summary>Does whatever the card says, but buys nothing.</summary>
     private void FollowCard()
     {
-        if (_sim.Tick % 240 <= 8 && _game.Phase == SteamPhase.Day && _game.Advise() is { Buys: null, Do: { } act }) act();
+        if (TimeToLook() && _game.Advise() is { Buys: null, Do: { } act }) act();
     }
 
     /// <summary>What a player does with the damper and the pump, through the same calls as their buttons.</summary>
     private void KeepFire()
     {
-        if (_sim.Tick % 240 > 8 || _game.Phase != SteamPhase.Day) return;
+        if (!TimeToLook()) return;
         var advice = _game.Advise();
         if (advice.Title is "Coal on the fire" or "Too much steam" or "Open the damper" or "More water" or "Less water" or "Water!") advice.Do?.Invoke();
     }

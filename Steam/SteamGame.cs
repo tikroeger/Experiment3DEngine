@@ -335,6 +335,7 @@ public sealed partial class SteamGame
 /// <param name="Heat">Where the heat of the coal went, in the fine units of the books.</param>
 public sealed record DayPage(int Day, IReadOnlyList<(string Title, long Cents, int Share)> Sold, IReadOnlyList<(Entry What, long Cents)> Spent, IReadOnlyList<(string Where, long Heat)> Heat, long Fired, IReadOnlyList<string> Notes)
 {
-    /// <summary>What share of all that went somewhere went there, in percent. (On a day without a fire the boiler gives what it still had.)</summary>
-    public int Percent(int i) => (int)(Heat[i].Heat * 100 / Math.Max(1, Heat.Sum(h => h.Heat)));
+    /// <summary>What share of all that went somewhere went there, in percent; together they are 100. (On a day without a fire the boiler gives what it still had.)</summary>
+    public int Percent(int i) => UpTo(i + 1) - UpTo(i);
+    private int UpTo(int i) => Heat.Sum(h => h.Heat) is > 0 and var all ? (int)((Heat.Take(i).Sum(h => h.Heat) * 100 + all / 2) / all) : 0;
 }

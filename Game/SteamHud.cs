@@ -350,6 +350,7 @@ public sealed partial class SteamHud : Control
         private string NextOpening(Customer c)
         {
             long now = Hud._game.Clock.TimeOfDay;
+            if (c.Def.OpenAt(now)) return "opens now";
             foreach (var (from, _) in c.Def.Hours)
                 if (from > now) return $"opens {from / 3600:00}:{from / 60 % 60:00}";
             return "closed for today";
@@ -511,8 +512,8 @@ public sealed partial class SteamHud : Control
             float x = 146 + Ui.Write(this, new(146, 56), $"{_pressure / 100:0.0} bar", Ui.Large, color, bold: true);
             Ui.Write(this, new(146, 74), _trend > 0 ? "rises" : _trend < 0 ? "falls" : "steady", Ui.Small, C.Dim);
             int coal = Game.Of("firebox").Sum(f => Game.CoalOn(f.Entity!)), left = Game.Find("coal") is { } box ? Game.Sim.Machines.CountOf(box, Game.World.EntityDefs["coal"]) : 0;
-            Ui.Write(this, new(146, 98), "On the grate", Ui.Small, C.Dim);
-            Ui.Write(this, new(146, 119), coal == 0 ? "no coal" : coal == 1 ? "1 scuttle" : $"{coal} scuttles", Ui.Body, coal == 0 ? C.Bad : coal < 2 ? C.Warn : C.Text, bold: true);
+            Ui.Write(this, new(146, 98), "In the fire", Ui.Small, C.Dim);
+            Ui.Write(this, new(146, 119), coal == 0 ? "no coal" : coal == 1 ? "1 bucket" : $"{coal} buckets", Ui.Body, coal == 0 ? C.Bad : coal < 2 ? C.Warn : C.Text, bold: true);
             Ui.Write(this, new(248, 98), "In the box", Ui.Small, C.Dim);
             Ui.Write(this, new(248, 119), $"{left}", Ui.Body, left < 10 ? C.Bad : C.Text, bold: true);
 
@@ -574,7 +575,7 @@ public sealed partial class SteamHud : Control
     public void ShowIntro() => Page("Banked Fires",
         "The engine yard behind the joinery is yours now: one old boiler, one old engine, a pump that wheezes, and forty crowns.\n\n"
         + $"{Strong(C.Accent, "Sell power.")} Steam turns the engine, the engine turns the long shaft, and the shaft goes through the wall to the neighbours. They pay for the power that arrives, but only if the shaft turns fast enough.\n"
-        + $"{Strong(C.Accent, "Watch two things:")} the needle and the glass, at the bottom of the screen. Too little pressure and the shaft slows down, too much and it blows away. Never let the water run out.\n"
+        + $"{Strong(C.Accent, "Watch two things:")} the needle (how hard the steam presses, in bar) and the glass (how much water is in the boiler), at the bottom of the screen. Too little pressure and the shaft slows down, too much and it blows away. Never let the water run out.\n"
         + $"{Strong(C.Accent, "Good service gets around.")} More will want to sign, and what they pay buys bigger machines.\n\n"
         + "It is half past six. The fire was kept in overnight. Take your time: the clock starts when the shaft first turns.",
         780, ("Begin", "play", CloseSheet));
@@ -610,7 +611,7 @@ public sealed partial class SteamHud : Control
         string Money(long cents) => Ui.Tint(cents < 0 ? C.Bad : C.Good, $"{cents / 100.0:+0.0;-0.0;0.0}");
         string text = "[table=3]";
         foreach (var (title, cents, share) in page.Sold)
-            text += $"[cell]{title}        [/cell][cell][right]{Money(cents)}      [/right][/cell][cell]{Ui.Tint(share >= Customer.Enough ? C.Good : C.Warn, $"got {share / 10} % of what they wanted")}[/cell]";
+            text += $"[cell]{title}        [/cell][cell][right]{Money(cents)}      [/right][/cell][cell]{Ui.Tint(share >= Customer.Enough ? C.Good : C.Warn, $"got {share / 10} % of what they wanted")}{(_game.Customers.Any(c => c.Def.Title == title && c.Late) ? Ui.Tint(C.Dim, "; signed during the day, counts from tomorrow") : "")}[/cell]";
         foreach (var (what, cents) in page.Spent)
             text += $"[cell]{NameOf(what)}        [/cell][cell][right]{Money(cents)}      [/right][/cell][cell] [/cell]";
         text += $"[cell][b]Total[/b][/cell][cell][right][b]{Money(sum)}[/b]      [/right][/cell][cell][b]{Crowns(_game.Purse.Cents)} crowns in the purse[/b][/cell][/table]\n\n";
