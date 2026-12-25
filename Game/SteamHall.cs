@@ -200,7 +200,7 @@ public static class SteamHall
     public static Node3D Window(float wide, float high, float deep = 0.30f, bool lamp = false)
     {
         var b = new ModelBuilder();
-        var night = lamp ? b.Paint(new Color(1f, 0.66f, 0.32f), 0.4f, 0.55f) : b.Paint(new Color(0.10f, 0.17f, 0.30f), 0.15f, 0.55f);
+        var night = lamp ? b.Paint(new Color(0.90f, 0.55f, 0.25f), 0.4f, 0.36f) : b.Paint(new Color(0.10f, 0.17f, 0.30f), 0.15f, 0.55f);
         var warm = b.Paint(new Color(0.36f, 0.25f, 0.12f), 0.3f, 0.12f);
         b.Add(ModelKit.Box(night, new(wide, high, 0.03f), 0.002f), new(0, high / 2, -deep));
         var frame = Iron;

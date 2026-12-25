@@ -10,6 +10,13 @@ public static partial class SteamScenery
     /// <param name="Gaps">Where its railing is open, from X to X: at the head of a stair, at a hatch.</param>
     public readonly record struct Storey(float Y, float Edge, params (float From, float To)[] Gaps);
 
+    /// <summary>A stair of the map along the foot of a wall, one cell wide: from its lowest to its highest step in X and Y, and the Z of its open side.</summary>
+    public readonly record struct Stair(float FromX, float ToX, float FromY, float ToY, float Side)
+    {
+        /// <summary>How high it is at a place, or nothing where it is not.</summary>
+        public float? At(float x) => x < Mathf.Min(FromX, ToX) || x > Mathf.Max(FromX, ToX) ? null : Mathf.Lerp(FromY, ToY, (x - FromX) / (ToX - FromX));
+    }
+
     /// <summary>
     /// What a house on steps wears: arches of brick under each floor, a stone edge with a railing, lamps, a back wall with tall windows, the mill behind it that
     /// takes the power, and the street in front. Only to be looked at. Nothing on the walls stands out further than <see cref="Relief"/>.
@@ -17,8 +24,13 @@ public static partial class SteamScenery
     /// <param name="north">The inner face of the back wall.</param>
     /// <param name="storeys">From the lowest to the highest. The lowest lies at the height of the street and has no edge.</param>
     /// <param name="outlets">Where shafts leave through the back wall, in X: no window stands over them.</param>
-    public static Node3D MillHouse(float west, float east, float north, float south, IReadOnlyList<Storey> storeys, IReadOnlyList<float> outlets)
+    /// <param name="outletHigh">The height at which the outlets begin. Above the floor they rest on a corbel of brick.</param>
+    /// <param name="stairs">Get a handrail on their open side.</param>
+    /// <param name="line">A shaft along the back wall over people's heads, from X to X, with the Y and Z of its middle: it gets brackets from the wall.</param>
+    public static Node3D MillHouse(float west, float east, float north, float south, IReadOnlyList<Storey> storeys, IReadOnlyList<float> outlets,
+        float? outletHigh = null, IReadOnlyList<Stair>? stairs = null, (float From, float To, float Y, float Z)? line = null)
     {
+        stairs ??= System.Array.Empty<Stair>();
         var root = new Node3D { Name = "MillHouse" };
         float ground = storeys[0].Y, wide = east - west, middle = (west + east) / 2;
         root.AddChild(Ground(new(middle, ground + 0.006f, (north + south) / 2), 24, 50, new(west, north - 0.4f, east, south)));
@@ -39,9 +51,30 @@ public static partial class SteamScenery
             if (east - 0.12f - from > 0.3f) root.AddChild(SteamIron.Railing(new(from, y, edge - 0.10f), new(east - 0.12f, y, edge - 0.10f)));
             // Lamps between the arches, over the heads of those who work below.
             int lamps = Mathf.Max(2, Mathf.RoundToInt(wide / 6.5f));
-            for (int k = 0; k < lamps; k++) Put(root, SteamHall.Sconce(1.5f), west + Bay(wide) * Mathf.Round((k + 0.5f) * wide / lamps / Bay(wide)), edge + 0.16f, 0, below + 2.15f);
+            for (int k = 0; k < lamps; k++)
+            {
+                float x = west + Bay(wide) * Mathf.Round((k + 0.5f) * wide / lamps / Bay(wide)), high = below + 2.15f;
+                // Where a stair climbs past, the lamp hangs over its steps, or not at all if there is no room left.
+                foreach (var stair in stairs)
+                    if (Mathf.Abs(stair.Side - edge) < 1.5f && stair.At(x) is { } step) high = Mathf.Max(high, step + 1.9f);
+                if (high < y - 0.9f) Put(root, SteamHall.Sconce(1.5f), x, edge + 0.16f, 0, high);
+            }
+            // The ends of a floor, where the front has been taken off.
+            float back = i + 1 < storeys.Count ? storeys[i + 1].Edge : north;
+            foreach (float x in new[] { west + 0.12f, east - 0.12f }) root.AddChild(SteamIron.Railing(new(x, y, back + 0.12f), new(x, y, edge - 0.10f)));
         }
         BackWall(root, west, east, north, storeys[^1].Y, outlets);
+        foreach (var s in stairs) root.AddChild(SteamIron.Railing(new(s.FromX, s.FromY, s.Side - 0.07f), new(s.ToX, s.ToY, s.Side - 0.07f)));
+        if (outletHigh is { } rests && rests > storeys[^1].Y + 0.5f)
+            foreach (float x in outlets) Put(root, Corbel(), x, north, 0, rests);
+        if (line is { } l)
+        {
+            // Between the outlets, where a bracket hides nothing.
+            var at = new List<float> { l.From + 0.35f };
+            for (int i = 0; i + 1 < outlets.Count; i++) at.Add((outlets[i] + outlets[i + 1]) / 2);
+            for (float x = outlets[^1] + 1.5f; x < l.To - 0.3f; x += 3) at.Add(x);
+            foreach (float x in at) Put(root, Bracket(l.Z - north), x, north, 0, l.Y);
+        }
         Mill(root, middle, north - 1.2f, ground, storeys[^1].Y);
 
         // The street: what comes in as coal and goes out as cloth.
@@ -113,7 +146,7 @@ public static partial class SteamScenery
         var tile = Stuff.Of(Laid.Tile, new(0.095f, 0.27f, 0.20f), new(0.030f, 0.045f, 0.035f), 0.15f);
         var stone = Stuff.Of(Laid.Plaster, Trim, Joint, 0.5f);
         // Windows stand between the outlets, never over one, where its pier and its dial would hide them.
-        var at = new List<float>();
+        var at = new List<(float X, float Wide)>();
         var marks = new List<float> { west - 0.2f };
         marks.AddRange(outlets);
         marks.Sort();
@@ -121,8 +154,9 @@ public static partial class SteamScenery
         for (int i = 0; i + 1 < marks.Count; i++)
         {
             float room = marks[i + 1] - marks[i] - 1.0f;
-            int n = Mathf.FloorToInt(room / (window + 0.5f));
-            for (int k = 0; k < n; k++) at.Add(marks[i] + 0.5f + room * (k + 0.5f) / n);
+            if (room < 1.7f) continue;
+            int n = Mathf.Max(1, Mathf.FloorToInt(room / (window + 0.5f)));
+            for (int k = 0; k < n; k++) at.Add((marks[i] + 0.5f + room * (k + 0.5f) / n, Mathf.Min(window, room / n - 0.40f)));
         }
         void Block(float x0, float x1, float y0, float y1, Material m)
         {
@@ -132,11 +166,11 @@ public static partial class SteamScenery
         Block(west, east, 1.3f, sill, plaster);
         Block(west, east, sill + head, high, plaster);
         float from = west;
-        foreach (float x in at)
+        foreach (var (x, across) in at)
         {
-            Block(from, x - window / 2, sill, sill + head, plaster);
-            from = x + window / 2;
-            Put(root, SteamHall.Window(window, head, 0.22f, lamp: true), x, north, 0, floor + sill);
+            Block(from, x - across / 2, sill, sill + head, plaster);
+            from = x + across / 2;
+            Put(root, SteamHall.Window(across, head, 0.22f, lamp: true), x, north, 0, floor + sill);
         }
         Block(from, east, sill, sill + head, plaster);
         b.Add(ModelKit.Box(stone, new(wide + 0.2f, 0.18f, thick + 0.24f), 0.03f), new(0, high + 0.06f, -thick / 2));
@@ -146,6 +180,32 @@ public static partial class SteamScenery
         Put(root, SteamHall.Moulding(wide, 0.22f), middle, north, 0, floor + high - 0.20f);
         foreach (float x in outlets) Put(root, SteamHall.Pilaster(high - 0.1f), x, north, 0, floor);
         foreach (float x in new[] { west + 0.34f, east - 0.34f }) Put(root, SteamHall.Pilaster(high - 0.1f), x, north, 0, floor);
+    }
+
+    /// <summary>Stepped brick under a box on a wall that faces +Z. The origin is at the wall, at the height of what rests on it.</summary>
+    private static Node3D Corbel()
+    {
+        var b = new ModelBuilder();
+        var brick = Stuff.Of(Laid.Brick, new(0.36f, 0.150f, 0.100f), Joint, 0.5f);
+        var stone = Stuff.Of(Laid.Plaster, Trim, Joint, 0.4f);
+        b.Add(ModelKit.Box(stone, new(1.04f, 0.10f, 1.02f), 0.02f), new(0, -0.05f, 0.51f));
+        for (int i = 0; i < 4; i++) b.Add(ModelKit.Box(brick, new(0.92f - 0.10f * i, 0.13f, 0.84f - 0.22f * i), 0.012f), new(0, -0.165f - 0.13f * i, 0.42f - 0.11f * i));
+        return b.Build("Corbel");
+    }
+
+    /// <summary>An iron arm from a wall that faces +Z out to a shaft along X, with a bearing at its end. The origin is at the wall, at the height of the shaft.</summary>
+    private static Node3D Bracket(float reach)
+    {
+        var b = new ModelBuilder();
+        var green = Stuff.Enamel(SteamProps.Bottle, 0.3f);
+        b.Add(ModelKit.Box(green, new(0.26f, 0.95f, 0.07f), 0.015f), new(0, -0.28f, 0.035f));
+        b.Add(ModelKit.Box(green, new(0.10f, 0.12f, reach + 0.12f), 0.015f), new(0, -0.17f, reach / 2 + 0.06f));
+        b.Rod(green, new(0, -0.66f, 0.06f), new(0, -0.21f, reach * 0.78f), 0.035f, 8);
+        b.Add(ModelKit.Ring(Iron, 0.13f, 0.035f), new(0, -0.38f, reach * 0.24f), new(0, 0, 90));
+        b.Add(ModelKit.Disc(Brass, 0.105f, 0.15f, 0.012f, 20), new(0, 0, reach), new(0, 0, 90));
+        b.Add(ModelKit.Box(green, new(0.12f, 0.12f, 0.20f), 0.015f), new(0, -0.09f, reach));
+        foreach (float y in new[] { 0.10f, -0.66f }) b.Add(ModelKit.Disc(Brass, 0.03f, 0.03f, 0.006f, 8), new(0, y, 0.075f), new(90, 0, 0));
+        return b.Build("Bracket");
     }
 
     /// <summary>The mill itself, seen over the wall: brick, many equal windows with looms behind them, a stair tower with its water tank, the chimney.</summary>
