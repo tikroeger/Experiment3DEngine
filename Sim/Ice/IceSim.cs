@@ -144,7 +144,8 @@ public sealed partial class IceSim
     /// has last seen; a cell can come several times, so a set suits best. <see cref="LidIn"/> and
     /// <see cref="SheetIn(Int3)"/> say what is there now. False, with nothing added, if it is not known: after a load, for a
     /// version that never was (-1 for a view that has seen nothing), and after more than <see cref="MaxChanges"/>
-    /// changes. Then everything counts as changed, see <see cref="Cells"/>. Cells that are ice through and
+    /// changes. Then everything counts as changed, see <see cref="Cells"/>. The numbers belong to one simulation: a
+    /// view that is given another one starts with -1 again. Cells that are ice through and
     /// through are fill, and told of by <see cref="World.Changed"/>.
     /// </summary>
     public bool ChangedSince(long version, ICollection<Int3> cells)
@@ -156,7 +157,7 @@ public sealed partial class IceSim
 
     /// <summary>
     /// The ice that is cracking now, in a fixed order (by height, then Z, then X), so that a view finds after a load
-    /// what <see cref="Cracking"/> told before it. Ice that everybody has just left is not listed. A new list on every call, unless it is empty.
+    /// what <see cref="Cracking"/> told before it. Ice that everybody has just left, or that carries them by now, is not listed. A new list on every call, unless it is empty.
     /// </summary>
     public IReadOnlyList<IceCrack> Cracks
     {
@@ -808,17 +809,23 @@ public sealed partial class IceSim
         }
     }
 
-    /// <summary>The agent, if they still stand on that cracking ice, or whoever else does: a handler before may have moved them.</summary>
+    /// <summary>
+    /// The agent, if they still stand on that cracking ice, or whoever else does: a handler before may have moved
+    /// them. Nobody if it carries by now all who are left on it, as when it has been frozen thicker on demand.
+    /// </summary>
     private Agent? OnCrack(long key, int id)
     {
         if (!_cracks.ContainsKey(key)) return null;
-        Agent? other = null;
+        Agent? asked = null, other = null;
+        int count = 0, thickness = 0, bears = 0;
         foreach (var agent in _agents())
         {
-            if (agent.TakenOut || !_world.IceUnder(agent.Cell, out var cell, out _, out _) || CellKey.Pack(cell) != key) continue;
-            if (agent.Id == id) return agent;
+            if (agent.TakenOut || !_world.IceUnder(agent.Cell, out var cell, out int thick, out int carries) || CellKey.Pack(cell) != key) continue;
+            count++;
+            (thickness, bears) = (thick, carries);
+            if (agent.Id == id) asked = agent;
             other ??= agent;
         }
-        return other;
+        return thickness >= (long)bears * count ? null : asked ?? other;
     }
 }

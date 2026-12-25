@@ -174,7 +174,10 @@ public sealed partial class EntityStore : IWorldBlockers
     public event Action<Entity>? Moved;
     /// <summary>Raised when a state value of an entity changed, with its name.</summary>
     public event Action<Entity, string>? StateChanged;
-    /// <summary>Raised for each cell around which what blocks movement, sight or sound may have changed.</summary>
+    /// <summary>
+    /// Raised for each cell around which what blocks movement, sight or sound may have changed. Not by
+    /// loading a save, which raises <see cref="Reset"/>.
+    /// </summary>
     public event Action<Int3>? BlockingChanged;
 
     // As World.ChangedNow: at once, for the engine's own bookkeeping, which may only take note.
@@ -504,7 +507,7 @@ public sealed partial class EntityStore : IWorldBlockers
     }
 
     /// <summary>Enters an entity into the index that goes with its placement.</summary>
-    private void Attach(Entity e)
+    private void Attach(Entity e, bool quiet = false)
     {
         switch (e.Placement)
         {
@@ -525,7 +528,7 @@ public sealed partial class EntityStore : IWorldBlockers
         {
             _blocking++;
             _world.Blockers = this;
-            RaiseBlockingChanged(e);
+            if (!quiet) RaiseBlockingChanged(e);
         }
     }
 
@@ -751,6 +754,9 @@ public sealed partial class EntityStore : IWorldBlockers
 
     internal int NextId => _nextId;
 
+    /// <summary>How often all entities have been replaced; counts on before anybody hears of it.</summary>
+    internal long Replaced { get; private set; }
+
     internal void Clear()
     {
         if (_all.Count > 0 || _nextId != 1) Restore(new List<Entity>(), 1);
@@ -774,8 +780,19 @@ public sealed partial class EntityStore : IWorldBlockers
             e.Store = this;
             _all.Add(e.Id, e);
             _nextId = Math.Max(_nextId, e.Id + 1);
-            Attach(e);
+            Attach(e, quiet: true);
         }
-        Reset?.Invoke();
+        // Nobody is told cell by cell what is in the way now. A handler of the game could take away a chest whose contents
+        // are still to come; and the simulations start afresh with World.Reloaded or have their exact state in the
+        // file: a note would only wake what was at rest, and make chunks around things at the edge.
+        Replaced++;
+        // Everybody hears of it, also after one that fails: the engine's own books hang on it, such as which lamps shine.
+        List<Exception>? errors = null;
+        foreach (var handler in Delegate.EnumerateInvocationList(Reset))
+        {
+            try { handler(); }
+            catch (Exception e) { World.Note(e, ref errors); }
+        }
+        World.Throw(errors);
     }
 }

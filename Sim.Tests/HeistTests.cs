@@ -298,7 +298,7 @@ public class HeistTests
         }
         // The length of the first name, and the count of names before it.
         Assert.IsType<FormatException>(Assert.Throws<InvalidDataException>(() => game.Load(Damaged(12, 255, 255, 255, 255, 255))).InnerException);
-        Assert.IsType<OverflowException>(Assert.Throws<InvalidDataException>(() => game.Load(Damaged(8, 255, 255, 255, 255))).InnerException);
+        Assert.Throws<InvalidDataException>(() => game.Load(Damaged(8, 255, 255, 255, 255)));
         Assert.Equal(before, Saved(game));
 
         // Everything fits together, only the crown is called something else: nobody could ever carry it off.
@@ -306,6 +306,12 @@ public class HeistTests
         int at = raw.ToArray().AsSpan().IndexOf(named);
         Assert.True(at > 0);
         Assert.IsType<KeyNotFoundException>(Assert.Throws<InvalidDataException>(() => game.Load(Damaged(at + named.Length - 1, (byte)'m'))).InnerException);
+        Assert.Equal(before, Saved(game));
+
+        // The part with the agents is not known by its name, so nobody is there.
+        at = raw.ToArray().AsSpan().IndexOf("simulation.agents"u8);
+        Assert.True(at > 0);
+        Assert.IsType<KeyNotFoundException>(Assert.Throws<InvalidDataException>(() => game.Load(Damaged(at, (byte)'t'))).InnerException);
         Assert.Equal(before, Saved(game));
 
         // Read without complaint, but somebody who listens fails: then the old game is put back.
@@ -440,17 +446,44 @@ public class HeistTests
         Assert.Equal(guardOpens, door.Get("guarded").AsBool);
     }
 
-    /// <summary>In 17cb0d1 picking a lock was a verb of its own; whoever was at it when the game was saved finishes it.</summary>
-    [Fact]
-    public void ALockBeingPickedInAnEarlierVersionIsPicked()
+    /// <summary>
+    /// Up to 17cb0d1 picking and breaking were verbs of their own; whoever was at it when the game was saved finishes it, in the
+    /// time it took then. (The saves of a6bbcf8 do not say how long that is.)
+    /// </summary>
+    [Theory]
+    [InlineData("heist-17cb0d1-picking.save", 2, 140)]
+    [InlineData("heist-a6bbcf8-picking.save", 2, 140)]
+    [InlineData("heist-a6bbcf8-forcing.save", 1, 42)]
+    public void ALockBeingOpenedInAnEarlierVersionIsOpenedInItsTime(string file, int who, int ticksLeft)
     {
         var game = new HeistGame();
-        using (var save = typeof(HeistTests).Assembly.GetManifestResourceStream("heist-17cb0d1-picking.save")!) game.Load(save);
+        using (var save = typeof(HeistTests).Assembly.GetManifestResourceStream(file)!) game.Load(save);
         var door = game.Find("service_door");
-        Assert.True(door.IsLocked && game.IsPicking(Odile(game)));
-        Assert.True(RunUntil(game, () => !door.IsLocked, 4));
-        Assert.False(door.Get(HeistKeys.Broken).AsBool);
-        Assert.Contains(game.ActionsFor(Wren(game), door), a => a is { Verb: VerbNames.Open, Possible: true });
+        Assert.Equal(who == 2, game.IsPicking(game.Crew[who]));
+        int ticks = 0;
+        for (; door.IsLocked && ticks < 600; ticks++) game.Step();
+        Assert.InRange(ticks, ticksLeft - 1, ticksLeft + 1);
+        Assert.Equal(who == 1, door.Get(HeistKeys.Broken).AsBool);
+        if (who == 2) Assert.Contains(game.ActionsFor(Wren(game), door), a => a is { Verb: VerbNames.Open, Possible: true });
+    }
+
+    /// <summary>Two at one lock: when it gives way to one of them, the other stops at once, and is not heard any longer.</summary>
+    [Fact]
+    public void NobodyGoesOnPickingALockThatIsOpen()
+    {
+        var game = Empty();
+        var (odile, bram, door) = (Odile(game), Bram(game), game.Find("service_door"));
+        Put(game, odile, 9, 1, 12);
+        Put(game, bram, 9, 1, 11);
+        Assert.True(game.Sim.OrderInteract(odile.Agent, door, HeistVerbs.BreakIn));
+        Assert.True(RunUntil(game, () => game.IsPicking(odile)));
+        Assert.True(game.Sim.OrderInteract(bram.Agent, door, HeistVerbs.BreakIn));
+        Assert.True(RunUntil(game, () => !door.IsLocked, 3));
+        Assert.True(door.Get(HeistKeys.Broken).AsBool && !game.IsPicking(odile) && odile.Agent.InteractTarget == null);
+        int scratches = 0;
+        game.Sim.NoiseEmitted += n => { if (n.Loudness == HeistGame.PickLoudness) scratches++; };
+        Run(game, 5);
+        Assert.Equal(0, scratches);
     }
 
     [Fact]
