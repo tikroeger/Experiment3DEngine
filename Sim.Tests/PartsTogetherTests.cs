@@ -400,7 +400,7 @@ public class PartsTogetherTests(ITestOutputHelper output)
         Assert.Equal(put, sim.Machines.Held(ore) + sim.Belts.Held(ore));
     }
 
-    /// <summary>Who hauls goes the ways one can walk. Where only a lift leads, the haul waits and nobody runs about; with a stair it is done.</summary>
+    /// <summary>Who hauls takes the lift where only a lift leads, as with any other order; and does it as well where there is a stair.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -429,7 +429,7 @@ public class PartsTogetherTests(ITestOutputHelper output)
         for (; turns < 60 * 120 && sim.Crew.Hauls.Count > 0; turns++) sim.Step();
         output.WriteLine($"stairs {stairs}: {haul} after {turns / 60} s, hand at {hand.Cell}, holds {sim.Entities.HeldBy(hand).Count()}, upstairs {sim.Machines.CountOf(to, ore)}, below {sim.Machines.CountOf(from, ore)}");
         Assert.Equal(9, sim.Machines.Held(ore) + sim.Entities.All.Where(e => e.Def == ore).Sum(e => sim.Entities.CountOf(e)));
-        Assert.Equal(stairs ? 9 : 0, sim.Machines.CountOf(to, ore));
+        Assert.Equal(9, sim.Machines.CountOf(to, ore));
     }
 
     /// <summary>A hand that carries rides like anybody, and goes on working where the lift puts it down.</summary>
