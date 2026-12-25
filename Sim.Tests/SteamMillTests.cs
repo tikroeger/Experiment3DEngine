@@ -41,6 +41,62 @@ public class SteamMillTests
         Assert.Equal(game.Customers.Select(c => (c.Steadily, c.Broken)), again.Customers.Select(c => (c.Steadily, c.Broken)));
     }
 
+    /// <summary>Three things are wanted and there are two good places: with cheap coal in the cellar the boiler goes upstairs, and with a second pair of hands that wins as well.</summary>
+    [Fact]
+    public void WithTheStoreInTheCellarTheBoilerUpstairsWins()
+    {
+        var game = Play(["engine_top", "boiler_mid", "store", "regulators"], g => g.Done);
+        Assert.True(game.Done, $"not done on day {game.Day}");
+        Assert.True(game.IsBuilt(game.Set("store")));
+        Assert.False(game.IsOpen(game.Set("boiler")) || game.IsOpen(game.Set("engine_low")));
+        using var memory = new MemoryStream();
+        game.Save(memory);
+        memory.Position = 0;
+        var again = new SteamGame(Mill);
+        again.Load(memory);
+        Assert.Equal(again.Level.Wagon, again.ScuttleCosts);
+    }
+
+    /// <summary>Store below, engine on the engine floor: then no boiler has a place. That may happen, but it is said before, and afterwards what would have to come down.</summary>
+    [Fact]
+    public void WhoeverBuildsTheHouseFullIsToldBeforeAndAfter()
+    {
+        var game = Play(["store"], g => g.Phase == SteamPhase.Day && g.IsBuilt(g.Set("store")) && g.IsOpen(g.Set("engine_mid")), emil: false);
+        Assert.Equal("second boiler", game.TakesTheLastPlaceOf(game.Set("engine_mid")));
+        Assert.Equal("", game.TakesTheLastPlaceOf(game.Set("engine_top")));
+        game = Play(["store", "engine_mid"], g => g.Phase == SteamPhase.Day && g.Advise().How.Contains("no place left for a second boiler: take down"), emil: false);
+        Assert.True(game.IsBuilt(game.Set("engine_mid")), "never told");
+        Assert.Contains("the new engine or the coal store, and half of its price comes back", game.Advise().How);
+    }
+
+    /// <summary>With a boiler on two floors the pipe has steam from both sides. Whoever follows the card gets a leaking joint tight all the same, and both valves are open again afterwards.</summary>
+    [Fact]
+    public void AJointIsTightenedWithTwoBoilersOnThePipe()
+    {
+        var game = Play(["engine_top", "boiler_mid", "regulators"], g => g.IsBuilt(g.Set("boiler_mid")) && g.IsBuilt(g.Set("regulators")) && g.Phase == SteamPhase.Day && g.Clock.TimeOfDay < 7 * 3600);
+        var (main, second) = (game.Find("main")!, game.Find("main_2")!);
+        var card = new AdviceBot();
+        // By the card alone, until a joint has been tightened once more.
+        int cured = game.Cured(SteamGame.Joint);
+        for (int s = 0; s < 3 * 900 * 60 && game.Phase != SteamPhase.Lost && game.Cured(SteamGame.Joint) == cured; s++) { card.Act(game); game.Step(); }
+        Assert.True(game.Cured(SteamGame.Joint) > cured, string.Join("; ", card.Did.TakeLast(8)));
+        for (int s = 0; s < 120 * 60 && (game.OpeningAsked(main) < 1000 || game.OpeningAsked(second) < 1000); s++) { card.Act(game); game.Step(); }
+        Assert.Equal((1000, 1000), (game.OpeningAsked(main), game.OpeningAsked(second)));
+        // Tightened for good, not only until it could no longer be heard.
+        Assert.Contains(new[] { main, second }, v => game.Sim.Machines.Faults.Value(v, SteamGame.Joint) < 50);
+        Assert.DoesNotContain(new[] { main, second }, v => game.Sim.Machines.Faults.Value(v, SteamGame.Joint) is > 100 and < 200);
+    }
+
+    /// <summary>Coal by the wagon costs half as long as the store stands, and no longer.</summary>
+    [Fact]
+    public void TheStoreHalvesThePriceOfCoal()
+    {
+        var game = Play(["store"], g => g.IsBuilt(g.Set("store")), emil: false);
+        Assert.Equal(game.Level.Scuttle / 2, game.ScuttleCosts);
+        Assert.Equal(new SteamGame(Mill).ScuttleCosts, game.Level.Scuttle);
+        Assert.Equal(new SteamGame("steam-yard").ScuttleCosts, new SteamGame("steam-yard").Level.Scuttle);
+    }
+
     [Fact]
     public void NobodyIsToldThatTheyCannotGetSomewhere()
     {

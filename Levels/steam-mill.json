@@ -5,6 +5,7 @@
   "purse": 60,
   "limit": 80,
   "scuttle": 0.5,
+  "wagon": 0.25,
   "wage": 6,
   "rent": 6,
   "refund": 50,
@@ -139,10 +140,11 @@
       "name": "boiler",
       "title": "Second boiler: cellar",
       "called": "a second boiler in the cellar",
-      "about": "Beside the first and the coal, and fed by the same pump; its steam goes through the old main valve. It takes the free place in the cellar. Best built in the evening: it comes cold.",
+      "about": "Beside the first and the coal, and fed by the same pump; its steam goes through the old main valve. Cheap to build, but it takes the free place in the cellar. Best built before the first floor starts: it comes cold.",
       "instead": [
         "boiler_mid",
-        "engine_low"
+        "engine_low",
+        "store"
       ],
       "pieces": [
         {
@@ -169,7 +171,7 @@
       "name": "boiler_mid",
       "title": "Second boiler: engine floor",
       "called": "a second boiler on the engine floor",
-      "about": "With a pump and a valve of its own: the engines get steam even while the main valve is shut. But every bucket goes up the stairs. Best built in the evening: it comes cold.",
+      "about": "With a pump and a valve of its own, and the cellar stays free, for a coal store perhaps. Every bucket goes up the stairs: that takes a second pair of hands. Best built before the first floor starts: it comes cold.",
       "instead": [
         "boiler",
         "engine_mid"
@@ -239,7 +241,8 @@
       "instead": [
         "engine_mid",
         "engine_top",
-        "boiler"
+        "boiler",
+        "store"
       ],
       "pieces": [
         {
@@ -329,6 +332,22 @@
           "band": 60
         }
       ]
+    },
+    {
+      "name": "store",
+      "title": "Coal store: cellar",
+      "called": "a coal store in the cellar",
+      "about": "Coal by the wagon costs half, from tonight's bill on. But a wagon load takes all the free place down there: a second boiler then has to go upstairs.",
+      "instead": [
+        "boiler",
+        "engine_low"
+      ],
+      "pieces": [
+        {
+          "thing": "coal_store",
+          "at": "4,1,12"
+        }
+      ]
     }
   ],
   "catalogue": [
@@ -366,6 +385,13 @@
     {
       "heading": "Fire and steam",
       "things": [
+        {
+          "name": "coal_store",
+          "cost": 30,
+          "after": {
+            "carding": 60
+          }
+        },
         {
           "name": "boiler",
           "cost": 25,

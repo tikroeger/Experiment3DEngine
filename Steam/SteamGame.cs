@@ -304,8 +304,11 @@ public sealed partial class SteamGame
 
     // ---- the evening ----
 
+    /// <summary>What a scuttle costs: less with a store, into which it is tipped by the wagon.</summary>
+    public double ScuttleCosts => Level.Wagon > 0 && Of(SteamDefs.CoalStore).Any(m => !m.Broken) ? Level.Wagon : Level.Scuttle;
+
     /// <summary>What will be asked for tonight as things stand: the coal burnt so far, wages and rent, in cents.</summary>
-    public long DueTonight => Phase != SteamPhase.Day ? 0 : (long)Math.Round((Math.Max(0, CoalAtDawn - (Find("coal") is { } box ? Sim.Machines.CountOf(box, World.EntityDefs["coal"]) : 0)) * Level.Scuttle
+    public long DueTonight => Phase != SteamPhase.Day ? 0 : (long)Math.Round((Math.Max(0, CoalAtDawn - (Find("coal") is { } box ? Sim.Machines.CountOf(box, World.EntityDefs["coal"]) : 0)) * ScuttleCosts
         + Level.Rent + _workers.Count(w => w.Since < Day) * Level.Wage) * 100);
 
     private void EndDay()
@@ -314,7 +317,7 @@ public sealed partial class SteamGame
         var coal = World.EntityDefs["coal"];
         int banked = Banked * Of("firebox").Count(m => m.Runs), missing = CoalAtDawn - Sim.Machines.CountOf(box, coal);
         Sim.Machines.Put(box, coal, Math.Max(0, missing));
-        Purse.Book(Entry.Coal, -(long)Math.Round((Math.Max(0, missing) + banked) * Level.Scuttle * 100));
+        Purse.Book(Entry.Coal, -(long)Math.Round((Math.Max(0, missing) + banked) * ScuttleCosts * 100));
         Purse.Book(Entry.Rent, -(long)Math.Round(Level.Rent * 100));
         Purse.Book(Entry.Wages, -(long)Math.Round(_workers.Count(w => w.Since < Day) * Level.Wage * 100));
         if (!Done && _customers.Count(c => c.GoodDay) >= Level.Goal) Done = true;
