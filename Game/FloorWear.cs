@@ -108,7 +108,14 @@ public partial class FloorWear : Node3D
                 var (color, share) = sheet.Stairs ? (new Color(0.52f, 0.42f, 0.36f), 0.34f) : (new Color(0.040f, 0.031f, 0.027f), 0.62f);
                 float alpha = share * (1 - Mathf.Exp(-1.6f * trodden)) * Mathf.Lerp(0.7f, 1.15f, rough);
                 Over(new(0.022f, 0.021f, 0.022f), Mathf.Clamp(1.3f * coal * eaten, 0, 0.88f));
-                Over(new(0.34f, 0.32f, 0.30f), Mathf.Clamp(ash * eaten, 0, 0.50f));
+                // Ash lies in flecks and ends in crumbs. With soft edges it would look like steam or a damp patch.
+                if (ash > 0.03f)
+                {
+                    uint h = (uint)(n % wide / 2) * 374761393u + (uint)(n / wide / 2) * 668265263u;
+                    h = (h ^ h >> 13) * 1274126177u;
+                    float speck = ((h ^ h >> 16) & 1023) / 1023f, flecks = Mathf.SmoothStep(0.22f, 0.32f, ash * (0.55f + 0.45f * eaten) + 0.42f * (speck - 0.5f));
+                    Over(new Color(0.34f, 0.32f, 0.30f) * (0.75f + 0.5f * speck), 0.62f * flecks);
+                }
                 (bytes[4 * n], bytes[4 * n + 1], bytes[4 * n + 2], bytes[4 * n + 3]) = ((byte)color.R8, (byte)color.G8, (byte)color.B8, (byte)(255 * Mathf.Clamp(alpha, 0, 1)));
 
                 void Over(Color with, float cover)
