@@ -206,15 +206,15 @@ public sealed class HoistSim
     internal const int MostPowerLasts = 6000;
 
     /// <summary>
-    /// Counts for how long there has been no power, and how long there still counts as being some: as long as the slowest that is on the wire now takes, and for a second
-    /// when that is gone. Whether the winch is on does not matter here, that is asked where it is used (<see cref="Turns"/>). Nothing else may change that.
+    /// Counts for how long there has been no power, and how long there still counts as being some: as long as the slowest of those takes that fed the wire then, if one so slow
+    /// is on it now, and for a second when it is gone. What is on the wire and gives nothing does not count. Whether the winch is on does not matter here, that is asked where it is used (<see cref="Turns"/>). Nothing else may change that.
     /// </summary>
     private void Remember(Hoist h, NetworkNode node)
     {
-        int p = DriveOf(node), every = 0;
-        bool power = p >= 0 && _sim.Networks.IsWire(node, p) && _sim.Networks.SupplyAt(node, p, out every) > 0;
-        h.Without = power ? 0 : Math.Min(h.Without + 1, MostPowerLasts);
-        h.PowerLasts = Math.Max(Math.Clamp(h.PowerLasts - 1, 0, PowerLasts), Math.Clamp(every, PowerLasts, MostPowerLasts) - h.Without);
+        int p = DriveOf(node), every = 0, fed = 0;
+        bool power = p >= 0 && _sim.Networks.IsWire(node, p) && _sim.Networks.SupplyAt(node, p, out every, out fed) > 0;
+        (h.Without, h.Every) = power ? (0, Math.Min(fed, MostPowerLasts)) : (Math.Min(h.Without + 1, MostPowerLasts), h.Every);
+        h.PowerLasts = Math.Max(Math.Clamp(h.PowerLasts - 1, 0, PowerLasts), Math.Max(PowerLasts, Math.Min(every, h.Every)) - h.Without);
     }
 
     /// <summary>The port that drives a node, -1 if none does.</summary>
@@ -235,7 +235,7 @@ public sealed class HoistSim
         int p = DriveOf(node);
         if (p < 0 || !node.Enabled || node.Opening == 0) return false;
         var port = node.Def.Ports[p];
-        int reading = nets.SupplyAt(node, p, out _);
+        int reading = nets.SupplyAt(node, p, out _, out _);
         if (reading == 0 && h.PowerLasts > 0 && h.NodeId == node.Id && nets.IsWire(node, p)) reading = 1000;
         if (reading <= 0 || reading < port.From) return false;
         if (port.Full <= 0) return true;
@@ -313,10 +313,10 @@ public sealed class HoistSim
         }
         if (node == null)
         {
-            (h.NodeId, h.Seen, h.PowerLasts, h.Without) = (-1, 0, 0, MostPowerLasts);
+            (h.NodeId, h.Seen, h.PowerLasts, h.Without, h.Every) = (-1, 0, 0, MostPowerLasts, 0);
             return;
         }
-        if (h.NodeId != node.Id) (h.NodeId, h.Seen, h.PowerLasts, h.Without) = (node.Id, node.TotalCycles, 0, MostPowerLasts);
+        if (h.NodeId != node.Id) (h.NodeId, h.Seen, h.PowerLasts, h.Without, h.Every) = (node.Id, node.TotalCycles, 0, MostPowerLasts, 0);
         Remember(h, node);
         long got = Math.Clamp(node.TotalCycles - h.Seen, 0, MaxPaid / UnitWork);
         h.Seen = node.TotalCycles;
@@ -342,7 +342,7 @@ public sealed class HoistSim
     //
     // The block "simulation.hoists", only written if there are any: int count, then in order of name the spec, whether the brake is on, and of
     // one with a node the work in hand, the pace, the node's id and its cycles so far, for how many steps there is still power and for how many ticks
-    // what is in the way counts without, and (since version 3) how many steps ago there last was power; of one with a crank (since version 2) what somebody lifts with it,
+    // what is in the way counts without, and (since version 3) how many steps ago there last was power and how many what fed it takes for a cycle; of one with a crank (since version 2) what somebody lifts with it,
     // before the brake, and at the end the work in hand and those ticks, if there is no node, and the pace of the crank. Where the movers are is in their own
     // block; whether the two agree is checked when both have been read (Simulation.CheckHoists), before the world is touched.
 
@@ -371,7 +371,7 @@ public sealed class HoistSim
             if (s.Node != null)
             {
                 w.Write(h.Paid); w.Write(h.Pace); w.Write(h.NodeId); w.Write(h.Seen);
-                w.Write(h.PowerLasts); w.Write(h.BlockLasts); w.Write(h.Without);
+                w.Write(h.PowerLasts); w.Write(h.BlockLasts); w.Write(h.Without); w.Write(h.Every);
             }
             if (s.Crank == 0) continue;
             if (s.Node == null) { w.Write(h.Paid); w.Write(h.BlockLasts); }
@@ -379,7 +379,7 @@ public sealed class HoistSim
         }
     }
 
-    internal sealed record Saved(HoistSpec Spec, bool Braked, long Paid, long Pace, int NodeId, long Seen, int PowerLasts, int BlockLasts, long HandPace, int Without);
+    internal sealed record Saved(HoistSpec Spec, bool Braked, long Paid, long Pace, int NodeId, long Seen, int PowerLasts, int BlockLasts, long HandPace, int Without, int Every);
 
     internal static InvalidDataException Damaged(string what) => new($"World file has a damaged hoist block: {what}");
 
@@ -403,14 +403,14 @@ public sealed class HoistSim
             if (all.Count > 0 && StringComparer.Ordinal.Compare(all[^1].Spec.Name, spec.Name) >= 0) throw Damaged("names out of order");
             if (!movers.Add(spec.Mover) || spec.Other != null && !movers.Add(spec.Other)) throw Damaged("a mover on two ropes");
             if (spec.Node != null && !nodes.Add(spec.Node)) throw Damaged("a node that turns two of them");
-            var saved = new Saved(spec, Flag(), 0, 0, -1, 0, 0, 0, 0, MostPowerLasts);
+            var saved = new Saved(spec, Flag(), 0, 0, -1, 0, 0, 0, 0, MostPowerLasts, 0);
             if (spec.Node != null) saved = saved with { Paid = r.ReadInt64(), Pace = r.ReadInt64(), NodeId = r.ReadInt32(), Seen = r.ReadInt64(), PowerLasts = r.ReadInt32(), BlockLasts = r.ReadInt32() };
-            // (Before, only how long it still lasts was kept. While it does, the next step counts from now.)
-            if (spec.Node != null) saved = saved with { Without = version >= 3 ? r.ReadInt32() : saved.PowerLasts > 0 ? 0 : MostPowerLasts };
+            // (Before, only how long it still lasts was kept. That goes on from there.)
+            if (spec.Node != null) saved = version >= 3 ? saved with { Without = r.ReadInt32(), Every = r.ReadInt32() } : saved with { Without = saved.PowerLasts > 0 ? 0 : MostPowerLasts, Every = saved.PowerLasts };
             else if (spec.Crank > 0) saved = saved with { Paid = r.ReadInt64(), BlockLasts = r.ReadInt32() };
             if (spec.Crank > 0) saved = saved with { HandPace = r.ReadInt64() };
             if (saved.Paid is < 0 or > MaxPaid || saved.Pace is < 0 or > MoverSpec.MaxSpeed * 60L || saved.HandPace is < 0 or > MoverSpec.MaxSpeed * 60L || saved.NodeId < -1 || saved.Seen < 0) throw Damaged("what the shaft or the crank has done");
-            if (saved.PowerLasts is < 0 or > MostPowerLasts || saved.BlockLasts is < 0 or > MoverSim.BlockLasts || saved.Without is < 0 or > MostPowerLasts) throw Damaged("how long there is still power");
+            if (saved.PowerLasts is < 0 or > MostPowerLasts || saved.BlockLasts is < 0 or > MoverSim.BlockLasts || saved.Without is < 0 or > MostPowerLasts || saved.Every is < 0 or > MostPowerLasts) throw Damaged("how long there is still power");
             all.Add(saved);
         }
         if (r.BaseStream.Position != r.BaseStream.Length) throw Damaged("more than there should be");
@@ -429,7 +429,7 @@ public sealed class HoistSim
             foreach (var s in state)
                 _hoists.Add(s.Spec.Name, new Hoist(this, s.Spec)
                 {
-                    Braked = s.Braked, Paid = s.Paid, Pace = s.Pace, NodeId = s.NodeId, Seen = s.Seen, PowerLasts = s.PowerLasts, BlockLasts = s.BlockLasts, HandPace = s.HandPace, Without = s.Without,
+                    Braked = s.Braked, Paid = s.Paid, Pace = s.Pace, NodeId = s.NodeId, Seen = s.Seen, PowerLasts = s.PowerLasts, BlockLasts = s.BlockLasts, HandPace = s.HandPace, Without = s.Without, Every = s.Every,
                 });
             Link();
         };

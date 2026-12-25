@@ -103,6 +103,8 @@ public sealed class Hoist
     internal int PowerLasts;
     /// <summary>How many steps ago there last was some. That is kept while the winch is off or its wire cut, so that it goes on as before when it is not.</summary>
     internal int Without = HoistSim.MostPowerLasts;
+    /// <summary>How many steps the slowest of those that fed the wire then takes from one cycle to the next.</summary>
+    internal int Every;
     /// <summary>For how many ticks without power what is in the way still counts.</summary>
     internal int BlockLasts;
 

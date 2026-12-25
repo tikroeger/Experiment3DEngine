@@ -135,30 +135,70 @@ public class HoistFixTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>What feeds the wire goes, and something slow that gives nothing stays or comes: that is no power, and does not make it last longer.</summary>
+    [Theory]
+    [InlineData("nothing")]
+    [InlineData("starved")]
+    [InlineData("hardly open")]
+    [InlineData("starved, later")]
+    public void WhatGivesNothingKeepsNothingUp(string beside)
+    {
+        bool later = beside == "starved, later";
+        var (sim, h, _, source) = Electric(later ? 30 : 1, later ? 1 : 10);
+        var nets = sim.Networks;
+        NetworkNode? idle = null;
+        if (beside != "nothing")
+        {
+            // Of coal that nobody brings, or so little open that its first unit is hours away.
+            var def = beside == "hardly open" ? new NetworkNodeDef("idle", 1, NetworkPortDef.Out(PlantKit.Power, 1)) { Period = 30 }
+                : new NetworkNodeDef("idle", 1, NetworkPortDef.Intake("coal", 1), NetworkPortDef.Out(PlantKit.Power, 1)) { Period = 600 };
+            idle = nets.AddNode(nets.Catalog.AddNode(def), new(3, 1, 15));
+            if (beside == "hardly open") idle.Opening = 1;
+            idle.Enabled = !later;
+        }
+        Run(sim, 1200);
+        Until(sim, () => source.LastCycles > 0, 400);
+        Assert.True(sim.Hoists.CanGo(h, 1, 0));
+        source.Enabled = false;
+        int yes = 0, last = 0;
+        for (int t = 1; t <= 12_000; t++)
+        {
+            if (later && t == 3000) idle!.Enabled = true;
+            sim.Step();
+            if (!sim.Hoists.CanGo(h, 1, 0)) continue;
+            yes++;
+            last = t;
+        }
+        output.WriteLine($"yes for {yes} ticks, the last time in tick {last}");
+        Assert.Equal(0, idle?.TotalCycles ?? 0);
+        Assert.Equal(yes, last); // once it is no, it stays so
+        Assert.InRange(last, 54, later ? 186 : 66);
+    }
+
     /// <summary>A block as it was written before it said how long ago there was power.</summary>
     [Theory]
-    [InlineData(1, 7, 0)]
-    [InlineData(2, 7, 0)]
-    [InlineData(2, 0, 6000)]
-    [InlineData(3, 7, 43)]
-    public void AnOlderBlockIsRead(int version, int lasts, int without)
+    [InlineData(1, 7, 0, 7)]
+    [InlineData(2, 7, 0, 7)]
+    [InlineData(2, 0, 6000, 0)]
+    [InlineData(3, 7, 43, 50)]
+    public void AnOlderBlockIsRead(int version, int lasts, int without, int every)
     {
-        var saved = Assert.Single(HoistSim.Read(new BinaryReader(new MemoryStream(Block(version, lasts, 43))), version));
-        Assert.Equal((lasts, 5, without, 11L), (saved.PowerLasts, saved.BlockLasts, saved.Without, saved.Paid));
+        var saved = Assert.Single(HoistSim.Read(new BinaryReader(new MemoryStream(Block(version, lasts, 43, 50))), version));
+        Assert.Equal((lasts, 5, without, every, 11L), (saved.PowerLasts, saved.BlockLasts, saved.Without, saved.Every, saved.Paid));
     }
 
     [Fact]
     public void ADamagedOneIsNot()
     {
-        foreach (int without in new[] { -1, 6001 })
-            Assert.Throws<InvalidDataException>(() => HoistSim.Read(new BinaryReader(new MemoryStream(Block(3, 7, without))), 3));
-        byte[] good = Block(3, 7, 6000);
+        foreach (var (without, every) in new[] { (-1, 1), (6001, 1), (1, -1), (1, 6001) })
+            Assert.Throws<InvalidDataException>(() => HoistSim.Read(new BinaryReader(new MemoryStream(Block(3, 7, without, every))), 3));
+        byte[] good = Block(3, 7, 6000, 6000);
         Assert.Single(HoistSim.Read(new BinaryReader(new MemoryStream(good)), 3));
         for (int n = 0; n < good.Length; n++)
             Assert.True(Record.Exception(() => HoistSim.Read(new BinaryReader(new MemoryStream(good[..n])), 3)) is EndOfStreamException or InvalidDataException, $"cut at {n}");
     }
 
-    private static byte[] Block(int version, int lasts, int without)
+    private static byte[] Block(int version, int lasts, int without, int every)
     {
         var file = new MemoryStream();
         var w = new BinaryWriter(file);
@@ -167,7 +207,7 @@ public class HoistFixTests(ITestOutputHelper output)
         if (version >= 2) w.Write(0L);
         w.Write(false);
         w.Write(11L); w.Write(2L); w.Write(4); w.Write(9L); w.Write(lasts); w.Write(5);
-        if (version >= 3) w.Write(without);
+        if (version >= 3) { w.Write(without); w.Write(every); }
         return file.ToArray();
     }
 

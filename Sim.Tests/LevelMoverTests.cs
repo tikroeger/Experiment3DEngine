@@ -22,6 +22,8 @@ public class LevelMoverTests
         var defs = EntityDefTable.CreateDefault();
         defs.Add(new EntityDef("lever") { Verbs = new VerbDef[] { new(HoistSim.BrakeVerb, 0.2, 1) } });
         defs.Add(new EntityDef("crank") { BlocksMovement = true, Verbs = new VerbDef[] { new(HoistSim.CrankVerb, 0.5, 1) } });
+        defs.Add(defs["crank"] with { Name = "windlass", Verbs = new VerbDef[] { new(HoistSim.CrankVerb, 0.5, 1), new(HoistSim.BrakeVerb, 0.2, 1) } });
+        defs.Add(defs["crank"] with { Name = "crank of m", Properties = new Dictionary<string, EntityValue> { ["hoist"] = "m" } });
         defs.Add(new EntityDef("button") { Verbs = new VerbDef[] { new(MoverSim.CallVerb, 0.2, 1) } });
         return defs;
     }
@@ -176,10 +178,28 @@ public class LevelMoverTests
         Wrong("object crank 3,1,2 hoist=@m\nobject hoist 6,1,2 name=m up=5", "object crank at 3,1,2 (line 8): ", "the hoist 'm' has no crank= that it could turn");
         Wrong("object hoist 6,1,2 name=m up=5 crank=false node=w\nobject crank 3,1,2 hoist=@m stop=up", "object crank at 3,1,2 (line 9): ", "the hoist 'm' has no crank= that it could turn");
         Wrong("object hoist 6,1,2 name=m up=5 crank=0\nobject crank 3,1,2 hoist=@m", "object crank at 3,1,2 (line 9): ", "the hoist 'm' has no crank= that it could turn");
+        // One that names a mover, or nothing.
+        Wrong("object crank 3,1,2 hoist=@m\nobject mover 6,1,2 name=m up=5", "object crank at 3,1,2 (line 8): ", "hoist=m names a mover, not a hoist");
+        Wrong("object mover 6,1,2 name=m up=5\nobject hoist 6,1,2 name=h mover=@m crank=true\nobject crank 3,1,2 hoist=@m", "object crank at 3,1,2 (line 10): ", "hoist=m names a mover, not a hoist");
+        Wrong("object hoist 6,1,2 name=m up=5 crank=true\nobject crank 3,1,2", "object crank at 3,1,2 (line 9): ", "a crank needs hoist=");
         // What a reference points at is seen when the file is read, by line and column.
         var e = Assert.Throws<LevelFormatException>(() => Read("object button 3,1,2 mover=@lift"));
         Assert.Equal(("test.level", 8), (e.File, e.Line));
         Assert.Contains("'@lift' refers to nothing", e.Message);
+    }
+
+    /// <summary>What is a lever as well may stand at a hoist that has no crank; a type may say itself which hoist it is for; and what a game means by "crank" is its own affair.</summary>
+    [Fact]
+    public void CranksThatAreNoMistake()
+    {
+        Assert.Single(Build("object hoist 6,1,2 name=m up=5 braked=true\nobject windlass 3,1,2 hoist=@m").Hoists.All);
+        Assert.Single(Build("object hoist 6,1,2 name=m up=5 crank=true\nobject \"crank of m\" 3,1,2").Hoists.All);
+        Assert.Single(Build("object mover 6,1,2 name=x up=5\nobject hoist 9,1,2 name=m mover=@x crank=true\nobject crank 3,1,2 hoist=@m").Hoists.All);
+        var level = Read("object hoist 6,1,2 name=m up=5\nobject crank 3,1,2");
+        var sim = Sim(level.World);
+        sim.Verbs.Register(HoistSim.CrankVerb, (_, _, _, _) => true);
+        Assert.Empty(LevelPlant.Spawn(sim, level, others: LevelMovers.Register(LevelNetworks.Register(new(), sim), sim)));
+        Assert.Single(sim.Hoists.All);
     }
 
     private static void Wrong(string text, string where, string what)

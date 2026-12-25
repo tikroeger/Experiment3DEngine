@@ -172,22 +172,26 @@ public sealed partial class NetworkSim
     /// Of a wire: how many steps the slowest machine on it that is switched on and open takes from one cycle to the next, whether it feeds it just now or not; 0 if there
     /// is none. In between it may seem that there is nothing.
     /// </param>
-    internal int SupplyAt(NetworkNode node, int port, out int every)
+    /// <param name="fed">The same of those that feed it just now.</param>
+    internal int SupplyAt(NetworkNode node, int port, out int every, out int fed)
     {
-        every = 0;
+        (every, fed) = (0, 0);
         Settle();
         if (_orderDirty) RebuildOrder();
         if (node.Segs[port] < 0 || _segs[node.Segs[port]] is not { } seg) return 0;
         if (_nets[seg.Net] is not { Spins: false, Fluid: null } wire) return ReadingAt(node, port);
-        bool fed = wire.Content > 0;
+        bool any = wire.Content > 0;
         for (int i = wire.OutStart; i < wire.InStart; i++)
         {
             var (feeds, p) = (_order[i].Node, _order[i].Port);
             if (!feeds.Enabled) continue;
-            if (i < wire.StoStart) every = Math.Max(every, StepsForOne(feeds));
-            fed |= feeds.Levels[p] > 0 || i < wire.StoStart && feeds.LastCycles > 0;
+            int steps = i < wire.StoStart ? StepsForOne(feeds) : 0;
+            every = Math.Max(every, steps);
+            if (feeds.Levels[p] == 0 && (i >= wire.StoStart || feeds.LastCycles == 0)) continue;
+            any = true;
+            fed = Math.Max(fed, steps);
         }
-        return fed ? 1000 : 0;
+        return any ? 1000 : 0;
     }
 
     /// <summary>Is what a port sits on one that neither turns nor holds a substance? False if there is nothing.</summary>
