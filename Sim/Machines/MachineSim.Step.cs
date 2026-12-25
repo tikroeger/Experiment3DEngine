@@ -164,8 +164,8 @@ public sealed partial class MachineSim
     private void ReadNode(Machine m)
     {
         var node = m.NodeFound!;
-        if (node.LastCycles > 0 || node.Speed > 0) { SetStatus(m, MachineStatus.Runs); return; } // (a slow one has steps without a cycle)
-        if (node.Def.MaxCycles == 0 || node.Throttle == 0 || node.Opening == 0) { SetStatus(m, MachineStatus.Idle); return; }
+        if (node.LastCycles > 0) { SetStatus(m, MachineStatus.Runs); return; }
+        if (node.Def.MaxCycles == 0 || node.Throttle == 0) { SetStatus(m, MachineStatus.Idle); return; }
         if (node.TooCold) { SetStatus(m, MachineStatus.Waits, "heat"); return; }
         var ports = node.Def.Ports;
         for (int p = 0; p < ports.Count; p++)

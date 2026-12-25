@@ -566,9 +566,8 @@ public sealed partial class MachineSim
             Enable(m);
             return;
         }
-        // (A node keeps its priority, throttle, opening, name and what governs it when it is only shifted.)
+        // (A node keeps its priority and throttle when it is only shifted.)
         var before = m.NodeFound;
-        var governed = before == null ? null : _networks().Controls.Where(c => c.Node == before).ToArray();
         if (m.Joined) Leave(m, gone: false);
         if (!stands)
         {
@@ -580,9 +579,6 @@ public sealed partial class MachineSim
         {
             _networks().SetPriority(node, before.Priority);
             node.Throttle = before.Throttle;
-            node.Opening = before.Opening;
-            node.Name = before.Name;
-            foreach (var c in governed!) _networks().AddControl(c.Gauge, node, c.Target, c.Band, c.OpensAbove).Enabled = c.Enabled;
         }
         if (m.Status == MachineStatus.Away) SetStatus(m, MachineStatus.Idle);
     }
