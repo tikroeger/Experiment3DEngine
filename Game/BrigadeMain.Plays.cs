@@ -50,6 +50,10 @@ public partial class BrigadeMain
 
         // The first orders, all while time stands still.
         if (!_paused || _game.Seconds > 1) throw new InvalidOperationException("time does not wait for the first orders");
+        await Press(Key.Key1);
+        Advised("Jory: click the brass nozzle", "Press 2 for Pell, then click the red hydrant", "Press 3 for Magda, then press O", "Press 4 for Finn, then click the house");
+        await Press(Key.Key2);
+        Advised("Press 1 for Jory, then click the brass nozzle", "Pell: click the red hydrant");
         await ClickGround(0, _game.NozzleCell);
         if (_game.People[0].Task.Kind != TaskKind.Nozzle) throw new InvalidOperationException("Jory does not go for the nozzle");
         if (!await ClickThing(1, _game.Find("hydrant_1")!, "connect")) throw new InvalidOperationException("the mouse cannot find the hydrant");
@@ -95,6 +99,13 @@ public partial class BrigadeMain
         if (_missed * 5 > _done) throw new InvalidOperationException($"{_missed} orders could not be given by hand, {_done} could");
         GD.Print(r);
         await AnotherTry();
+    }
+
+    /// <summary>The list of first orders says who has to be chosen, and only as long as they are not.</summary>
+    private void Advised(params string[] lines)
+    {
+        string advice = BrigadeAdvice.FirstOrders(_game, _selected, _paused);
+        foreach (string line in lines) if (!advice.Contains(line, StringComparison.Ordinal)) throw new InvalidOperationException($"the list of first orders does not say '{line}': {advice}");
     }
 
     /// <summary>From the last sheet: the same night again, and it is the same.</summary>

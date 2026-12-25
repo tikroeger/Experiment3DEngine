@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Brigade;
 using Sim;
@@ -10,8 +11,25 @@ using static BrigadeHud;
 /// </summary>
 public static class BrigadeAdvice
 {
-    private static string Do(bool done, int who, string text) =>
-        $"{(done ? Tint(Good, "done ") : Tint(Gold, "  >   "))} {Tint(done ? Dim : BrigadeProps.CrewColors[who], text)}";
+    private static string Do(BrigadeGame game, IReadOnlyCollection<int> chosen, bool done, int who, string text) =>
+        $"{(done ? Tint(Good, "done ") : Tint(Gold, "  >   "))} {Tint(done ? Dim : BrigadeProps.CrewColors[who], done ? $"{game.People[who].Name}: {text}" : Tell(game.People[who], chosen, text))}";
+
+    /// <summary>
+    /// How to have somebody do a thing: "Press 2 for Pell, then click the red hydrant". An order goes to whoever is chosen, so that has to be said
+    /// first; if they alone are chosen already it is only "Pell: click the red hydrant".
+    /// </summary>
+    public static string Tell(Person who, IReadOnlyCollection<int> chosen, string what) =>
+        chosen.Count == 1 && chosen.Contains(who.Id) ? $"{who.Name}: {what}" : $"Press {who.Id + 1} for {who.Name}, then {what}";
+
+    /// <summary>
+    /// Who could best be told to do something now: with their hands free, whoever is chosen already before the others, then those who have
+    /// nothing to do, then in the order given. Null if there is nobody.
+    /// </summary>
+    private static Person? Free(BrigadeGame game, IReadOnlyCollection<int> chosen, params int[] order) => order.Select(i => game.People[i])
+        .Where(p => p.OnFeet && p != game.Holder && p.Carrying < 0 && game.Residents.All(r => r.Leader != p.Id))
+        .OrderByDescending(p => chosen.Count == 1 && chosen.Contains(p.Id)).ThenByDescending(Idle).FirstOrDefault();
+
+    private static bool Idle(Person p) => p.Task.Kind == TaskKind.None && p.Way.Count == 0;
 
     /// <summary>Have the first orders been given? Then they are not shown any more.</summary>
     public static bool FirstDone(BrigadeGame game) => Nozzle(game) && Hydrant(game) && Hatch(game) && Search(game);
@@ -22,12 +40,12 @@ public static class BrigadeAdvice
     private static bool Hatch(BrigadeGame game) => game.Find("skylight") is not { IsOpen: false } || Asked(game, TaskKind.Hatch);
     private static bool Search(BrigadeGame game) => game.Searched.Count > 0 || Asked(game, TaskKind.Search) || Asked(game, TaskKind.Force) || Asked(game, TaskKind.Take) || game.Residents.Any(r => r.Leader >= 0 && r.Leader < 4);
 
-    public static string FirstOrders(BrigadeGame game, bool stopped) =>
+    public static string FirstOrders(BrigadeGame game, IReadOnlyCollection<int> chosen, bool stopped) =>
         Tint(Gold, "FIRST ORDERS") + Tint(Dim, stopped ? "   time stands still" : "") + "\n"
-        + Do(Nozzle(game), 0, "1  Jory: click the brass nozzle behind the engine") + "\n"
-        + Do(Hydrant(game), 1, "2  Pell: click the red hydrant (the tank is soon empty)") + "\n"
-        + Do(Hatch(game), 2, "3  Magda: press O, the hatch over the stairs lets the smoke out") + "\n"
-        + Do(Search(game), 3, "4  Finn: click the house to look inside, then a room and F to search it")
+        + Do(game, chosen, Nozzle(game), 0, "click the brass nozzle behind the engine") + "\n"
+        + Do(game, chosen, Hydrant(game), 1, "click the red hydrant (the tank is soon empty)") + "\n"
+        + Do(game, chosen, Hatch(game), 2, "press O: the hatch over the stairs lets the smoke out") + "\n"
+        + Do(game, chosen, Search(game), 3, "click the house to look inside, put the mouse on a room and press F to search it")
         + Tint(Bad, $"\nLeave the door of the burning flat shut ({Burning(game)}) until the hatch is open and the hose is before it.")
         + (stopped ? $"\n{Tint(FirstDone(game) ? Good : Dim, "Space  lets time run")}" : "");
 
@@ -48,27 +66,40 @@ public static class BrigadeAdvice
     }
 
     /// <summary>The most pressing thing, or "".</summary>
-    public static string Next(BrigadeGame game)
+    public static string Next(BrigadeGame game, IReadOnlyCollection<int> chosen)
     {
         if (game.Over) return "";
-        if (game.Crew.FirstOrDefault(c => c.State == PersonState.Down) is { } down)
-            return $"{down.Name} is down. Choose somebody else and click {down.Name}: they can still be carried out.";
+        if (game.Crew.FirstOrDefault(c => c.State == PersonState.Down && !game.Outside(c.Cell) && !Fetched(game, c)) is { } down)
+            return $"{down.Name} is down, {game.PlaceLabel(down.Cell)}! " + (Free(game, chosen, 3, 2, 1, 0) is { } carrier
+                ? $"{Tell(carrier, chosen, $"click {down.Name}")}: they can still be carried out." : "They can still be carried out by somebody whose hands are free (G puts down).");
         foreach (var p in game.Crew)
-            if (p.OnFeet && game.Breath(p) < 40 && game.Mask(p) == 0 && game.DangerAt(p.Cell).Smoke >= 40)
-                return $"{p.Name} is running out of breath. {p.Id + 1}, then L: out to the engine. Air comes back there.";
-        if (!game.OnHydrant && game.Tank < 20 && !Asked(game, TaskKind.Hydrant)) return "The tank is nearly empty. Choose somebody and click the red hydrant.";
+            if (p.OnFeet && game.Breath(p) < 40 && game.Mask(p) == 0 && game.DangerAt(p.Cell).Smoke >= 40 && !(p.Way.Count > 0 && game.Outside(p.Way[^1])))
+                return $"{p.Name} is running out of breath. {Tell(p, chosen, "press L")}: out to the engine. Air comes back there.";
+        if (!game.OnHydrant && game.Tank < 20 && !Asked(game, TaskKind.Hydrant) && Free(game, chosen, 1, 3, 2, 0) is { } hand)
+            return $"The tank is nearly empty. {Tell(hand, chosen, "click the red hydrant in the street")}.";
         if (game.Crew.Any(c => c.OnFeet && game.DangerAt(c.Cell).Creaks)) return "The floor that flickers red is about to fall. Get off it!";
-        if (OpenToTheFire(game) is { } open) return $"The burning flat stands open to the stairs, {game.DoorPlace(open)}. Choose somebody and click its door: shut, it holds the smoke back.";
+        if (OpenToTheFire(game) is { } open)
+            return $"The burning flat stands open to the stairs, {game.DoorPlace(open)}. "
+                + (Free(game, chosen, 2, 3, 1, 0) is { } near ? $"{Tell(near, chosen, "click its door")}: shut, it holds the smoke back." : "Shut, its door holds the smoke back.");
         if (HotDoor(game) is { } hot)
             return $"Hot door, {game.DoorPlace(hot)}: fire behind it. Shut, it holds for minutes. Open it only with the hose in front.";
-        if (game.Residents.FirstOrDefault(r => !r.Out && r.Found && r.Leader < 0 && r.State != PersonState.Carried && game.Crew.All(c => c.Task.Kind != TaskKind.Take || c.Task.Target != r.Id)) is { } waits
-            && game.Crew.Any(c => c.Id > 1 && c.OnFeet && c.Task.Kind == TaskKind.None && c.Way.Count == 0))
-            return $"{waits.Name} waits for help, {game.PlaceLabel(waits.Cell)}. Choose Magda or Finn and click {waits.Name}.";
-        if (game.Holder is { } holder && !game.Spraying && holder.Way.Count == 0 && !game.Outside(holder.Cell)) return $"{holder.Name} has the nozzle: a right click on something that burns sends the water there.";
-        if (game.Holder is { } waiting && game.Outside(waiting.Cell) && waiting.Way.Count == 0 && !game.Spraying) return $"Send {waiting.Name} up the stairs with the hose, to where flames can be seen, then right click them.";
+        if (game.Residents.FirstOrDefault(r => !r.Out && r.Found && r.Leader < 0 && r.State != PersonState.Carried && !Fetched(game, r)) is { } waits
+            && Free(game, chosen, 3, 2) is { } fetcher && Idle(fetcher))
+        {
+            // Only who is seen can be clicked on; for the others there is the room.
+            string how = game.InSight(waits) ? $"click {waits.Name}" : game.RoomAt(waits.Cell) != null ? "put the mouse on that room and press F" : "click there";
+            return $"{waits.Name} waits for help, {game.PlaceLabel(waits.Cell)}. {Tell(fetcher, chosen, how)}.";
+        }
+        if (game.Holder is { } holder && !game.Spraying && holder.Way.Count == 0)
+            return game.Outside(holder.Cell)
+                ? $"The hose is wanted inside. {Tell(holder, chosen, "click a floor from which flames can be seen (R and V show the storeys), and there right click the flames")}."
+                : $"{holder.Name} has the nozzle. {Tell(holder, chosen, "right click something that burns")}: the water goes there.";
         if (game.CanEnd && game.Seconds > 60 && game.Residents.All(r => r.Out || !r.Found && !r.Reported)) return "The crew is outside. If you think that everybody is out: Enter ends the call.";
         return "";
     }
+
+    /// <summary>Has somebody been told to fetch them?</summary>
+    private static bool Fetched(BrigadeGame game, Person who) => game.Crew.Any(c => c.OnFeet && c.Task.Kind == TaskKind.Take && c.Task.Target == who.Id);
 
     private static Entity? HotDoor(BrigadeGame game) => game.World.Entities.All.FirstOrDefault(e => game.IsDoor(e) && !e.IsOpen
         && e.Get(BrigadeKeys.Felt).AsText == "hot" && game.Sim.Tick - e.Get(BrigadeKeys.FeltAt).AsNumber < 60 * 12);

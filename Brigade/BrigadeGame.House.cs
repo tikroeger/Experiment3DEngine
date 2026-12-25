@@ -194,6 +194,9 @@ public sealed partial class BrigadeGame
         }
     }
 
+    /// <summary>Does somebody of the crew see this person, or did a moment ago?</summary>
+    public bool InSight(Person p) => p.SeenAt >= 0 && WorldSteps - p.SeenAt < 12;
+
     public bool Sees(Person who, Int3 cell)
     {
         var eye = who.Cell + Int3.Up;
