@@ -121,9 +121,10 @@ public partial class OperaHud : Control
 
         (_hintBox, _hint) = TextBox(15, 0, 8);
         _hintBox.Visible = false;
-        (_lessonBox, _lesson) = TextBox(17, 520, 18, Gold);
-        _lessonBox.SetAnchorsPreset(LayoutPreset.CenterBottom);
-        (_lessonBox.OffsetLeft, _lessonBox.OffsetRight, _lessonBox.OffsetBottom, _lessonBox.OffsetTop) = (-280, 280, -110, -110);
+        (_lessonBox, _lesson) = TextBox(16, 250, 18, Gold);
+        // Beside the house, so that it covers nothing it speaks of.
+        _lessonBox.SetAnchorsPreset(LayoutPreset.BottomRight);
+        (_lessonBox.OffsetLeft, _lessonBox.OffsetRight, _lessonBox.OffsetBottom, _lessonBox.OffsetTop) = (-304, -14, -110, -110);
         _lessonBox.GrowVertical = GrowDirection.Begin;
         _lessonBox.Visible = false;
 
@@ -326,10 +327,11 @@ public partial class OperaHud : Control
         {
             var open = _game.InPlay.Where(k => k != Weak.Singer && _game.Forecast.CountAt(State.Act, _game.PlaceOf(k)) == 0).Select(k => Weak.Of(k).Name).ToArray();
             string list = open.Length <= 3 ? string.Join(", ", open) : string.Join(", ", open.Take(3)) + $" and {open.Length - 3} more";
-            return open.Length == 0 ? $"In act {State.Act + 1} everything is watched. Look at the other acts ({Key("Tab")}), or open the doors ({Key("Enter")})."
+            return open.Length == 0 ? $"In act {State.Act + 1} somebody will see each of the things It is after; only empty floor lies in the haze. Look at the other acts ({Key("Tab")}), or open the doors ({Key("Enter")})."
                 : $"In act {State.Act + 1} nobody will see {Tint(Blue, list)}. Where the haze lies, It can act.";
         }
         if (_game.Phase != Phase.Show) return "";
+        if (State.Held != null) return $"Time stands still. Read what it says on the right, then {Tint(Good, "click to go on")}.";
         if (_game.Looming is { } left)
             return Tint(Bad, $"{_game.Purpose.Looms}!  {left:0} s to put one of the things right" + (_game.Spares > 0 || _game.IsBroken(Weak.Singer) ? "." : ", and there is no spare part left."));
         if (_game.CanBind && _game.Stirring.Count == 0)
@@ -375,7 +377,7 @@ public partial class OperaHud : Control
         {
             var color = _game.Applause >= 62 ? Good : _game.Applause >= 45 ? Gold : Bad;
             text += $"\nApplause {Tint(color, $"{_game.Applause}")}  {Tint(color, new string('|', _game.Applause / 4))}\nGuests: {_game.Guests.Count(g => !g.Leaving)}\n"
-                + $"Spare parts tonight: {Tint(_game.Spares > 0 ? Good : Bad, _game.Spares.ToString())}\n{Tint(Dim, _game.Act switch { 1 => "A noise turns every head", 2 => "A noise turns only heads nearby", 3 => "Unlit places are not seen", _ => "Everybody looks about" })}";
+                + $"Spare parts tonight: {Tint(_game.Spares > 0 ? Good : Bad, _game.Spares.ToString())}\n{Tint(OperaModels.UsherColor.Lightened(0.35f), "In red: your ushers")}\n{Tint(Dim, _game.Act switch { 1 => "A noise turns every head", 2 => "A noise turns only heads nearby", 3 => "Unlit places are not seen", _ => "Everybody looks about" })}";
         }
         if (_game.RuledOut.Count > 0) text += "\n\n" + Tint(Dim, "It does not live in " + string.Join(", ", _game.RuledOut.Select(k => Relic.Of(k).Name)) + ".");
         text += "\n\n" + Tint(Dim, _game.Phase == Phase.Building ? "H help   F5 save   F9 load" : "V haze   H help   F5 save   F9 load");
@@ -425,10 +427,12 @@ public partial class OperaHud : Control
         + $"{Tint(Gold, "In the evening")}\n{Key("Left click")} on anything that can be watched, mended, lit or calmed: the nearest who is free goes. {Key("1 2 3")} choose who goes instead; then the floor can be clicked as well.\n"
         + $"{Key("L")} the lime light: every guest looks where you point it, for {OperaGame.LimeSeconds} seconds\n"
         + $"{Tint(Gold, "Gold rings")} are what the piece asks for: somebody has to be there in time, or the audience hisses\n"
+        + $"Dashed lines after a deed come from those who missed it: {Tint(Gold, "gold")} had turned round, {Tint(Violet, "violet")} had too little light, grey looked elsewhere. A line in the color of one of your people is their way\n"
+        + "Those in red are your ushers. The mouse over anything or anybody says what it is\n"
         + $"{Key("Space")} pause (orders can be given)     {Key("F")} faster     {Key("V")} haze on or off\n\n"
         + "When nothing is unseen, It makes a noise so that heads turn, or puts out a lamp nobody watches. In the quiet act a noise turns heads in the whole house, in the loud one only nearby. "
         + "Whoever is frightened three times leaves. A mirror shows It to those who look into it.\n"
-        + "While It rests, two things in the hall stir: one is what It is bound to, the other changes. Find out which before the last evening.\n\n"
+        + "While It rests, two things in the hall stir, with pale rings: one is what It is bound to, the other changes. Find out which before the last evening.\n\n"
         + $"{Key("W A S D")} move the view   {Key("Q E")} turn it   {Key("Z X")} tilt it   {Key("wheel")} nearer   {Key("Home")} back     {Key("F5")} save   {Key("F9")} load   {Key("F8")} start again"
         + GoOn("Click to go on"));
 
@@ -559,8 +563,8 @@ public partial class OperaHud : Control
                         if (n > 0) Text(at.X - font.GetStringSize(n.ToString(), fontSize: 13).X / 2, y + 15, n.ToString(), Good, 13);
                         else
                         {
-                            DrawCircle(at, 5.5f, dark > 0 ? Violet.Darkened(0.35f) : new Color(0.20f, 0.22f, 0.50f), antialiased: true);
-                            DrawArc(at, 5.5f, 0, Mathf.Tau, 20, dark > 0 ? Violet : Blue, 1.5f, true);
+                            string none = dark > 0 ? "dark" : "0";
+                            Text(at.X - font.GetStringSize(none, fontSize: 13).X / 2, y + 15, none, dark > 0 ? Violet : Blue, 13);
                         }
                     }
                 }
@@ -572,11 +576,17 @@ public partial class OperaHud : Control
                     else if (cue.Cue != null) Text(160, y + 15, $"needed: {cue.Left:0} s", Gold, 12);
                     else if (broken) Text(160, y + 15, guard?.Done > 0 ? "being mended" : "done", Bad, 12);
                     else if (guard != null) Text(160, y + 15, guard.First, OperaModels.HandColors[guard.Index], 12);
-                    if (sign || broken || key == Weak.Singer) continue;
+                    if (sign || broken) continue;
+                    if (key == Weak.Singer)
+                    {
+                        bool stage = Game.Act > 0, seen = Game.WhoSees(key) != null;
+                        Text(212, y + 15, stage ? "on stage" : seen ? "seen" : "alone", stage || seen ? Good : Blue, 12);
+                        continue;
+                    }
                     int eyes = Hud.EyesOn(Game.PlaceOf(key));
                     var there = new Vector2(252, y + High / 2f);
                     if (eyes > 0) Text(there.X - font.GetStringSize(eyes.ToString(), fontSize: 13).X / 2, y + 15, eyes.ToString(), Good, 13);
-                    else DrawArc(there, 5.5f, 0, Mathf.Tau, 20, Blue, 1.5f, true);
+                    else Text(there.X - font.GetStringSize("0", fontSize: 13).X / 2, y + 15, "0", Blue, 13);
                 }
             }
         }

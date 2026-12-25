@@ -147,14 +147,33 @@ public partial class OperaMain
         if (_tool == Tool.Wall) return HoverWall();
         if (_tool != Tool.None) return HoverBuild();
         if (_onThing is { } key) return AboutThing(key);
-        if (_cell is not { } cell) return "";
+        if (_cell is not { } cell) return Named();
         var forecast = _game.Forecast;
         int n = forecast.CountAt(_act, cell), dark = forecast.DarkAt(_act, cell);
         _marks.ShowWatchers(cell, _act);
-        return n > 0 ? $"{Eyes(n)} here in act {_act + 1}\n{Small(_game.RoomAt(cell))}"
+        string what = Named() is { Length: > 0 } name ? name + "\n" : "";
+        return what + (n > 0 ? $"{Eyes(n)} here in act {_act + 1}\n{Small(_game.RoomAt(cell))}"
             : dark > 0 ? $"{Tint(OperaHud.Violet, $"{dark} look here, but it is too dark in act {_act + 1}")}\n{Small("a lamp would help")}"
-            : $"{Tint(OperaHud.Blue, $"Nobody will see this in act {_act + 1}")}\n{Small(_game.RoomAt(cell))}";
+            : $"{Tint(OperaHud.Blue, $"Nobody will see this place in act {_act + 1}")}\n{Small(_game.RoomAt(cell))}");
     }
+
+    /// <summary>What a thing under the mouse is, if it is one of those that are built or that It may live in; "" for others.</summary>
+    private string Named()
+    {
+        if (_onEntity is not { } e) return "";
+        if (e.Get(OperaKeys.Relic).AsText is { Length: > 0 } relic) return $"[b]{Capital(Relic.Of(relic).Name)}[/b]";
+        return e.Def.Name switch
+        {
+            OperaDefs.Mirror => $"[b]A tall mirror[/b]\n{Small("who looks into it sees round the corner")}",
+            OperaDefs.Post => $"[b]An usher's post[/b]\n{Small("somebody in red will stand here and watch")}",
+            OperaDefs.Lamp or OperaDefs.Seat => $"[b]{OperaHud.TitleOf(e.Def.Name)}[/b]",
+            _ => "",
+        };
+    }
+
+    /// <summary>Who somebody of the house or of the audience is.</summary>
+    private string Named(Agent a) => UsherOf(a) != null ? $"[b]One of your ushers[/b]  {Small("watches")}"
+        : GuestOf(a) is { Patron: false } g ? $"[b]A guest in row {OperaGame.RowOf(g.Seat)}[/b]" : "[b]The patron's party[/b]";
 
     private static string Eyes(int n) => Tint(OperaHud.Good, n == 1 ? "1 person will see" : $"{n} people will see");
 
@@ -277,7 +296,7 @@ public partial class OperaMain
         if (_pointer.Person?.Agent is { } guest && (GuestOf(guest) != null || UsherOf(guest) != null))
         {
             int fright = GuestOf(guest)?.Fright ?? UsherOf(guest)!.Fright;
-            return Goes(guest.Cell, "Calm them down hereabouts") + (fright > 0 ? "\n" + Tint(OperaHud.Gold, $"frightened {fright} of {OperaGame.Enough} times; then they leave") : "");
+            return Named(guest) + "\n" + Goes(guest.Cell, "Calm them down hereabouts") + (fright > 0 ? "\n" + Tint(OperaHud.Gold, $"frightened {fright} of {OperaGame.Enough} times; then they leave") : "");
         }
         if (_chosen is { } who && _cell is { } cell)
         {
@@ -286,7 +305,7 @@ public partial class OperaMain
             _cursor.Color = OperaModels.HandColors[who];
             return $"{_game.Hands[who].First}: stand here and watch";
         }
-        return "";
+        return Named();
     }
 
     private string OrderAt(string key)

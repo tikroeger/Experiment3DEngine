@@ -128,7 +128,8 @@ public partial class OperaMarks : Control
                 Tag(at + new Vector2(0, -42), Weak.Of(key).Cue, OperaHud.Gold);
             }
         }
-        if (pointed) Tag(at + new Vector2(0, 26), Weak.Of(key).Name, OperaHud.Paper);
+        // Above it: below stands what a click would do.
+        if (pointed) Tag(at + new Vector2(0, Game.Cues.Any(c => c.Cue.Thing == key) ? -68 : -34), Weak.Of(key).Name, OperaHud.Paper);
     }
 
     /// <summary>An eye, open so far.</summary>
@@ -222,7 +223,7 @@ public partial class OperaMarks : Control
             {
                 float beat = (float)(Now * 0.8 % 1);
                 DrawArc(at, 10 + 16 * beat, 0, Mathf.Tau, 32, new Color(0.70f, 0.95f, 1f, 0.9f * (1 - beat)), 2, true);
-                if (Game.CanBind) Tag(at + new Vector2(0, 30), "stirs", new Color(0.70f, 0.95f, 1f));
+                Tag(at + new Vector2(0, 30), "stirs", new Color(0.70f, 0.95f, 1f), Game.CanBind ? 14 : 12);
             }
             if (known && Game.EveningIndex == Evening.All.Count - 1) Tag(at + new Vector2(0, 30), "not this", OperaHud.Dim, 12);
         }

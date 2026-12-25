@@ -382,7 +382,7 @@ public partial class OperaMain : Node3D
     private void ShowOverlays(double delta)
     {
         float beat = 0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 700f);
-        _unseen.Strength = _game.Phase == Phase.Building ? 0.78f + 0.22f * beat : 0.62f;
+        _unseen.Strength = _game.Phase == Phase.Building ? 0.78f + 0.22f * beat : 0.80f;
         if (_game.Phase == Phase.Building)
         {
             var forecast = _game.Forecast;
