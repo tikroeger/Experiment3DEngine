@@ -74,6 +74,7 @@ public partial class TideMain
     {
         var root = GetViewport().GetViewportRid();
         if (_frames == 1) RenderingServer.ViewportSetMeasureRenderTime(root, true);
+        NoteRedraw();
         long now = Stopwatch.GetTimestamp();
         if (_frameBegan != 0)
         {
@@ -94,12 +95,40 @@ public partial class TideMain
             GD.Print($"... {_nextWord / 1000 - 10} s: frame {_frames}, game at {_game.Seconds:0} s {_game.Sim.Mode}, {_doing}; ms a frame {Of("WHOLE FRAME")}, card {Of("draw, graphics card")}, rules {Of("the rules, a step")}, world view {Of("node WorldView")}, hover {Of("own: hover")}");
             _told = _frames;
         }
+        // A wrong name's leap of the sea, without the name.
+        if (_frames == 60 && OS.GetCmdlineUserArgs().Contains("--leap"))
+            typeof(Tide.TideGame).GetMethod("LeapUp", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(_game, null);
         if (_play != "" || _frames < _measure + 60) return;
         PrintTimes();
         GetTree().Quit();
     }
 
     private readonly List<(double Ms, string Text)> _slow = new();
+
+    // What it takes to draw a moving sea anew: from the frame in which its surface was seen to have moved until nothing is rebuilt any more.
+    private int _redraws, _redrawnChunks, _redrawFrames, _longestRedraw, _redrawing = -1, _seaSeen;
+    private double _redrawMs;
+
+    private void NoteRedraw()
+    {
+        int sea = _game.World.GetFill(new Int3(1, (int)System.Math.Ceiling(_game.SeaLevel) - 1, 0)).Amt;
+        if (_frames <= 60)
+        {
+            _seaSeen = sea;
+            return;
+        }
+        if (sea != _seaSeen)
+        {
+            (_seaSeen, _redrawing) = (sea, 0);
+            _redraws++;
+        }
+        if (_redrawing < 0) return;
+        _redrawnChunks += _view.LastRebuilt;
+        _redrawMs += _view.LastFrameMs;
+        _redrawFrames++;
+        _longestRedraw = Math.Max(_longestRedraw, ++_redrawing);
+        if (_view.LastRebuilt == 0 && _redrawing > 8) _redrawing = -1;
+    }
 
     private void PrintTimes()
     {
@@ -114,6 +143,9 @@ public partial class TideMain
             if (list.Count > 0) GD.Print($"{part,-28} mean {list.Average(),7:0.000}   middle {list[list.Count / 2],7:0.000}   95% {list[list.Count * 95 / 100],7:0.000}   worst {list[^1],7:0.000}");
         }
         foreach (var (_, text) in _slow.OrderByDescending(f => f.Ms).Take(25)) GD.Print(text);
+        if (_redraws > 0)
+            GD.Print($"the sea's surface moved {_redraws} times: {_redrawnChunks} chunks built anew in {_redrawMs:0} ms, {(double)_redrawnChunks / _redraws:0.0} chunks and {_redrawMs / _redraws:0.0} ms each time, "
+                + $"{_redrawMs / Math.Max(_redrawnChunks, 1):0.00} ms a chunk; spread over {_redrawFrames} frames, at most {_longestRedraw} for one");
         GD.Print($"{_slow.Count} of {_frames} frames took more than 20 ms");
     }
 }

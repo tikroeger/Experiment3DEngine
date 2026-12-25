@@ -1249,7 +1249,7 @@ One evening in Tern House, a house on a tidal rock. The sea climbs through it fl
 
 **The riddle** (`Puzzle.cs`, `Lore.cs`). The seed picks one of 64 answers and ten true clues. Any nine of them leave only the answer, most ways to pick seven do, no three do. A clue rules one out, tells a trait two of four share, or ties two questions together. The notebook crosses out only what a clue says outright.
 
-**The water** (`TideGame.Water.cs`). The engine's water does not rise by itself, so one place wells up all water that hangs together with the sea to the sea's level. The sea reaches the ground floor after 5:15, upstairs after 13:20. Under a ceiling a room is filled to 252 of 255: water as high as the floor above would show through it, and from a difference of 4 on the full sea beside the room would flow in for ever, with whole chunks meshed anew all the time.
+**The water** (`TideGame.Water.cs`). The open sea round the house is the mouth of a liquid source (section 32); all water in the house that hangs together with it follows. The game only says how high the sea stands: the tide by its table, a wrong name's leap on top of it, and the ebb. The sea reaches the ground floor after 5:15, upstairs after 13:20.
 
 **Light.** A cell from light level 64 on keeps the Drowned out; they have a path search of their own through the dark. Oil is short. The game runs in real time until one of them is after somebody in the dark, then by turns.
 
@@ -1269,7 +1269,7 @@ One evening in Tern House, a house on a tidal rock. The sea climbs through it fl
 
 So splitting the party well and deciding quickly is what wins. The bots know the plan of the house and hold every clue against all answers, which people do not; they plan their ways worse than people do.
 
-**Frame time.** `-- --measure=frames` prints what each part of a frame takes, together with `--play=` for a whole evening. The sea is the dear part: every rise by 4/255 m has nine chunks meshed anew. Release code (`dotnet build --no-incremental -p:Optimize=true`) takes about a third of the time of the usual Debug build for everything written in C#.
+**Frame time.** `-- --measure=frames` prints what each part of a frame takes, together with `--play=` for a whole evening. The sea is the dear part: every rise by 4/255 m has about 15 chunks meshed anew, 57 ms in Debug and 23 ms optimised, spread over up to 14 frames. The rules of the water take 0.05 ms a world step on average and 1 ms at worst. Release code (`dotnet build --no-incremental -p:Optimize=true`) takes about a third of the time of the usual Debug build for everything written in C#.
 
 **Tested** (`Sim.Tests/Tide*Tests.cs`): the riddle for all answers, the sea, doors, light, whole evenings by bots, damaged saves, and evenings of random clicking saved every few seconds, which go on byte for byte like the one never loaded.
 
