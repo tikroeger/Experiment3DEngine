@@ -135,20 +135,37 @@ public partial class OperaMain : Node3D
         ShowPeople();
     }
 
-    /// <summary>What stands about for the eye only: the curtain, the drum, the piano, and the chandelier over the hall.</summary>
+    private Node3D? _finery;
+
+    /// <summary>
+    /// What stands about for the eye only: the curtain, the drum, the violin, and the chandelier over the hall. Made once and kept for
+    /// every season after it: to put these models together takes most of a second.
+    /// </summary>
     private void Furnish()
+    {
+        if (_finery == null)
+        {
+            _finery = new Node3D { Name = "Finery" };
+            AddChild(_finery);
+            MakeFinery(_finery);
+        }
+        (_chandelier.Position, _chandelier.Rotation) = (new Vector3(16, 8.2f, 19.5f), Vector3.Zero); // it may have come down
+        _shade.Visible = false;
+    }
+
+    private void MakeFinery(Node3D into)
     {
         var curtain = OperaProps.Curtain(14.2f, 3.0f);
         curtain.GetNode<Node3D>("Top").Visible = false; // it would hide the stage
         foreach (string half in new[] { "Left", "Right" }) OperaProps.DrawCurtain(curtain.GetNode<Node3D>(half), 1);
         curtain.Position = new Vector3(16, 1, 13.0f);
-        _stage.AddChild(curtain);
+        into.AddChild(curtain);
         void Stand(Node3D what, float x, float z, float turn, float size = 1)
         {
             what.Position = new Vector3(x, 1, z);
             what.RotationDegrees = new Vector3(0, turn, 0);
             what.Scale = Vector3.One * size;
-            _stage.AddChild(what);
+            into.AddChild(what);
             IsoCamera.IgnoreHeight(what);
         }
         Stand(OperaProps.Kettledrum(), 18.7f, 13.5f, 0, 0.9f);
@@ -156,13 +173,11 @@ public partial class OperaMain : Node3D
         Stand(OperaProps.Candelabra(), 26.5f, 24.0f, 0, 0.9f);
         Stand(OperaProps.Candelabra(), 5.5f, 24.0f, 0, 0.9f);
         _chandelier = OperaProps.Chandelier();
-        _chandelier.Position = new Vector3(16, 8.2f, 19.5f);
         _chandelier.Scale = Vector3.One * 0.85f;
         IsoCamera.IgnoreHeight(_chandelier);
-        _stage.AddChild(_chandelier);
+        into.AddChild(_chandelier);
         _shade = OperaModels.Shade();
-        _shade.Visible = false;
-        _stage.AddChild(_shade);
+        into.AddChild(_shade);
     }
 
     // ---- what happens ----
