@@ -236,7 +236,7 @@ public partial class PlantMain : Node3D
         var at = new Vector3(bad.WeakSpot.X + 0.5f, bad.WeakSpot.Y + 0.5f, bad.WeakSpot.Z + 0.5f);
         _danger = at;
         bool hot = bad.Dry || Heat(bad) > bad.Strain;
-        string state = hot ? $"{bad.Celsius:0} °C, it stands {hottest}" : $"{bad.Pressure / 100.0:0.0} bar, it stands {bad.Stands / 100.0:0.0}";
+        string state = hot ? $"{bad.Celsius:0} of the {hottest} °C it stands" : $"{bad.Pressure / 100.0:0.0} of the {bad.Stands / 100.0:0.0} bar it stands";
         string todo = hot ? "Shut the firebox or let water in." : "Shut the firebox or let steam out.";
         _hud.Warn(bad.Creaking ? "The boiler is about to blow!" : "The boiler runs dry!", $"{state}. {todo}\n{WhereIs(at)}");
     }

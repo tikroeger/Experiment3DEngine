@@ -628,6 +628,10 @@ public sealed partial class PlantHud : Control
     {
         _toast.Muted = SheetShown;
         _toast.OffsetTop = _toast.OffsetBottom = BelowStatus + (_warn.Visible ? _warn.Size.Y + Ui.Gap : 0);
+        // In the middle, or where words are set large, beside the column on the left; what is about a machine goes below it then.
+        float half = GetViewportRect().Size.X / 2;
+        foreach (var box in new Control[] { _status, _warn, _toast }) box.OffsetLeft = box.OffsetRight = Math.Max(0, ListWidth + box.GetCombinedMinimumSize().X / 2 - half);
+        _aboutBox.OffsetTop = _aboutBox.OffsetBottom = half < 700 ? BelowStatus : Ui.Margin;
         if (_warn.Visible) _warn.SelfModulate = Colors.White.Lerp(new Color(1.5f, 1.2f, 1.2f), 0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() * 0.007f));
         foreach (var (button, action) in _paces) button.SetPressedNoSignal(action.On?.Invoke() ?? false);
         LayOutTask();

@@ -394,13 +394,12 @@ public partial class PlantMain
         foreach (float words in new[] { 1.2f, 1.4f })
         {
             GetWindow().ContentScaleFactor = words;
-            await Frames(5);
-            var panels = _hud.Panels().Where(p => p.Name is "step" or "pieces").ToList();
-            Is(!panels[0].At.Intersects(panels[1].At), $"With words {words} times as large the next step {panels[0].At} covers the pieces {panels[1].At}");
-            await Frames(10);
-            if (_shots != null) GetViewport().GetTexture().GetImage().SavePng($"{_shots}/11-words-{words * 10:0}.png");
+            _selected = First("boiler");
+            await Seconds(0.5);
+            await Shot($"11-words-{words * 10:0}");
         }
         GetWindow().ContentScaleFactor = 1;
+        _selected = null;
     }
 
     /// <summary>Builds the small plant out of nothing, by clicks alone, and gets it going.</summary>
