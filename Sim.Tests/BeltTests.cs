@@ -272,6 +272,36 @@ public class BeltTests
     }
 
     [Fact]
+    public void A_belt_drawn_on_from_its_end_goes_round_the_corner()
+    {
+        var sim = New();
+        var b = sim.Building;
+        b.Build(new BuildOrder(b.BeltLine("belt", new(3, 1, 5), new(6, 1, 5))));
+        sim.Belts.Put(new(6, 1, 5), sim.Good("ore"));
+        var on = new BuildOrder(b.BeltLine("belt", new(6, 1, 5), new(6, 1, 8)));
+        Assert.Equal(BuildReason.NoSpace, b.Check(on).First);
+        Assert.True(b.Build(on with { GoesOn = true }).Ok);
+        sim.Belts.Put(new(3, 1, 5), sim.Good("ore"));
+        sim.Steps(300);
+        Assert.All(Items(sim), i => Assert.Equal(new Int3(6, 1, 8), i.Cell));
+        Assert.Equal(2, Items(sim).Count);
+
+        // Out of the middle of a belt nothing is led away.
+        Assert.True(b.Build(new BuildOrder(b.BeltLine("belt", new(4, 1, 5), new(4, 1, 7))) { GoesOn = true }).Ok);
+        Assert.True(sim.Belts.TryGet(new(4, 1, 5), out var middle) && middle.Rotation == 1);
+
+        // Undone, the end is as it was; also out of a file.
+        using var file = new MemoryStream();
+        WorldSerializer.Save(sim.World, file);
+        file.Position = 0;
+        WorldSerializer.LoadInto(sim.World, file);
+        Assert.True(b.Undo().IsNone && b.Undo().IsNone);
+        Assert.True(sim.Belts.TryGet(new(6, 1, 5), out var end) && end.Rotation == 1);
+        Assert.Equal(4, sim.Belts.PieceCount);
+        Assert.Equal(3, Assert.Single(b.BeltLine("belt", new(9, 1, 9), new(9, 1, 9), rotation: 3)).Rotation);
+    }
+
+    [Fact]
     public void Built_copied_and_undone()
     {
         var sim = New();

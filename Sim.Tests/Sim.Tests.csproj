@@ -25,8 +25,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The rules of the trap showcase know nothing of Godot, so they can be played here as well. -->
+    <!-- The rules of the trap showcase and the yard of the plant sandbox know nothing of Godot, so they can be played here as well. -->
     <Compile Include="..\Game\TempleGame.cs" Link="TempleGame.cs" />
+    <Compile Include="..\Game\PlantSite.cs" Link="PlantSite.cs" />
+    <Compile Include="..\Game\PlantTasks.cs" Link="PlantTasks.cs" />
   </ItemGroup>
 
   <ItemGroup>

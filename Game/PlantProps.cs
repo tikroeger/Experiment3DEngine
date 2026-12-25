@@ -146,23 +146,24 @@ public static class PlantProps
     }
 
     /// <summary>A valve in a metre of pipe along X with a red hand wheel on top, for one cell. The wheel is the part "Wheel", see <see cref="TurnValve"/>.</summary>
-    public static Node3D Valve(Color? pipe = null, Color? wheel = null)
+    public static Node3D Valve(Color? pipe = null, Color? wheel = null, float wide = 1)
     {
         var b = new ModelBuilder();
+        float top = 1.02f + 0.38f * (wide - 1); // a wide wheel stands higher, clear of what is beside it
         var metal = b.Paint(pipe ?? Copper, 0.35f);
         var iron = b.Paint(Iron, 0.45f);
         b.Add(ModelKit.Disc(metal, PipeRadius, 1f, 0.005f, 20), new(0, 0.5f, 0), new(0, 0, 90));
         foreach (float x in new[] { -0.46f, -0.24f, 0.24f, 0.46f }) Flange(b, iron, new(x, 0.5f, 0), Vector3.Right);
         b.Add(SoftMesh.Ball(iron, 0.25f, 0.25f, 0.24f, 16), new(0, 0.5f, 0));
         b.Add(ModelKit.Disc(iron, 0.15f, 0.12f, 0.03f), new(0, 0.77f, 0));
-        b.Rod(b.Paint(Brass, 0.3f), new(0, 0.80f, 0), new(0, 1.08f, 0), 0.028f);
+        b.Rod(b.Paint(Brass, 0.3f), new(0, 0.80f, 0), new(0, top + 0.06f, 0), 0.028f * wide);
         foreach (float x in new[] { -0.09f, 0.09f }) b.Rod(iron, new(x, 0.80f, 0), new(x * 0.6f, 0.98f, 0), 0.018f, 6);
         b.Add(ModelKit.Box(iron, new(0.36f, 0.27f, 0.10f), 0.02f), new(0, 0.14f, 0));
         var root = Root("Valve", b.Build("Body"));
         var w = new ModelBuilder();
-        HandWheel(w, wheel ?? Red, 0.24f);
+        HandWheel(w, wheel ?? Red, 0.24f * wide);
         var turning = w.Build("Wheel");
-        turning.Position = new Vector3(0, 1.02f, 0);
+        turning.Position = new Vector3(0, top, 0);
         root.AddChild(turning);
         return root;
     }
