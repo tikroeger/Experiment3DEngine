@@ -198,7 +198,7 @@ public sealed partial class SteamHud : Control
                 {
                     var box = new Rect2(At(from / 3600.0), 22 + i * tall, At(to / 3600.0) - At(from / 3600.0), tall - 2);
                     if (!c.Signed) DrawRect(box, C.Dim with { A = 0.45f }, false, 1);
-                    else DrawRect(box, c.Open && Game.Clock.TimeOfDay >= from && Game.Clock.TimeOfDay < to ? ColourOf(c.Service) : C.Accent.Darkened(0.35f));
+                    else DrawRect(box, c.Open && !Game.Clock.Paused && Game.Clock.TimeOfDay >= from && Game.Clock.TimeOfDay < to ? ColourOf(c.Service) : C.Accent.Darkened(0.35f));
                 }
             }
             float now = At(Game.Clock.TimeOfDay / 3600.0);
@@ -282,7 +282,8 @@ public sealed partial class SteamHud : Control
         {
             var c = Customer;
             bool offered = Hud._game.IsOffered(c), known = c.Signed || offered;
-            var color = c.Signed ? ColourOf(c.Service) : offered ? C.Accent : C.Dim with { A = 0.5f };
+            bool waits = c.Open && Hud._game.Clock.Paused; // for the first steam of all
+            var color = waits ? C.Accent : c.Signed ? ColourOf(c.Service) : offered ? C.Accent : C.Dim with { A = 0.5f };
             Ui.DrawBox(this, new Rect2(Vector2.Zero, Size), _hover ? C.Panel.Lightened(0.05f) : C.Panel, C.Edge);
             DrawRect(new Rect2(0, 0, 5, Size.Y), color);
             Ui.Write(this, new(16, 24), known ? c.Def.Title : "Somebody else, later", Ui.Body, known ? C.Text : C.Dim, bold: known);
@@ -291,13 +292,13 @@ public sealed partial class SteamHud : Control
             if (offered) { Ui.Write(this, new(16, 46), $"wants to sign, pays {pays}", Ui.Small, C.Accent); return; }
             Ui.WriteRight(this, new(Wide - 12, 24), pays, Ui.Small, C.Dim);
             int today = c.WantedToday == 0 ? -1 : (int)(c.GotToday * 100 / c.WantedToday);
-            string now = c.Service switch
+            string now = waits ? "waits for steam" : c.Service switch
             {
                 Service.Well => "well served", Service.Short => $"gets {c.Share / 10} %", Service.Badly => $"gets {c.Share / 10} %, pays nothing", Service.CutOff => "cut off", Service.Away => "gone for today",
                 _ => NextOpening(c),
             };
             Ui.Write(this, new(16, 46), now, Ui.Small, color);
-            if (today >= 0) Ui.WriteRight(this, new(Wide - 12, 46), $"today {today} %", Ui.Small, today >= 95 ? C.Good : C.Warn);
+            if (today >= 0) Ui.WriteRight(this, new(Wide - 12, 46), c.Late ? "counts from tomorrow" : $"today {today} %", Ui.Small, c.Late ? C.Dim : today >= 95 ? C.Good : C.Warn);
             Ui.DrawBar(this, new Rect2(16, 53, Wide - 28, 4), c.Mood / 100f, c.Mood >= 60 ? C.Good : c.Mood >= 30 ? C.Warn : C.Bad);
         }
 
@@ -331,7 +332,7 @@ public sealed partial class SteamHud : Control
         var things = _game.Things.Values.Where(t => _game.IsUnlocked(t.Name)).ToList();
         long free = _game.Purse.Free;
         string key = Pieces ? $"p{inHand}|{string.Join(",", things.Select(t => $"{t.Name}{free >= t.Cost}"))}"
-            : $"s{chosen?.Name}|{string.Join(",", sets.Select(s => $"{s.Name}{_game.CostOf(s)}{Math.Max(0, _game.CostOf(s) - free)}{_game.IsBegun(s)}"))}";
+            : $"s{chosen?.Name}|{string.Join(",", sets.Select(s => $"{s.Name}{_game.CostOf(s)}{Math.Max(0, Math.Ceiling(_game.CostOf(s) - _game.Purse.Crowns))}{_game.IsBegun(s)}"))}";
         _shop.Visible = Pieces || sets.Count > 0;
         if (key == _shopKey) return;
         _shopKey = key;
@@ -350,7 +351,7 @@ public sealed partial class SteamHud : Control
             foreach (var set in sets)
             {
                 long cost = _game.CostOf(set);
-                _shopRows.AddChild(Entry(set.Title, free >= cost ? $"{cost}" : $"{cost - free} short of {cost}", free >= cost, set == chosen, () => SetChosen?.Invoke(set)));
+                _shopRows.AddChild(Entry(set.Title, free >= cost ? $"{cost}" : $"{Math.Ceiling(cost - _game.Purse.Crowns):0} short of {cost}", free >= cost, set == chosen, () => SetChosen?.Invoke(set)));
                 var about = Ui.RichText(Inner, Ui.Small);
                 about.Text = set == chosen ? Ui.Tint(C.Accent, "Chalked on the ground: click the piece that glows.") : Ui.Tint(C.Dim, set.About);
                 _shopRows.AddChild(about);
@@ -517,7 +518,7 @@ public sealed partial class SteamHud : Control
 
     public void ShowIntro() => Page("Banked Fires",
         "The works beside the wash-house are yours now: one old boiler, a pump that wheezes, and forty crowns.\n\n"
-        + $"{Strong(C.Accent, "Sell steam.")} The wash-house pays for every pound that arrives, but only if there is pressure behind it.\n"
+        + $"{Strong(C.Accent, "Sell steam.")} The wash-house pays by weight for what arrives, but only if there is pressure behind it.\n"
         + $"{Strong(C.Accent, "Watch two things:")} the needle and the glass, at the bottom of the screen. Too little pressure and nobody pays, too much and it blows away. Never let the water run out.\n"
         + $"{Strong(C.Accent, "Good service gets around.")} More will want to sign, and what they pay buys bigger machines.\n\n"
         + "It is half past six. The fire was kept in overnight, and time does not run before the first steam arrives.",
@@ -559,7 +560,7 @@ public sealed partial class SteamHud : Control
         text += $"[cell][b]Together[/b][/cell][cell][right][b]{Money(sum)}[/b]      [/right][/cell][cell][b]{Crowns(_game.Purse.Cents)} crowns in the purse[/b][/cell][/table]\n\n";
         text += Ui.Tint(C.Dim, "Where the heat of the coal went: " + string.Join(", ", page.Heat.Select((h, i) => $"{page.Percent(i)} % {h.Where}"))) + "\n";
         if (_game.Helped && _game.Purse.Owed > 0) text += "\n" + Ui.Tint(C.Warn, $"The town has paid your debts, this once. It takes a third of what comes in until {Crowns(_game.Purse.Owed)} crowns are paid back.") + "\n";
-        int good = page.Sold.Count(s => s.Share >= Customer.Enough);
+        int good = _game.Customers.Count(c => c.GoodDay);
         text += _game.Done ? "\n" + Strong(C.Good, $"{good} customers were served well all day. The wash-house is won!") + "\n" : $"\nServed well all day: {good} of {_game.Level.Goal}.\n";
         text += "\n" + Strong(C.Accent, "For tomorrow: ") + _game.Question();
         Page(_game.Done ? "The works are running" : $"The page of day {page.Day}", text, 760, (_game.Done ? "One more day" : "Next day", "play", next));

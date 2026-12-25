@@ -111,6 +111,25 @@ public class SteamTests(ITestOutputHelper output)
         Assert.DoesNotContain(game.Of("boiler"), b => b.Broken);
     }
 
+    [Theory]
+    [InlineData(10)]
+    [InlineData(17.5)]
+    [InlineData(22)] // in the evening
+    public void NobodyGetsByWithOneBareBoilerWheneverTheySign(double hour)
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(SteamBot.Thrifty with { Signs = [], Buys = ["engine", "regulators"] });
+        while (!(game.Phase == SteamPhase.Night && game.Day == 4))
+        {
+            if ((game.Phase == SteamPhase.Night || game.Clock.TimeOfDay >= hour * 3600) && game.Of(SteamDefs.SmallEngine).Any())
+                foreach (var c in game.Customers.Where(c => c.Name != "baths" && game.IsOffered(c))) game.Accept(c);
+            if (game.Phase == SteamPhase.Night && game.Day > 1) Assert.InRange(game.Page.Sold.Single(s => s.Title == "Mangles").Share, 600, 930);
+            bot.Act(game);
+            game.Step();
+        }
+        Assert.False(game.Done);
+    }
+
     [Fact]
     public void OnTheFirstMorningTheClockWaitsForTheFirstSteam()
     {
@@ -166,6 +185,50 @@ public class SteamTests(ITestOutputHelper output)
         // What came with the works is not for sale.
         var boiler = game.Sim.Building.ThingOf(game.Of("boiler").First().Entity!);
         if (boiler != null) Assert.False(game.Sim.Building.TakeDown(new[] { boiler }).Ok);
+    }
+
+    [Fact]
+    public void WhoeverSignsInTheMiddleOfADayDoesNotCountBeforeTheNext()
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(SteamBot.Thrifty with { Signs = [] });
+        var copper = game.Customer("copper_2");
+        while (game.Phase == SteamPhase.Day)
+        {
+            if (game.Clock.TimeOfDay >= 17 * 3600 && game.IsOffered(copper)) Assert.True(game.Accept(copper).IsNone);
+            bot.Act(game);
+            game.Step();
+        }
+        Assert.True(copper.Late && copper.GotToday * 1000 >= copper.WantedToday * Customer.Enough, "it was served well for its hour");
+        Assert.False(copper.GoodDay);
+        var other = new SteamGame();
+        other.Load(new MemoryStream(Saved(game)));
+        Assert.False(other.Customer("copper_2").GoodDay);
+        // In the evening it is early for tomorrow.
+        var mangles = game.Customer("mangles");
+        Assert.True(game.Accept(mangles).IsNone);
+        Assert.False(mangles.Late);
+        Assert.DoesNotContain(game.Page.Sold, s => s.Title == mangles.Def.Title);
+        game.NextMorning();
+        Assert.False(copper.Late);
+    }
+
+    [Fact]
+    public void WhatIsBoughtInTheEveningIsOnThePageOfThatDay()
+    {
+        var game = new SteamGame();
+        Seconds(game, 120, new SteamBot(SteamBot.Idle));
+        Assert.False(game.Clock.Paused);
+        while (game.Phase == SteamPhase.Day) game.Step();
+        long purse = game.Purse.Cents, built = game.Page.Spent.Where(s => s.What == Entry.Built).Sum(s => s.Cents);
+        Assert.True(game.Sim.Building.Build(new BuildOrder(new BuildItem("whistle", new(8, 3, 7), 0))).Ok);
+        Assert.Equal(built - 200, game.Page.Spent.Single(s => s.What == Entry.Built).Cents);
+        Assert.Equal(purse - 200, game.Purse.Cents);
+        var other = new SteamGame();
+        other.Load(new MemoryStream(Saved(game)));
+        Assert.Equal(game.Page.Spent, other.Page.Spent);
+        game.NextMorning();
+        Assert.Empty(game.Page.Spent);
     }
 
     [Fact]

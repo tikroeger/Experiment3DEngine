@@ -79,6 +79,7 @@ public sealed partial class SteamGame
     {
         if (Phase == SteamPhase.Lost || !IsOffered(c)) return NotOffered;
         c.Signed = true;
+        c.Late = Phase == SteamPhase.Day && Clock.TimeOfDay > c.Def.Hours[0].From;
         c.Waits = Steam.Customer.Grace;
         Say($"{c.Def.Title}: signed.", c.Def.Cell);
         return Reason.None;

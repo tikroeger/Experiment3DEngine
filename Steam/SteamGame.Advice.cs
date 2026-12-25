@@ -89,7 +89,7 @@ public sealed partial class SteamGame
         if (pays.Count > 0)
             return new(pays.Count == 1 ? $"You can pay for: {pays[0].Title}" : "Money to spend", pays.Count == 1 ? pays[0].About : $"You can pay for {Words(pays.Select(s => s.Title.ToLowerInvariant()))}, one at a time. Read what each is good for.",
                 pays[0].Pieces[0].Corners[0], () => Place(pays[0]));
-        if (_customers.FirstOrDefault(c => c is { Signed: true, Open: true, Away: false } && c.Share < Steam.Customer.Enough) is { } less)
+        if (_customers.FirstOrDefault(c => c is { Signed: true, Open: true, Away: false } && c.Share < Steam.Customer.Enough && c.WantedToday > 10 * StepsASecond * c.Def.Wants) is { } less)
             return new($"{less.Def.Title}: not enough", pressure < 200 ? "The pressure is low: together they want more than the fire gives. A second boiler gives more, a heater saves some." : "It needs a moment.", less.Def.Cell);
         if (shop.Count > 0) return new("Keep it steady", $"Next thing to save for: {shop[0].Title.ToLowerInvariant()}, {CostOf(shop[0])} crowns.");
         return new("Keep it steady", Done ? "The wash-house is yours. Go on for as long as you like." : $"Serve any {Level.Goal} customers well for one whole day.");
@@ -99,7 +99,7 @@ public sealed partial class SteamGame
     public string Question()
     {
         if (Done) return "All of them are content. How long can you keep it so, and what is left over at the end of a day?";
-        if (_customers.Where(c => c.Signed && !c.GoodDay && c.WantedToday > 0).MinBy(c => c.GotToday * 1000 / c.WantedToday) is { } worst)
+        if (_customers.Where(c => c.Signed && !c.Late && !c.GoodDay && c.WantedToday > 0).MinBy(c => c.GotToday * 1000 / c.WantedToday) is { } worst)
             return worst.GotToday * 1000 < worst.WantedToday * 900 && IsBuiltAny("engine") && !IsBuiltAny("boiler") && !IsBuiltAny("heater")
                 ? $"{worst.Def.Title}: only {worst.GotToday * 100 / worst.WantedToday} % of what they wanted. One fire is not enough for all of them. More fire, or less waste?"
                 : $"{worst.Def.Title}: {worst.GotToday * 100 / worst.WantedToday} %, and 95 make a good day. When did the needle fall, and why?";

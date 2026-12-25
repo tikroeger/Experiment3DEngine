@@ -43,7 +43,7 @@ public partial class SteamMain : Node3D
     private readonly Dictionary<Customer, long> _paid = new();
 
     private int _speed = 1;
-    private bool _paused, _byPlayer, _pageShown;
+    private bool _paused, _byPlayer, _pageShown, _hadCoin;
     private double _words;
     private Advice _advice = new("", "");
     private double _pointed3;
@@ -70,7 +70,7 @@ public partial class SteamMain : Node3D
 
     public override void _ExitTree() => _journal.Dispose();
 
-    private void LookAtAll() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = (20, new Vector3(14.5f, 1, 10.5f), 17, 17);
+    private void LookAtAll() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = (20, new Vector3(12.8f, 1, 9.2f), 18, 18);
 
     private void BeginAnew(bool intro = true)
     {
@@ -167,7 +167,8 @@ public partial class SteamMain : Node3D
     private void OnPaid(Customer c, long cents)
     {
         long before = _paid.GetValueOrDefault(c), now = before + cents;
-        if (_paid.Count == 0) _journal.Write(_game, "first coin", c.Name);
+        if (!_hadCoin) _journal.Write(_game, "first coin", c.Name);
+        _hadCoin = true;
         _paid[c] = now;
         if (now / 100 == before / 100) return;
         _coins.Add((new Vector3(c.Def.Cell.X + 1, c.Def.Cell.Y + 1.6f, c.Def.Cell.Z + 0.5f), 0));
@@ -204,7 +205,7 @@ public partial class SteamMain : Node3D
     private void GoTo(Int3 cell)
     {
         _camera.CenterOn(new Vector3(cell.X + 0.5f, 1, cell.Z + 0.5f));
-        _camera.SizeGoal = Mathf.Min(_camera.SizeGoal, 13);
+        _camera.SizeGoal = Mathf.Min(_camera.SizeGoal, 15);
     }
 
     private void Sign(Customer c) => Act($"Sign {c.Def.Title.ToLowerInvariant()}", () => _game.Accept(c));
@@ -347,7 +348,7 @@ public partial class SteamMain : Node3D
         var size = _game.World.EntityDefs[c.Def.Type].Size;
         var at = new Vector3(c.Def.Cell.X + size.X / 2f, c.Def.Cell.Y + 1.7f, c.Def.Cell.Z + size.Z / 2f);
         if (!c.Signed) return _game.IsOffered(c) ? new(at, $"{c.Def.Title}: wants to sign", Ui.Colours.Accent, 2) : new(at, c.Def.Title, Ui.Colours.Dim with { A = 0.8f }, 0);
-        string how = c.Service switch { Service.Well => "", Service.Short or Service.Badly => $": {c.Share / 10} %", Service.Away => ": gone for today", Service.CutOff => ": cut off", _ => ": closed" };
+        string how = _game.Clock.Paused ? ": waits for steam" : c.Service switch { Service.Well => "", Service.Short or Service.Badly => $": {c.Share / 10} %", Service.Away => ": gone for today", Service.CutOff => ": cut off", _ => ": closed" };
         return new(at, c.Def.Title + how, SteamHud.ColourOf(c.Service), c.Service is Service.Short or Service.Badly or Service.Away ? 2 : 1);
     }
 }
