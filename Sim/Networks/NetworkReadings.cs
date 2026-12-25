@@ -33,7 +33,7 @@ public enum NetworkAlarmKind : byte
 {
     /// <summary>A network is near the limit of what it stands, or beyond. The cell is its weak spot, the value its strain; if it is the heat that is too much (<see cref="NetworkKindDef.StandsHeat"/>), its temperature as a share of that.</summary>
     Creaking,
-    /// <summary>A segment has burst and is gone. The value is the strain it burst at (1000 is the limit).</summary>
+    /// <summary>A segment has burst and is gone; of a boiler that is a machine the whole of it, told once (<see cref="MachineSim.CellsOf"/> has its cells). The value is the strain it burst at (1000 is the limit).</summary>
     Burst,
     /// <summary>So much ice in it that nothing flows.</summary>
     Frozen,
