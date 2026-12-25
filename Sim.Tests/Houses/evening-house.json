@@ -23,7 +23,7 @@
   ],
 
   "clock": { "rate": 10, "day": 1, "time": "21:00" },
-  "watches": [ { "name": "doll", "by": "visitors", "thing": "doll", "after": "1s", "onceSeen": true } ],
+  "watches": [ { "name": "doll", "by": "visitors", "thing": "doll", "after": "1s" } ],
   "timers": [
     { "name": "knock", "after": "3s", "every": "3s" }
   ],

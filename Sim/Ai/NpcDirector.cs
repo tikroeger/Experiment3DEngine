@@ -580,9 +580,16 @@ public sealed partial class NpcDirector
             // A loudness that is no number makes no noise; an endless one is as loud as a number gets.
             double loudness = Math.Min(Sim.FootstepsOf(a), double.MaxValue);
             if (!(loudness > 0) || !anyone) continue;
-            Sim.EmitNoise(new Noise(new Vec3d(a.X, a.Y + 1, a.Z), loudness, NoiseKind.Footstep, a));
+            Sim.EmitNoise(new Noise(Sim.BodyOf(a), loudness, NoiseKind.Footstep, a));
             if (world == _world && (i >= agents.Count || agents[i] != a)) i = Sim.IndexFrom(a.Id + 1) - 1;
         }
+    }
+
+    /// <summary>A mover has carried an agent along by so much: that is no step of its own, and makes no noise.</summary>
+    internal void Carried(Agent agent, Int3 by)
+    {
+        int i = Sim.IndexFrom(agent.Id);
+        if (i < _lastCell.Count && Sim.Agents[i] == agent) _lastCell[i] += by;
     }
 
     private bool Listens(NpcBrain brain, in Noise noise)

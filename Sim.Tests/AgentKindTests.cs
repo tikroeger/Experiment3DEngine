@@ -155,7 +155,7 @@ public class AgentKindTests
     [InlineData("""{ "kinds": [ { "name": "k", "body": { "walls": 1 } } ] }""", "kinds[0] 'k'.body", "true or false")]
     [InlineData("""{ "kinds": [ { "name": "k", "tags": [ "team:3" ] } ] }""", "kinds[0] 'k'", "cannot be set")]
     [InlineData("""{ "kinds": [ { "name": "k", "stats": { "fear": 3 } } ] }""", "kinds[0] 'k'", "belongs to the nerves")]
-    [InlineData("""{ "watches": [ { "name": "w", "by": "x", "thing": "ring", "onceSeen": 1 } ] }""", "watches[0] 'w'", "'onceSeen' must be true or false")]
+    [InlineData("""{ "watches": [ { "name": "w", "by": "x", "thing": "ring", "neverSeenCounts": 1 } ] }""", "watches[0] 'w'", "'neverSeenCounts' must be true or false")]
     public void MistakesHaveTheirPlace_AndNothingIsAdded(string json, string where, string message)
     {
         var (sim, _, nerves) = Make();

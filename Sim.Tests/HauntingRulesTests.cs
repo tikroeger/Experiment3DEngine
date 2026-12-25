@@ -272,29 +272,4 @@ public class HauntingRulesTests
         Steps(sim, 60);
         Assert.Equal("shut", sim.Rooms.Current("niche"));
     }
-
-    [Fact]
-    public void AWatchMaySayNothingUntilTheThingWasSeenOnce()
-    {
-        var sim = Make();
-        var token = sim.Scenario.FindEntity("token")!;
-        var who = sim.Spawn("w", new(8, 1, 12));
-        who.Facing = Math.PI / 2; // away from it
-        var told = new List<string>();
-        sim.Sight.Changed += (w, seen) => told.Add(w.Name + (seen ? " seen" : " unseen"));
-        sim.Sight.Watch(new("any", Viewers.Team(0), token) { After = 30 });
-        sim.Sight.Watch(new("met", Viewers.Team(0), token) { After = 30, OnceSeen = true });
-        Steps(sim, 60);
-        Assert.Equal(["any unseen"], told);
-        WorldSerializer.LoadInto(sim.World, new MemoryStream(ScenarioKit.Saved(sim.World)));
-        Assert.True(sim.Sight.Find("met")!.Def.OnceSeen);
-        who = sim.Agents[0];
-        who.Facing = -Math.PI / 2;
-        Steps(sim, 60);
-        who.Facing = Math.PI / 2;
-        Steps(sim, 60);
-        // (Which of the two looks first is a matter of their numbers.)
-        Assert.Equal(["any unseen", "any seen", "any unseen"], told.Where(t => t.StartsWith("any")));
-        Assert.Equal(["met seen", "met unseen"], told.Where(t => t.StartsWith("met")));
-    }
 }

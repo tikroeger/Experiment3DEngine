@@ -370,7 +370,7 @@ internal sealed partial class ScenarioReader(Scenario s)
     /// <summary>{"name": "doll", "by": "party", "thing": "doll", "after": "2s"}: who looks (a tag or a list of them) at what.</summary>
     private SightWatchDef? ReadWatch(JsonElement e, string where)
     {
-        if (!IsObject(e, where, "name", "by", "thing", "zone", "tagged", "cell", "after", "onceSeen")) return null;
+        if (!IsObject(e, where, "name", "by", "thing", "zone", "tagged", "cell", "after", "neverSeenCounts")) return null;
         string? name = Str(e, "name", where, required: true);
         var by = new List<string>();
         if (!e.TryGetProperty("by", out var who)) Err(where, "'by' is missing: a tag of those who look, or a list of tags");
@@ -407,7 +407,7 @@ internal sealed partial class ScenarioReader(Scenario s)
         foreach (string tag in by)
             if (Scenario.NameProblem(tag, "tag") is { } bad) { Err(where, bad); return null; }
         if (name == null || of == null || by.Count == 0) return null;
-        var def = new SightWatchDef(name, Viewers.Tagged(by.ToArray()), of.Value) { After = after, OnceSeen = Bool(e, "onceSeen", where) ?? false };
+        var def = new SightWatchDef(name, Viewers.Tagged(by.ToArray()), of.Value) { After = after, NeverSeenCounts = Bool(e, "neverSeenCounts", where) ?? false };
         if (SightSim.Problem(def) is { } problem) { Err(where, problem); return null; }
         return def;
     }
@@ -851,7 +851,7 @@ internal static partial class ScenarioWriter
                 }
                 else w.WriteString(of.Kind switch { SightTargetKind.Zone => "zone", SightTargetKind.Tagged => "tagged", _ => "thing" }, of.Name);
                 if (x.Def.After > 0) w.WriteString("after", ScenarioClock.FormatDuration(x.Def.After));
-                if (x.Def.OnceSeen) w.WriteBoolean("onceSeen", true);
+                if (x.Def.NeverSeenCounts) w.WriteBoolean("neverSeenCounts", true);
             });
             List("timers", s.Timers.All, t =>
             {
