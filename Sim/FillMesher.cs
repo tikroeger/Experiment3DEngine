@@ -567,11 +567,13 @@ internal sealed class FillMesher
         if (own.Liquid != _liquids || own.OnStairs || own.Wet > 0f || own.Depth < 0f) return false;
         // Liquids from some depth on have one colour, whatever the ground is like.
         bool deep = own.Liquid && own.Depth >= FullColourDepth;
+        int at = p.X - baseX + Margin + (p.Z - baseZ + Margin) * Span;
         for (int dz = -1; dz <= 1; dz++)
         for (int dx = -1; dx <= 1; dx++)
         {
             if (dx == 0 && dz == 0) continue;
-            ref var c = ref Found(p.X + dx, p.Z + dz);
+            ref var c = ref _found[at + dx + dz * Span];
+            if (!c.Known) Found(p.X + dx, p.Z + dz);
             if (!c.HasFill || c.Mat != own.Mat || c.Height != own.Height || c.OnStairs || c.Wet > 0f) return false;
             if (deep ? c.Depth < FullColourDepth : c.Depth != own.Depth) return false;
         }
@@ -1145,11 +1147,52 @@ internal sealed class FillMesher
         {
             if (p.Y >= cutY) continue;
             if (IsFullSolid(p)) return p.Y + 1 == cutY ? Column.Bare(p.Y + 1) with { Sliced = true } : AlongStairs(Column.Bare(p.Y + 1), p + Int3.Up);
-            if (FillOf(p) > 0 && !IsFalling(p)) return FillColumn(p);
+            if (FillOf(p) > 0)
+            {
+                if (IsPlainPile(p, out var pile)) return pile;
+                if (!IsFalling(p)) return FillColumn(p);
+            }
             if (IsSlab(p)) return AlongStairs(Column.Bare(p.Y + 0.5f), p);
             if (FloorOf(p) != MaterialTable.Air) return Column.Bare(p.Y);
         }
         return default;
+    }
+
+    /// <summary>
+    /// The usual pile, looked at in one go: one material without gaps from the ground up to this cell and nothing on top.
+    /// For all others, false: that says nothing about what is there.
+    /// </summary>
+    private bool IsPlainPile(Int3 p, out Column c)
+    {
+        c = default;
+        if (FillOf(p + Int3.Up) > 0) return false;
+        const int down = RowCells;
+        var chunk = ChunkAt(p, out int i)!;
+        ushort mat = chunk.FillMat[i];
+        float height = p.Y + ChunkMesher.FillTop(chunk.FillAmt[i], false);
+        int foot = p.Y;
+        while (true)
+        {
+            if (chunk.Solid[i] != MaterialTable.Air) return false;
+            // As far down as FillColumn goes.
+            if (chunk.FaceY[i] != MaterialTable.Air || foot <= _y - 2 * ReachDown) break;
+            if (i >= down) i -= down;
+            else if (ChunkAt(new Int3(p.X, foot - 1, p.Z), out i) is { } below) chunk = below;
+            else return false;
+            if (chunk.Solid[i] != MaterialTable.Air)
+            {
+                if (chunk.Shape[i] != (byte)CellShape.Full) return false;
+                break;
+            }
+            if (chunk.FillAmt[i] < EnoughToCarry || chunk.FillMat[i] != mat) return false;
+            foot--;
+        }
+        c = AlongStairs(new Column
+        {
+            Valid = true, HasFill = true, Mat = mat, Liquid = world.Materials[mat].Kind == MaterialKind.Liquid,
+            Height = height, Base = foot, Depth = height - foot,
+        }, new Int3(p.X, foot, p.Z));
+        return true;
     }
 
     private Column FillColumn(Int3 p)

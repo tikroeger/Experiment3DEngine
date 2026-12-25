@@ -151,7 +151,7 @@ public static class ChunkMesher
     {
         if (!world.Chunks.TryGetValue(chunkCoord, out var chunk)) return;
         int baseX = chunkCoord.X << Chunk.Bits, baseY = chunkCoord.Y << Chunk.Bits, baseZ = chunkCoord.Z << Chunk.Bits;
-        const int margin = FillMesher.Margin, above = 1 << (2 * Chunk.Bits);
+        const int margin = FillMesher.Margin;
         cut = cut.Within(baseX - margin, baseZ - margin, baseX + Chunk.Mask + margin, baseZ + Chunk.Mask + margin);
         var fill = _idle ?? new FillMesher();
         _idle = null; // if something is thrown it is not used again
@@ -164,24 +164,46 @@ public static class ChunkMesher
             fill.BeginLayer(baseY + ly);
             bool inside = ly < Chunk.Mask && cut.Area == null && baseY + ly + 1 < end;
             for (int lz = 0; lz < Chunk.Size; lz++)
-            for (int lx = 0; lx < Chunk.Size; lx++)
             {
-                int i = Chunk.Index(lx, ly, lz);
-                // Most cells are deep in water or up in the air. Quick to rule out here; the mesher would come to the same result.
-                if (inside && chunk.FillAmt[i] >= FillMesher.EnoughToCarry && chunk.FillAmt[i + above] > 0
-                    && chunk.FaceY[i + above] == MaterialTable.Air && chunk.Solid[i + above] == MaterialTable.Air) continue;
-                if (ly > 0 && chunk.FillAmt[i] == 0 && chunk.Solid[i] == MaterialTable.Air && chunk.FaceY[i] == MaterialTable.Air
-                    && chunk.Solid[i - above] == MaterialTable.Air) continue;
-                var p = new Int3(baseX + lx, baseY + ly, baseZ + lz);
-                if (cut.IsHidden(p)) continue;
-                if (chunk.FillAmt[i] > 0) fill.EmitFill(p);
-                else if (chunk.Solid[i] == MaterialTable.Air || chunk.Shape[i] != (byte)CellShape.Full) fill.EmitApron(p);
+                int row = Chunk.Index(0, ly, lz);
+                // Most rows are deep in water, up in the air or inside the ground. Quick to rule out here; the mesher would come
+                // to the same result cell by cell.
+                if (inside && IsDeep(chunk, row) || ly > 0 && IsOpenAir(chunk, row) || IsRock(chunk, row)) continue;
+                for (int lx = 0; lx < Chunk.Size; lx++)
+                {
+                    int i = row + lx;
+                    var p = new Int3(baseX + lx, baseY + ly, baseZ + lz);
+                    if (cut.IsHidden(p)) continue;
+                    if (chunk.FillAmt[i] > 0) fill.EmitFill(p);
+                    else if (chunk.Solid[i] == MaterialTable.Air || chunk.Shape[i] != (byte)CellShape.Full) fill.EmitApron(p);
+                }
             }
             fill.EndLayer();
         }
         fill.Release();
         _idle = fill;
     }
+
+    /// <summary>From a cell of a chunk to the one above it.</summary>
+    private const int Above = 1 << (2 * Chunk.Bits);
+
+    /// <summary>Is every cell of a row filled so far that it carries the fill lying on it, with nothing in between?</summary>
+    private static bool IsDeep(Chunk c, int row) =>
+        !c.FillAmt.AsSpan(row, Chunk.Size).ContainsAnyInRange((byte)0, (byte)(FillMesher.EnoughToCarry - 1))
+        && !c.FillAmt.AsSpan(row + Above, Chunk.Size).Contains((byte)0)
+        && !c.FaceY.AsSpan(row + Above, Chunk.Size).ContainsAnyExcept(MaterialTable.Air)
+        && !c.Solid.AsSpan(row + Above, Chunk.Size).ContainsAnyExcept(MaterialTable.Air);
+
+    /// <summary>Is a row empty, without any ground under it?</summary>
+    private static bool IsOpenAir(Chunk c, int row) =>
+        !c.FillAmt.AsSpan(row, Chunk.Size).ContainsAnyExcept((byte)0)
+        && !c.Solid.AsSpan(row, Chunk.Size).ContainsAnyExcept(MaterialTable.Air)
+        && !c.FaceY.AsSpan(row, Chunk.Size).ContainsAnyExcept(MaterialTable.Air)
+        && !c.Solid.AsSpan(row - Above, Chunk.Size).ContainsAnyExcept(MaterialTable.Air);
+
+    /// <summary>Is a row of whole blocks? They hold no fill.</summary>
+    private static bool IsRock(Chunk c, int row) =>
+        !c.Solid.AsSpan(row, Chunk.Size).Contains(MaterialTable.Air) && !c.Shape.AsSpan(row, Chunk.Size).ContainsAnyExcept((byte)CellShape.Full);
 
     /// <summary>Height of the fill surface inside its cell, 0–1.</summary>
     public static float FillTop(byte amt, bool onSlab)

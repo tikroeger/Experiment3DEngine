@@ -51,6 +51,7 @@ internal static class SeaBench
         int chunks = 0, empty = 0, vertices = 0;
         long bytes = 0;
         const int moves = 60;
+        var mesh = new MeshData();
         for (int move = -20; move < moves; move++)
         {
             Fill(level, 40 + (move + 20) * 2);
@@ -60,7 +61,7 @@ internal static class SeaBench
             foreach (var (cc, kind) in changed)
             {
                 if ((kind & DirtyKind.Fill) == 0) continue;
-                var mesh = ChunkMesher.BuildFill(world, cc, Cutaway.None, skirts: true);
+                ChunkMesher.BuildFill(mesh, world, cc, Cutaway.None, skirts: true);
                 seen++;
                 count += mesh.VertexCount;
                 if (mesh.VertexCount == 0) none++;
