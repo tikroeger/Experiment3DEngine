@@ -235,6 +235,8 @@ public sealed partial class MoverSim
                 }
                 // It has not set out yet. If it does not get away, the agent walks after all.
                 if (t.To < 0 && m.At == t.From && ++t.Waited <= CarriedOffWait) return true;
+                // Carried off on the way to another place on the deck: that has come along too.
+                if (t.To < 0 && t.From >= 0 && m.DeckSet.Contains(t.Goal - m.Points[t.From].Cell)) t.Goal += m.Origin - m.Points[t.From].Cell;
                 return Replan(agent, ref t);
         }
     }

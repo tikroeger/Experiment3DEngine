@@ -143,6 +143,14 @@ public sealed partial class Simulation
         agent.FinishStep();
     }
 
+    /// <summary>An agent in the middle of its cell stays there: the step it was about to take is off.</summary>
+    internal static void StayPut(Agent agent)
+    {
+        agent.Held = 0;
+        agent.Walk(null);
+        agent.Goal = agent.Cell;
+    }
+
     /// <summary>The agent walks to a cell beside it, or to the middle of its own, whatever it was doing; it costs nothing.</summary>
     internal void ForceStep(Agent agent, Int3 to)
     {
