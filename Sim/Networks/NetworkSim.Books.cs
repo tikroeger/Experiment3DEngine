@@ -166,8 +166,8 @@ public sealed partial class NetworkSim
 
     private int ReadingAt(NetworkNode node, int p)
     {
-        if (node.Segs[p] < 0) return 0;
-        var net = _nets[_segs[node.Segs[p]]!.Net]!;
+        if (node.Segs[p] < 0 || _segs[node.Segs[p]] is not { } seg) return 0; // it may have burst in this very step
+        var net = _nets[seg.Net]!;
         if (net.Spins) return SpeedOf(net);
         if (net.Fluid == null) return Stats(net).Satisfied;
         var part = node.Parts![p].Part;
@@ -233,7 +233,7 @@ public sealed partial class NetworkSim
     public NodeBook BookOf(NetworkNode node) => Whole(node.Book, node.Def.Ports);
 
     /// <summary>What all machines of a definition have done, however they stand, with those that are no longer there.</summary>
-    /// <param name="cycles">Cycles they ran; times the amount of a port, what went through it: the coal of all fires.</param>
+    /// <param name="cycles">Cycles they ran since they were built, also before <see cref="KeepsBooks"/> was switched on; times the amount of a port, what went through it: the coal of all fires. For a day, take the difference of two.</param>
     public NodeBook BookOf(string machine, out long cycles)
     {
         Settle();
