@@ -355,8 +355,7 @@ public sealed partial class NpcBrain
         Interest = null;
         _besideRejected = 0;
         _besideRetryAt = 0;
-        _noticedBefore.Clear();
-        foreach (var e in _expectations) e.Noticed = false;
+        ForgetKnowledge();
 
         if (old != null) Director.RaiseBehaviourChanged(Agent, old, null);
         if (!Removed) Director.RefreshAlert(this);

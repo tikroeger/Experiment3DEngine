@@ -11,7 +11,7 @@ public static class HeistVerbs
     /// </summary>
     public const string BreakIn = "break_in";
     /// <summary>What it was called when these were two verbs, picking and breaking.</summary>
-    internal static readonly string[] OldBreakIn = ["pick", "force"];
+    internal const string OldPick = "pick", OldForce = "force";
     /// <summary>Throws the lever of the fuse box. For those who know about electrics.</summary>
     public const string Wire = "wire";
     /// <summary>Done to a carried coin: throws it at the spot the game was told, see <see cref="HeistGame.OrderThrow"/>.</summary>
@@ -40,6 +40,9 @@ public static class HeistDefs
     public const string Door = "museum_door", SteelDoor = "steel_door", Case = "display_case", Plinth = "plinth", Desk = "guard_desk",
         FuseBox = "fuse_box", Van = "van", Coin = "coin", Crown = "crown", Opal = "opal", Idol = "idol", Bust = "bust";
 
+    /// <summary>What it takes to pick a lock.</summary>
+    internal static readonly WorkCost Picking = new(4, 6);
+
     public static EntityDefTable Create()
     {
         var t = EntityDefTable.CreateDefault();
@@ -47,7 +50,7 @@ public static class HeistDefs
             values.ToDictionary(v => v.Key, v => v.Value);
 
         var openAndShut = new VerbDef[] { new(VerbNames.Open, 0.4, 1), new(VerbNames.Close, 0.4, 1), new(VerbNames.Unlock, 0.6, 1) };
-        var breakIn = new VerbDef(HeistVerbs.BreakIn, 4, 6); // for whoever picks it; see HeistGame.SetTerms
+        var breakIn = new VerbDef(HeistVerbs.BreakIn, Picking.Seconds, Picking.ActionPoints); // for whoever picks it; see HeistGame.SetTerms
         t.Add(t["door"] with { Name = Door, Verbs = [.. openAndShut, breakIn] });
         t.Add(t["door"] with { Name = SteelDoor, SoundLoss = 10, Verbs = openAndShut });
 
