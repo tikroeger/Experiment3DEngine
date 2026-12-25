@@ -105,7 +105,7 @@ public sealed partial class MoverSim
 
     /// <summary>
     /// Puts a mover into the world, at its starting stop. Null, changing nothing, if there is no
-    /// room: a solid, fill, an agent, an entity that blocks movement or another mover where
+    /// room: a solid, fill, an agent, an entity that blocks movement, a belt or another mover where
     /// its solid cells go, or the floor of another where its own goes. Throws if the spec makes no sense or the name is taken.
     /// </summary>
     public Mover? Add(MoverSpec spec)
@@ -124,7 +124,7 @@ public sealed partial class MoverSim
             var at = origin + c.Offset;
             if (World.GetSolid(at) != MaterialTable.Air || World.ClaimedByMover(at)) return null;
             if (c.Shape == CellShape.Full && World.GetFill(at).Amt > 0) return null;
-            if (World.Entities.BlocksCellMovement(at)) return null;
+            if (World.Entities.BlocksCellMovement(at) || BeltIn(at)) return null;
             foreach (var a in _sim.Agents) if (c.Shape == CellShape.Full && Touches(a, at)) return null;
         }
         if (_nextId == 1) _sim.Falls.Enabled = true; // with the first one; a game may switch it off again

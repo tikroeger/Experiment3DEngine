@@ -97,6 +97,9 @@ public sealed partial class World
     /// </summary>
     internal int BuiltVersion { get; private set; }
 
+    /// <summary>Something else that no mover passes through was put somewhere: a belt.</summary>
+    internal void NoteBuilt() => BuiltVersion++;
+
     /// <summary>
     /// Goes up whenever anything changes that could be in the way of a sound: a cell, a wall, an
     /// entity that blocks, a body on the move. More often than need be, but never too seldom.

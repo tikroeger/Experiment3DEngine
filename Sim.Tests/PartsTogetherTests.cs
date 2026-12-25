@@ -400,6 +400,50 @@ public class PartsTogetherTests(ITestOutputHelper output)
         Assert.Equal(put, sim.Machines.Held(ore) + sim.Belts.Held(ore));
     }
 
+    /// <summary>A belt across the shaft holds the lift up and stays whole; also one that is laid while the lift is on its way.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABeltAcrossTheShaftHoldsTheLiftUp(bool onItsWay)
+    {
+        var sim = Start(Works());
+        var lift = AddLift(sim);
+        MoverTestWorld.Until(sim, () => lift.InGrid);
+        Int3 across = new(6, 4, 5);
+        if (!onItsWay) Assert.True(sim.Belts.Add(across, "belt", 1));
+        Assert.True(sim.Movers.GoTo(lift, "up"));
+        if (onItsWay)
+        {
+            MoverTestWorld.Until(sim, () => sim.Movers.MoverIn(across + Int3.Down) == lift || sim.Movers.MoverIn(across) == lift);
+            Assert.True(sim.Belts.Add(across, "belt", 1));
+        }
+        Run(sim, 600);
+        Assert.Equal((MoverObstacle.Solid, across), (lift.BlockedBy!.Value.Kind, lift.BlockedBy.Value.Cell));
+        Assert.False(lift.InGrid && lift.CurrentStop == "up");
+        Assert.True(sim.Belts.TryGet(across, out _));
+        var twin = Load(Save(sim));
+        foreach (var s in new[] { sim, twin })
+        {
+            Assert.True(s.Belts.Remove(across));
+            Run(s, 900);
+            Assert.Equal("up", s.Movers.Find("lift")!.CurrentStop);
+        }
+        Assert.Equal(Save(sim), Save(twin));
+    }
+
+    /// <summary>No mover is put on top of a belt, which it would break.</summary>
+    [Fact]
+    public void NoMoverIsAddedWhereABeltLies()
+    {
+        var sim = Start(Works());
+        ushort wood = sim.World.Materials.Id("wood");
+        Assert.True(sim.Belts.Add(new(5, 1, 5), "belt", 1));
+        MoverSpec Block(int x) => new("block", new MoverBody(new MoverCell[] { new(Int3.Zero, wood) }), new MoverPoint[] { new(new(x, 1, 5), "here"), new(new(x, 3, 5), "there") });
+        Assert.Null(sim.Movers.Add(Block(5)));
+        Assert.True(sim.Belts.TryGet(new(5, 1, 5), out _));
+        Assert.NotNull(sim.Movers.Add(Block(4)));
+    }
+
     /// <summary>Who hauls takes the lift where only a lift leads, as with any other order; and does it as well where there is a stair.</summary>
     [Theory]
     [InlineData(false)]

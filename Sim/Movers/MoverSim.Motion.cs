@@ -448,6 +448,9 @@ public sealed partial class MoverSim
         }
     }
 
+    /// <summary>A belt is fixed where it lies: a mover stops in front of it, and does not run it over. (A gate that slides along itself shuts over one.)</summary>
+    private bool BeltIn(Int3 cell) => _sim.BeltsIfAny?.Has(cell) == true;
+
     /// <summary>A shut door or a window on a face that does not belong to the mover.</summary>
     private Entity? ShutOn(Mover m, FaceRef f)
     {
@@ -553,7 +556,7 @@ public sealed partial class MoverSim
         {
             if (!m.SolidAt.ContainsKey(c.Offset) || m.SolidAt.ContainsKey(c.Offset + d)) continue;
             var t = next + c.Offset;
-            if (ForeignSolid(m, t, o)) return new MoverBlock(MoverObstacle.Solid, t);
+            if (ForeignSolid(m, t, o) || BeltIn(t)) return new MoverBlock(MoverObstacle.Solid, t);
             var f = FaceRef.Between(t - d, t);
             if (ForeignFace(m, f, o)) return new MoverBlock(MoverObstacle.Solid, t);
             if (ShutOn(m, f) is { } door) return new MoverBlock(MoverObstacle.Entity, t, EntityId: door.Id);
@@ -572,7 +575,7 @@ public sealed partial class MoverSim
             var at = o + f.Offset;
             var t = up ? at : at + d;
             if (m.SolidAt.ContainsKey(t - o)) continue; // a skin on one of its own cells
-            if (ForeignSolid(m, t, o)) return new MoverBlock(MoverObstacle.Solid, t);
+            if (ForeignSolid(m, t, o) || BeltIn(t)) return new MoverBlock(MoverObstacle.Solid, t);
             // A wall or floor of the world where this one is: it came up against it from this
             // side and cannot go through. (Resting on a floor it may well be lifted off it.)
             var plane = new FaceRef(at, f.Axis);
@@ -589,6 +592,7 @@ public sealed partial class MoverSim
                 var t = next + k;
                 if (World.IsFullSolid(t)) continue; // slides into a slot in the wall; a rider would not (see Riders)
                 if (MoverAtStop(t) is { } above && above != m) continue; // passes right under a platform, and what is there stands on that
+                if (BeltIn(t)) return new MoverBlock(MoverObstacle.Solid, t);
                 if (OtherMover(m, t) is { } other) return other;
                 Ahead(t);
             }
