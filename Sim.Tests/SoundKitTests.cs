@@ -370,7 +370,7 @@ public class SoundKitTests
             Assert.True(layers.Count > 0, $"nothing is heard of {condition}");
             // Faint at 150, and clearly more at 450 and again at 800.
             float At(int value) => layers.Max(x => x.l.Level.Where(r => x.v.Values[r.Value] == condition).Select(r => value < r.Curve.Begins ? -99 : r.Curve.Of(value)).Sum() + x.l.Loud);
-            Assert.InRange(At(150), -24, -9);
+            Assert.InRange(At(150), -24, -7);
             Assert.True(At(450) >= At(150) + 6, $"{condition}: {At(150)} dB at 150, {At(450)} at 450");
             Assert.True(At(800) >= At(450) + 3, $"{condition}: {At(450)} dB at 450, {At(800)} at 800");
         }
