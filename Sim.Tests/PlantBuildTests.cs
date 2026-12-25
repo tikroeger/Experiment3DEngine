@@ -198,6 +198,17 @@ public class PlantBuildTests
     }
 
     [Fact]
+    public void What_hangs_in_a_pipe_stays_up_when_it_is_turned()
+    {
+        var sim = Yard();
+        var pump = Put(sim, "hand_pump", new(6, 3, 6));
+        Assert.True(sim.Building.Move(pump, pump.Cell, 2).Ok);
+        Assert.Equal((new Int3(6, 3, 6), 2), (pump.Cell, pump.Rotation));
+        Assert.True(sim.Building.Undo().IsNone);
+        Assert.Equal((new Int3(6, 3, 6), 0), (pump.Cell, pump.Rotation));
+    }
+
+    [Fact]
     public void Coal_brought_to_the_firebox_burns_and_the_pan_takes_the_ash()
     {
         var sim = Yard();
