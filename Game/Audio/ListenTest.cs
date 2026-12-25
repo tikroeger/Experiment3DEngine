@@ -23,7 +23,7 @@ public sealed class ListenMachine : IMachineSound
     public ListenMachine(string voice)
     {
         Voice = voice;
-        Pace = voice switch { "steam_pump" or "great_engine" => 1, "steam_engine" or "dynamo" or "turbine" or "shaft_pump" or "fan" => 1.6f, _ => 0 };
+        Pace = voice switch { "steam_pump" or "great_engine" => 1, "steam_engine" or "dynamo" or "turbine" or "shaft_pump" or "fan" or "belt" => 1.6f, _ => 0 };
         // What it takes for the thing to be heard at all when it is well.
         if (voice == "fire") Set("burning", 700);
         if (voice == "boiler") Set("boiling", 600);

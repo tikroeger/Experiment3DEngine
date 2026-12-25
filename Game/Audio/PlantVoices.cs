@@ -15,7 +15,7 @@ public sealed class PlantVoices
     {
         ["steam_pump"] = "steam_pump", ["engine"] = "steam_engine", ["open_engine"] = "steam_engine", ["condensing_engine"] = "steam_engine",
         ["slide_engine"] = "steam_engine", ["fast_engine"] = "steam_engine", ["mill_engine"] = "great_engine", ["high_cylinder"] = "great_engine", ["middle_cylinder"] = "great_engine", ["low_cylinder"] = "great_engine",
-        ["turbine"] = "turbine", ["condensing_turbine"] = "turbine", ["great_turbine"] = "turbine", ["air_pump"] = "shaft_pump", ["flue_fan"] = "fan", ["great_generator"] = "dynamo", ["furnace"] = "fire",
+        ["turbine"] = "turbine", ["condensing_turbine"] = "turbine", ["great_turbine"] = "turbine", ["air_pump"] = "shaft_pump", ["flue_fan"] = "fan", ["great_generator"] = "dynamo", ["belt_drive"] = "belt", ["line_belt"] = "belt", ["great_belt"] = "belt", ["furnace"] = "fire",
         ["cornish_boiler"] = "boiler", ["lancashire_boiler"] = "boiler", ["water_tube_boiler"] = "boiler",
         ["generator"] = "dynamo", ["firebox"] = "fire", ["boiler"] = "boiler", ["safety_valve"] = "safety_valve", ["old_safety_valve"] = "safety_valve", ["whistle"] = "whistle",
     };
@@ -183,6 +183,8 @@ public sealed class PlantVoices
                 // A thousand is just the air it wants; a fire without a flue has none to tell of, but may be slowed by what lies on its grate.
                 case "starved": return node == null || Burning(_machine) == 0 ? 0 : Math.Clamp(node.Def.Fire == null ? node.Slowed : (900 - node.Air) * 8 / 5, 0, 1000);
                 case "too_much_air": return node?.Def.Fire == null || Burning(_machine) == 0 ? 0 : Math.Clamp((node.Air - 1500) * 3 / 2, 0, 1000);
+                // One hears that it slips, whether it is worn or only asked too much of.
+                case "slipping_belt": return Math.Max(node?.Slips ?? 0, all._sim.Machines.Faults.Value(_machine, name));
                 case "boiling" or "near_limit" or "low_water": break;
                 default: return all._sim.Machines.Faults.Value(_machine, name);
             }
