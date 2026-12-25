@@ -76,7 +76,7 @@ public sealed partial class MoverSim
             var route = OnFoot(cells, walk);
             if (w.Mover is not { } m || w.Then is not { } next) return route;
             var landing = w.Walk[^1];
-            (Int3 Place, double Seconds)? on = w.OnDeck ? (landing - m.Points[w.From].Cell, 0) : PlaceAhead(m, m.Points[w.From].Cell, landing, agent);
+            (Int3 Place, double Seconds)? on = w.OnDeck ? (landing - m.Points[w.From].Cell, 0) : PlaceAhead(m, m.Points[w.From].Cell, m.Points[w.To].Cell, landing, way.End, agent);
             double? wait = null, travel = null;
             long? there = null;
             // On its way across the deck the agent itself would keep the mover from leaving on time.
@@ -109,7 +109,7 @@ public sealed partial class MoverSim
     // ---- on the deck ----
 
     /// <summary>Where <see cref="PlaceOnDeck"/> would send the agent once the mover is there, and how long it walks to it. Null if it is full.</summary>
-    private (Int3 Place, double Seconds)? PlaceAhead(Mover m, Int3 at, Int3 landing, Agent agent)
+    private (Int3 Place, double Seconds)? PlaceAhead(Mover m, Int3 at, Int3 arrives, Int3 landing, Int3 goal, Agent agent)
     {
         (Int3 Place, double Seconds)? best = null;
         int most = -1;
@@ -120,7 +120,7 @@ public sealed partial class MoverSim
             var c = at + k;
             int far = Math.Abs(c.X - landing.X) + Math.Abs(c.Z - landing.Z) + 4 * Math.Abs(c.Y - landing.Y) + (Math.Abs(c.Y - landing.Y) <= 1 ? 1000 : 0);
             float danger = 0;
-            if (World.WayCost is { } ways && !Ways.Enters(ways, agent, landing, c, isGoal: false, ref danger)) continue;
+            if (World.WayCost is { } ways && !Suits(ways, agent, landing, c, arrives + k, goal, ref danger)) continue;
             bool level = far >= 1000;
             if (best is { } b && (level != most >= 1000 ? !level : danger != least ? danger > least : far < most || (far == most && Compare(k, b.Place) > 0))) continue;
             (most, least, best) = (far, danger, (k, way.Seconds));
