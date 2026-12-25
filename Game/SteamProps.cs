@@ -161,20 +161,9 @@ public static partial class SteamProps
             b.Add(ModelKit.Box(Green, new(0.70f, 0.42f, 4.60f), 0.05f), new(EngineX, 0.93f, 0.85f));
             foreach (float s in new[] { -0.356f, 0.356f }) b.Add(ModelKit.Box(Brass, new(0.012f, 0.025f, 4.35f), 0.004f), new(EngineX + s, 1.03f, 0.85f));
             b.Add(ModelKit.Box(Green, new(0.84f, 0.07f, 4.75f), 0.025f), new(EngineX, 1.13f, 0.85f));
-            // Cylinder: boards held by brass bands, covers of bright steel.
-            Turned(b, Stuff.Of(Laid.Boards, Mahogany, Mahogany.Darkened(0.6f), 0.1f), new(EngineX, ShaftHigh, cylinder), AlongZ, 40, (bore + 0.07f, -0.46f), (bore + 0.07f, 0.46f));
-            foreach (float z in new[] { -0.40f, -0.13f, 0.13f, 0.40f }) b.Add(Hoop(Brass, bore + 0.085f, bore, 0.045f), new(EngineX, ShaftHigh, cylinder + z), AlongZ);
-            foreach (int s in new[] { -1, 1 })
-            {
-                var cover = new (float, float)[] { (bore + 0.11f, 0), (bore + 0.11f, 0.07f), (bore * 0.80f, 0.085f), (bore * 0.72f, 0.12f), (bore * 0.36f, 0.14f), (bore * 0.30f, 0.17f), (0, 0.18f) };
-                b.Add(ModelKit.Turned(Steel, 40, 35, cover), new(EngineX, ShaftHigh, cylinder + s * 0.46f), new(s * 90, 0, 0));
-                Studs(b, Brass, new(EngineX, ShaftHigh, cylinder + s * 0.545f), Vector3.Back, bore + 0.055f, 14);
-            }
+            // The saddle of the cylinder.
             b.Add(ModelKit.Box(Green, new(0.54f, 0.36f, 0.86f), 0.04f), new(EngineX, 1.24f, cylinder));
-            // The box of the valve at its side, with the badge; steam comes from above, goes out below.
-            b.Add(ModelKit.Box(Green, new(0.24f, 0.46f, 0.74f), 0.03f), new(EngineX + 0.50f, ShaftHigh, cylinder));
-            b.Add(ModelKit.Box(Steel, new(0.03f, 0.40f, 0.68f), 0.02f), new(EngineX + 0.63f, ShaftHigh, cylinder));
-            foreach (float y in new[] { -0.16f, 0.16f }) foreach (float z in new[] { -0.29f, -0.10f, 0.10f, 0.29f }) b.Add(ModelKit.Disc(Brass, 0.022f, 0.03f, 0.006f, 6), new(EngineX + 0.65f, ShaftHigh + y, cylinder + z), AlongX);
+            // Steam comes from above, goes out below.
             Pipe(b, Copper, 0.105f, new(EngineX + 0.50f, ShaftHigh + 0.22f, cylinder), new(EngineX + 0.50f, 3.45f, cylinder));
             Turned(b, Brass, new(EngineX + 0.50f, 2.12f, cylinder), default, 24, (0.10f, -0.15f), (0.17f, -0.11f), (0.17f, 0.11f), (0.10f, 0.15f));
             b.Rod(Steel, new(EngineX + 0.50f, 2.12f, cylinder), new(EngineX + 0.50f, 2.12f, cylinder + 0.36f), 0.022f);
@@ -184,7 +173,6 @@ public static partial class SteamProps
             foreach (float z in new[] { 0.34f, 1.62f }) b.Add(ModelKit.Box(Green, new(0.30f, 0.52f, 0.09f), 0.02f), new(EngineX, ShaftHigh - 0.09f, z));
             foreach (float z in new[] { 0.70f, 1.30f }) Oiler(b, new(EngineX, ShaftHigh + 0.18f, z));
             Turned(b, Brass, new(EngineX, ShaftHigh, cylinder - 0.68f), AlongZ, 20, (0.055f, -0.10f), (0.10f, -0.08f), (0.10f, -0.03f), (0.075f, 0.03f), (0.075f, 0.08f));
-            Oiler(b, new(EngineX, ShaftHigh + 0.49f, cylinder));
             // Bearings: one on the frame, one beyond the wheel.
             foreach (var (x, wide) in new[] { (EngineX - 0.36f, 0.24f), (-1.24f, 0.22f) })
             {
@@ -207,7 +195,23 @@ public static partial class SteamProps
             b.Add(Hoop(Brass, 0.075f, 0.04f, 0.05f, 20), new(GovernorX, 0.95f, GovernorZ));
         });
         var model = new SteamModel { Name = "MillEngine" };
-        model.With(body, (n, s, _) => n.Position = s.Shake);
+        model.With(body); // bolted to its bed and the bed to the ground: this never moves
+        model.With(Part("Cylinder", b =>
+        {
+            // Boards held by brass bands, covers of bright steel, and at the side the box of the valve.
+            Turned(b, Stuff.Of(Laid.Boards, Mahogany, Mahogany.Darkened(0.6f), 0.1f), new(EngineX, ShaftHigh, cylinder), AlongZ, 40, (bore + 0.07f, -0.46f), (bore + 0.07f, 0.46f));
+            foreach (float z in new[] { -0.40f, -0.13f, 0.13f, 0.40f }) b.Add(Hoop(Brass, bore + 0.085f, bore, 0.045f), new(EngineX, ShaftHigh, cylinder + z), AlongZ);
+            foreach (int s in new[] { -1, 1 })
+            {
+                var cover = new (float, float)[] { (bore + 0.11f, 0), (bore + 0.11f, 0.07f), (bore * 0.80f, 0.085f), (bore * 0.72f, 0.12f), (bore * 0.36f, 0.14f), (bore * 0.30f, 0.17f), (0, 0.18f) };
+                b.Add(ModelKit.Turned(Steel, 40, 35, cover), new(EngineX, ShaftHigh, cylinder + s * 0.46f), new(s * 90, 0, 0));
+                Studs(b, Brass, new(EngineX, ShaftHigh, cylinder + s * 0.545f), Vector3.Back, bore + 0.055f, 14);
+            }
+            b.Add(ModelKit.Box(Green, new(0.24f, 0.46f, 0.74f), 0.03f), new(EngineX + 0.50f, ShaftHigh, cylinder));
+            b.Add(ModelKit.Box(Steel, new(0.03f, 0.40f, 0.68f), 0.02f), new(EngineX + 0.63f, ShaftHigh, cylinder));
+            foreach (float y in new[] { -0.16f, 0.16f }) foreach (float z in new[] { -0.29f, -0.10f, 0.10f, 0.29f }) b.Add(ModelKit.Disc(Brass, 0.022f, 0.03f, 0.006f, 6), new(EngineX + 0.65f, ShaftHigh + y, cylinder + z), AlongX);
+            Oiler(b, new(EngineX, ShaftHigh + 0.49f, cylinder));
+        }), (n, s, _) => n.Position = new(0, 0, s.Tremble));
         model.With(Part("Wheel", b =>
         {
             Flywheel(b, WheelX, WheelRadius, 0.50f, 8);
@@ -231,7 +235,7 @@ public static partial class SteamProps
         }), (n, s, _) =>
         {
             var (pin, _, lean) = Crank(s.Turn, Throw, RodLong);
-            n.Position = new Vector3(EngineX, ShaftHigh, ShaftZ) + pin + new Vector3(0, 0.02f * s.Knock * Jerk(s.Turn), 0) + s.Shake * s.Racing;
+            n.Position = new Vector3(EngineX, ShaftHigh, ShaftZ) + pin + new Vector3(0, 0.02f * s.Knock * Jerk(s.Turn), 0);
             n.Rotation = new(lean, 0, 0);
         });
         model.With(Part("Crosshead", b =>
@@ -258,8 +262,9 @@ public static partial class SteamProps
             (n.Position, n.Rotation) = (new Vector3(valveX, ShaftHigh, ShaftZ) + pin, new(lean, 0, 0));
         });
         model.With(Part("EccentricShaft", b => b.Rod(Steel, new(EngineX + 0.05f, 0, 0), new(valveX + 0.06f, 0, 0), 0.05f, 14), new(0, ShaftHigh, ShaftZ)), (n, s, _) => n.Rotation = new(s.Turn, 0, 0));
-        model.With(Governor(), (n, s, _) => Swing(n, s));
-        model.GetNode<Node3D>("Governor").Position = new(GovernorX, 1.68f, GovernorZ);
+        var balls = Governor();
+        model.With(balls, (n, s, _) => Swing(n, s));
+        balls.Position = new(GovernorX, 1.68f, GovernorZ);
         return model.Gland(new(EngineX, ShaftHigh + 0.10f, cylinder - 0.76f)).Gland(new(valveX, ShaftHigh, cylinder - 0.42f), 1.2f)
             .Bearing(new(EngineX - 0.36f, ShaftHigh, ShaftZ), 0.17f, 0.23f);
     }
@@ -445,8 +450,9 @@ public static partial class SteamProps
             {
                 for (int k = 0; k < 7; k++) b.Add(ModelKit.Box(Iron, new(0.022f, 0.13f, 0.03f), 0.004f), new((k - 3) * tube * 0.185f, 0, 0));
             }, new(x, pit, front + 0.045f)));
-            model.With(FireDoor(tube), (n, s, t) => n.Rotation = new(0, -1.9f * Mathf.SmoothStep(0, 1, own == 0 ? s.Door : 0), 0));
-            model.GetChild<Node3D>(model.GetChildCount() - 1).Position = new(x - tube * 0.68f, doorY, front + 0.05f);
+            var door = FireDoor(tube);
+            model.With(door, (n, s, t) => n.Rotation = new(0, -1.9f * Mathf.SmoothStep(0, 1, own == 0 ? s.Door : 0), 0));
+            door.Position = new(x - tube * 0.68f, doorY, front + 0.05f);
         }
         model.With(new OmniLight3D { Name = "FireLight", Position = new(0, tubeY - 0.10f, front + 0.85f), OmniRange = large ? 5.0f : 3.5f, OmniAttenuation = 1.3f, LightSpecular = 0.5f }, (n, s, t) =>
         {

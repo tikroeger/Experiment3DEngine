@@ -129,7 +129,15 @@ public class InstrumentTests
         var sim = Yard();
         int i = 0;
         foreach (var (what, opening) in new[] { ("steam_valve", 0), ("water_valve", 0), ("tap", 0), ("whistle", 0), ("one_way_valve", 1000), ("safety_valve", 1000), ("engine", 1000), ("firebox", 1000) })
-            Assert.Equal(opening, sim.Machines.Of(Put(sim, what, new(2, 1, 2 + 2 * i++)))!.Node!.Opening);
+        {
+            var cell = new Int3(2, 1, 2 + 2 * i++);
+            if (sim.Building.DefOf(what)!.OnlyThere) // it sits on a pipe, here one in the ground
+            {
+                sim.World.SetSolid(cell + Int3.Down, MaterialTable.Air);
+                sim.Networks.AddSegment(cell + Int3.Down, Kind(sim, "steam_pipe"));
+            }
+            Assert.Equal(opening, sim.Machines.Of(Put(sim, what, cell))!.Node!.Opening);
+        }
     }
 
     [Fact]

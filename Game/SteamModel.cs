@@ -41,10 +41,13 @@ public sealed class SteamSigns
 
     /// <summary>The big end of the connecting rod has play: the engine jerks at each end of its stroke.</summary>
     public float Knock => Seen("loose_big_end");
-    /// <summary>How far beyond its proper speed it is, 0 to 1: then the whole engine shakes on its bed, so that one need not look at the governor.</summary>
+    /// <summary>How far beyond its proper speed it is, 0 to 1: then belts flutter, steam comes past the packing and the exhaust blows thick, so that one need not look at the governor.</summary>
     public float Racing => Mathf.Clamp((Speed - 0.80f) / 0.20f, 0, 1);
-    /// <summary>How the frame of an engine jumps at this moment, in metres for one of the size of a room.</summary>
-    public Vector3 Shake => new Vector3(0.012f, 0.004f, 0.016f) * Knock * SteamModel.Jerk(Turn) + new Vector3(0.010f * Mathf.Cos(Turn), 0.014f * Mathf.Abs(Mathf.Sin(Turn)), 0.018f * Mathf.Sin(Turn)) * Racing;
+    /// <summary>
+    /// How far the cylinder of an engine is jerked along its axis at this moment, in metres. Only what sits on the frame trembles: a foundation and
+    /// iron bolted to it never move, or the engine looks as if it stood loose on the ground.
+    /// </summary>
+    public float Tremble => 0.012f * Knock * SteamModel.Jerk(Turn) + 0.008f * Racing * Mathf.Sin(Turn);
     /// <summary>How starved of air a fire is, 0 to 1: it smokes out of its door.</summary>
     public float Choking => Fire <= 0.02f ? 0 : Mathf.Clamp((0.32f - Air) / 0.22f, 0, 1);
 
@@ -98,13 +101,17 @@ public sealed partial class SteamModel : Node3D
     {
         _time += dt;
         foreach (var move in _moves) move(signs, _time);
-        float leak = signs.Seen("leaking_gland");
+        float leak = Mathf.Max(signs.Seen("leaking_gland"), 0.7f * signs.Racing * signs.Racing);
         if (puffs != null && leak > 0 && _last != signs.Turn)
             foreach (var (at, phase) in _glands)
                 for (int half = 0; half < 2; half++)
                     if (Passed(_last, signs.Turn, phase + half * Mathf.Pi))
                         for (int i = 0; i < 1 + (int)(4 * leak); i++)
                             puffs.Add(GlobalTransform * (at + new Vector3(0.10f * (i % 3 - 1), 0.05f * (i % 2), 0)), new Color(0.93f, 0.90f, 0.86f, 0.18f + 0.40f * leak), 0.22f + 0.40f * leak, 0.5f + 0.9f * leak, 0.7f + 0.5f * leak, 0.02f * i);
+        if (puffs != null && _last != signs.Turn && Passed(_last, signs.Turn, 0.4f))
+            foreach (var at in _chuffs)
+                for (int i = 0; i < 2 + (int)(3 * signs.Racing); i++)
+                    puffs.Add(GlobalTransform * (at + Vector3.Up * 0.10f * i), new Color(0.93f, 0.90f, 0.86f, 0.40f + 0.35f * signs.Racing), 0.18f + 0.05f * i + 0.22f * signs.Racing, 1.0f + 1.6f * signs.Racing, 1.0f + 0.4f * signs.Racing, 0.025f * i);
         _last = signs.Turn;
         if (puffs != null)
         {
@@ -142,6 +149,15 @@ public sealed partial class SteamModel : Node3D
         _joints.Add(new(fault, at, new(0.93f, 0.90f, 0.86f), radius, 1.5f, 1.1f, 0.05f));
         return this;
     }
+
+    /// <summary>An open exhaust: a small puff with each turn of the wheel, and thick quick ones when the engine races.</summary>
+    public SteamModel Chuffs(Vector3 at)
+    {
+        _chuffs.Add(at);
+        return this;
+    }
+
+    private readonly List<Vector3> _chuffs = new();
 
     /// <summary>Where the spent steam of a pump goes out, with a puff each time "stroke" begins anew.</summary>
     public SteamModel Exhaust(Vector3 at)

@@ -68,9 +68,19 @@ public class PlantBuildTests
             {
                 var sim = Yard();
                 string name = node.Name;
-                var at = new Int3(10, sim.Building.DefOf(name)!.Floats ? 3 : 1, 10);
+                var at = new Int3(10, name != "well" && sim.Building.DefOf(name)!.Floats ? 3 : 1, 10);
                 var ahead = sim.Building.Connections(name, at, turn).Where(c => !c.World).ToList();
                 Assert.True(ahead.Count > 0 && ahead.All(c => !c.Joined), name);
+                // Where it is moved to for a while there has to be what it sits on as well.
+                var other = at + new Int3(-6, 0, -6);
+                if (sim.Building.DefOf(name)!.OnlyThere)
+                    foreach (var foot in new[] { at, other })
+                        if (name == "well")
+                        {
+                            sim.World.SetSolid(foot + Int3.Down, MaterialTable.Air);
+                            sim.World.SetFill(foot + Int3.Down, sim.World.Materials.Id("water"), 200);
+                        }
+                        else sim.Networks.AddSegment(foot + Int3.Down, sim.Networks.Catalog.KindId("steam_pipe"));
                 foreach (var c in ahead)
                 {
                     var cell = c.Cell + Ways.Single(w => w.Side == c.Side).Way;
@@ -89,7 +99,7 @@ public class PlantBuildTests
                     for (int p = 0; p < n.PortCount; p++) Assert.True(n.Def.Ports[p].World || n.Connected(p), $"{name} turned {turn}: port {p}");
                 }
                 Plugged(e);
-                Assert.True(sim.Building.Move(e, at + new Int3(-6, 0, -6), turn).Ok, name);
+                Assert.True(sim.Building.Move(e, other, turn).Ok, name);
                 Assert.True(sim.Building.Move(e, at, turn).Ok, name);
                 sim.Steps(1);
                 Plugged(e);
@@ -133,6 +143,71 @@ public class PlantBuildTests
             Assert.Equal(8, s.Networks.SegmentCount);
         }
         Same(sim, twin);
+    }
+
+    /// <summary>What works only on top of something is built only there: on what stands, on what is in the same order, or on the surface of a pond.</summary>
+    [Fact]
+    public void What_sits_on_something_is_built_nowhere_else()
+    {
+        var sim = Yard();
+        var b = sim.Building;
+        foreach (string what in new[] { "safety_valve", "whistle", "electric_heater", "well" }) Assert.Equal(BuildReason.NotOnItsPlace, b.Check(what, new(4, 1, 4)).First);
+        Assert.True(b.Check("boiler", new(4, 1, 4)).Ok); // it belongs on a firebox, but may stand elsewhere
+
+        var both = new BuildOrder(new BuildItem("safety_valve", new(5, 2, 5)), new BuildItem("boiler", new(4, 1, 4)));
+        Assert.True(b.Check(both).Ok);
+        Assert.True(b.Build(both).Ok);
+        Assert.True(b.Sits("safety_valve", new(4, 2, 4)) && b.Sits("electric_heater", new(4, 2, 4)));
+        Assert.False(b.Sits("safety_valve", new(6, 2, 4)) || b.Sits("boiler", new(4, 2, 4)) || b.Sits("engine", new(4, 2, 4)));
+        var valve = sim.Entities.All.Single(e => e.Def.Name == "safety_valve");
+        Assert.Equal(BuildReason.NotOnItsPlace, b.CheckMove(valve, new(8, 1, 8), 0).First);
+        Assert.True(b.CheckMove(valve, new(4, 2, 5), 0).Ok);
+        // A wrapped pipe is a steam pipe as well, a water pipe is none.
+        Assert.True(b.Build(new BuildOrder(new BuildItem("wrapped_steam_pipe", new(9, 1, 9)), new BuildItem("water_pipe", new(11, 1, 9)))).Ok);
+        Assert.True(b.Check("whistle", new(9, 2, 9)).Ok);
+        Assert.Equal(BuildReason.NotOnItsPlace, b.Check("whistle", new(11, 2, 9)).First);
+        Assert.True(b.Check("electric_heater", new(11, 2, 9)).Ok);
+
+        // Half a firebox is not enough to sit on.
+        Put(sim, "firebox", new(14, 1, 4));
+        Assert.True(b.Sits("boiler", new(14, 2, 4)));
+        Assert.False(b.Sits("boiler", new(15, 2, 4)));
+        // Two deep: only on top.
+        ushort water = sim.World.Materials.Id("water");
+        foreach (int y in new[] { -1, 0 })
+        {
+            sim.World.SetSolid(new(4, y, 14), MaterialTable.Air);
+            sim.World.SetFill(new(4, y, 14), water, 255);
+        }
+        Assert.False(b.Sits("well", new(4, 0, 14)));
+        Assert.True(b.Check("well", new(4, 1, 14)).Ok);
+        sim.World.SetFill(new(4, 1, 14), water, 40); // a little over the brim
+        Assert.True(b.Check("well", new(4, 1, 14)).Ok);
+
+        // A plan waits for it.
+        var site = b.Build(new BuildOrder(new BuildItem("whistle", new(18, 2, 4))) { AsPlan = true }).Sites[0];
+        while (site.Done < site.Units) Assert.True(b.WorkAt(site).IsNone);
+        Assert.Equal(BuildReason.NotOnItsPlace, site.Blocked);
+        Assert.True(b.Build(new BuildOrder(new BuildItem("steam_pipe", new(18, 1, 4)))).Ok);
+        sim.Steps(1);
+        Assert.Empty(b.Sites);
+
+        // Taken down with what it sat on it comes back, whatever comes first.
+        Assert.True(b.TakeDown(new[] { b.ThingOf(valve)!, b.ThingOf(sim.Entities.All.First(e => e.Def.Name == "boiler"))! }).Ok);
+        Assert.True(b.Undo().IsNone);
+        Assert.Throws<ArgumentException>(() => b.Add(new BuildDef("nowhere", BuildForm.Stands, "box") { OnlyThere = true }));
+        Assert.Throws<ArgumentException>(() => b.Add(new BuildDef("a pipe on it", BuildForm.Pipe, "wire") { SitsOn = new[] { "box" } }));
+    }
+
+    [Fact]
+    public void What_hangs_in_a_pipe_stays_up_when_it_is_turned()
+    {
+        var sim = Yard();
+        var pump = Put(sim, "hand_pump", new(6, 3, 6));
+        Assert.True(sim.Building.Move(pump, pump.Cell, 2).Ok);
+        Assert.Equal((new Int3(6, 3, 6), 2), (pump.Cell, pump.Rotation));
+        Assert.True(sim.Building.Undo().IsNone);
+        Assert.Equal((new Int3(6, 3, 6), 0), (pump.Cell, pump.Rotation));
     }
 
     [Fact]

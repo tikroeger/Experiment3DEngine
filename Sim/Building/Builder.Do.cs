@@ -266,7 +266,8 @@ public sealed partial class Builder
             var face = form == BuildForm.InFloor ? new FaceRef(to.Cell, Axis.Y) : FaceOf(to);
             store.PlaceOnFace(e, face.Cell, face.Axis, form == BuildForm.OnWall ? SideOf(to) : FaceSide.Both);
         }
-        foreach (var c in left) _sim.Structure.SettleQuietly(c, news.Unseated);
+        // Where it still is nothing has lost its hold, and least of all itself: what hangs in a pipe would fall if it is only turned.
+        foreach (var c in left) if (!store.At(c).Contains(e)) _sim.Structure.SettleQuietly(c, news.Unseated);
     }
 
     // ---- taking down ----
