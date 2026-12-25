@@ -4,8 +4,9 @@ namespace Sim;
 //
 //   int count, names of the goods that occur
 //   int count, machines in order of id:
-//     int id, string type, cell, byte rotation, byte flags (1 stands, 2 broken, 4 wrecked), int damage
+//     int id, string type, cell, byte rotation, byte flags (1 stands, 2 broken, 4 wrecked, from version 4 on 8 pieces have burst), int damage
 //     int count of connections, a bool each: the piece of pipe is its own
+//     if pieces have burst: int count, a bool each: it did, and stays away until the machine is mended
 //     int node id or -1; int count, media kept while taken up: name, int units
 //     string run under way or "", int progress, long runs done
 //       (without a run the progress is how many steps it has stood still; in version 1 always 0)
@@ -22,7 +23,7 @@ namespace Sim;
 public sealed partial class MachineSim
 {
     internal const string StateKey = "machines";
-    internal const int StateVersion = 3;
+    internal const int StateVersion = 4;
     private const long MaxLedger = 1L << 60;
 
     private void Clear()
@@ -58,10 +59,12 @@ public sealed partial class MachineSim
             w.Write(m.TypeName);
             w.Write(m.Cell.X); w.Write(m.Cell.Y); w.Write(m.Cell.Z);
             w.Write((byte)m.Rotation);
-            w.Write((byte)((m.Joined ? 1 : 0) | (m.Broken ? 2 : 0) | (m.Wrecked ? 4 : 0)));
+            w.Write((byte)((m.Joined ? 1 : 0) | (m.Broken ? 2 : 0) | (m.Wrecked ? 4 : 0) | (m.Lost.Length > 0 ? 8 : 0)));
             w.Write(m.Damage);
             w.Write(m.Own.Length);
             foreach (bool own in m.Own) w.Write(own);
+            if (m.Lost.Length > 0) w.Write(m.Lost.Length);
+            foreach (bool lost in m.Lost) w.Write(lost);
             w.Write(m.NodeId);
             w.Write(m.Kept.Count);
             foreach (var (medium, units) in m.Kept) { w.Write(medium); w.Write(units); }
@@ -121,7 +124,7 @@ public sealed partial class MachineSim
             var m = new Machine(owner, r.ReadInt32()) { TypeName = r.ReadString(), Cell = new(r.ReadInt32(), r.ReadInt32(), r.ReadInt32()), Rotation = r.ReadByte() };
             Require(m.Id > 0 && (machines.Count == 0 || m.Id > machines[^1].Id) && m.Rotation < 4, "ids out of order");
             byte flags = r.ReadByte();
-            Require(flags < 8, "flags");
+            Require(flags < (version > 3 ? 16 : 8), "flags");
             m.Joined = (flags & 1) != 0;
             m.Broken = (flags & 2) != 0;
             m.Wrecked = (flags & 4) != 0;
@@ -129,6 +132,16 @@ public sealed partial class MachineSim
             Require(m.Damage >= 0 && (!m.Broken || m.Damage > 0), "damage");
             m.Own = new bool[SaveCheck.Count(r, 1)];
             for (int i = 0; i < m.Own.Length; i++) m.Own[i] = SaveCheck.Flag(r);
+            if ((flags & 8) != 0)
+            {
+                m.Lost = new bool[SaveCheck.Count(r, 1)];
+                Require(m.Broken && m.Lost.Length > 0 && (!m.Joined || m.Lost.Length == m.Own.Length), "pieces that burst");
+                for (int i = 0; i < m.Lost.Length; i++)
+                {
+                    m.Lost[i] = SaveCheck.Flag(r);
+                    Require(!m.Lost[i] || !m.Joined || !m.Own[i], "a piece that is there and burst");
+                }
+            }
             m.NodeId = r.ReadInt32();
             Require(m.NodeId >= -1 && (m.Joined || (m.NodeId < 0 && m.Own.Length == 0)), "connections of one that does not stand");
             for (int k = SaveCheck.Count(r, 5); k > 0; k--)

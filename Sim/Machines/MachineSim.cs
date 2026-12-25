@@ -12,6 +12,11 @@ public sealed class Machine
     internal int Rotation;
     /// <summary>Per connection: is the piece of pipe in its cell the machine's own?</summary>
     internal bool[] Own = Array.Empty<bool>();
+    /// <summary>Per part: did it burst, and has it not been mended yet? Empty if none did. It stays so wherever the machine goes.</summary>
+    internal bool[] Lost = Array.Empty<bool>();
+    /// <summary>While it is being put elsewhere: the node it had, and what governed that.</summary>
+    internal NetworkNode? NodeBefore;
+    internal NetworkControl[]? Governed;
     internal int NodeId = -1;
     internal NetworkNode? NodeFound;
     /// <summary>What its media buffers held when it was taken up, until it stands again.</summary>
@@ -477,6 +482,13 @@ public sealed partial class MachineSim
         if (m.NodeFound is { } node)
             for (int p = 0; p < node.PortCount; p++)
                 if (node.Level(p) > 0) return false;
+        if (m.Type != null && Array.Exists(m.Own, own => own))
+        {
+            _ = _networks().Nodes; // as above
+            if (_networks().HasPendingState) return false;
+            for (int i = 0; i < m.Own.Length && i < m.Type.Parts.Length; i++)
+                if (IsLost(m, i)) return false; // burst, and nobody has looked yet
+        }
         return true;
     }
 
@@ -510,6 +522,7 @@ public sealed partial class MachineSim
         m.Damage -= mended;
         if (m.Damage > 0 || !m.Broken) return mended;
         m.Broken = false;
+        m.Lost = Array.Empty<bool>();
         if (m.Joined && m.Own.Length > 0)
         {
             _networks().LoadPendingState();
@@ -541,6 +554,9 @@ public sealed partial class MachineSim
         try
         {
             if (_unbound) Bind();
+            // First all of them leave, then they settle: of two that move at once none may take the other's pieces, about to go, for somebody else's.
+            foreach (int id in _stale)
+                if (_byId.GetValueOrDefault(id) is { Joined: true } m && _world.Entities.Get(id) is var e && (e == null || (m.Type != null && !StandsAsBefore(m, e)))) Depart(m);
             while (_stale.Count > 0)
             {
                 int id = _stale.Min;
@@ -589,7 +605,9 @@ public sealed partial class MachineSim
         if (e == null)
         {
             if (m == null) return;
-            if (m.Entity != null || m.Joined) Leave(m, gone: true);
+            if (m.Joined) Depart(m);
+            m.NodeBefore = null;
+            m.Governed = null;
             m.Entity = null;
             m.Status = MachineStatus.Away;
             Unwire(m);
@@ -612,21 +630,15 @@ public sealed partial class MachineSim
         if (m.Type == null) return;
         ReadState(m);
         bool stands = e.Placement == EntityPlacement.Cells;
-        if (m.Joined && stands && m.Cell == e.Cell && m.Rotation == e.Rotation && m.Own.Length == m.Type.Parts.Length)
+        if (m.Joined && StandsAsBefore(m, e))
         {
             Enable(m);
             NameNode(m);
             return;
         }
-        // A node keeps how it is set, its name and what governs it when it is only shifted. (Right after a load the networks may not have read theirs yet.)
-        if (m.Joined && m.NodeId >= 0 && m.NodeFound == null)
-        {
-            _networks().LoadPendingState();
-            FindNode(m);
-        }
-        var before = m.NodeFound;
-        var governed = before == null ? null : _networks().ControlsOf(before);
-        if (m.Joined) Leave(m, gone: false);
+        if (m.Joined) Depart(m);
+        var (before, governed) = (m.NodeBefore, m.Governed);
+        (m.NodeBefore, m.Governed) = (null, null);
         if (!stands)
         {
             SetStatus(m, MachineStatus.Away);
@@ -641,7 +653,28 @@ public sealed partial class MachineSim
             node.Name ??= before.Name;
             _networks().HandOn(governed!, node);
         }
-        if (m.Status == MachineStatus.Away) SetStatus(m, MachineStatus.Idle);
+        if (m.Broken) SetStatus(m, MachineStatus.Broken);
+        else if (m.Status == MachineStatus.Away) SetStatus(m, MachineStatus.Idle);
+    }
+
+    private static bool StandsAsBefore(Machine m, Entity? e) =>
+        e is { Placement: EntityPlacement.Cells } && m.Cell == e.Cell && m.Rotation == e.Rotation && m.Own.Length == m.Type!.Parts.Length;
+
+    /// <summary>
+    /// Takes the pieces and the node of a machine away from where it stood. If it only goes elsewhere, what of it has burst is noticed
+    /// before, as afterwards nobody could tell, and its node keeps how it is set, its name and what governs it.
+    /// </summary>
+    private void Depart(Machine m)
+    {
+        bool gone = _world.Entities.Get(m.Id) == null;
+        if (!gone && m.Type != null && (m.NodeId >= 0 || m.Own.Length > 0))
+        {
+            _networks().LoadPendingState(); // right after a load the networks may not have read theirs yet
+            FindNode(m);
+            LookForLost(m);
+            if ((m.NodeBefore = m.NodeFound) is { } node) m.Governed = _networks().ControlsOf(node);
+        }
+        Leave(m, gone);
     }
 
     /// <summary>Levers, gauges' controls and levels find the node by the name the entity has for rules.</summary>
@@ -681,22 +714,28 @@ public sealed partial class MachineSim
 
     private static Int3 PartCell(Machine m, int part) => m.Cell + Turning.Cell(m.Type!.Parts[part].Cell, m.Type.Entity.Size, m.Rotation);
 
-    /// <summary>Lays those of its own pieces that are not there.</summary>
+    /// <summary>Lays those of its own pieces that are not there, but for what has burst.</summary>
     private void LayParts(Machine m)
     {
         for (int i = 0; i < m.Own.Length; i++)
-            if (!m.Own[i]) m.Own[i] = _networks().AddSegment(PartCell(m, i), m.Type!.Parts[i].Kind, Turning.Sides(m.Type.Parts[i].Sides, m.Rotation));
+            if (!m.Own[i] && !(m.Lost.Length > 0 && m.Lost[i])) m.Own[i] = _networks().AddSegment(PartCell(m, i), m.Type!.Parts[i].Kind, Turning.Sides(m.Type.Parts[i].Sides, m.Rotation));
     }
+
+    private bool IsLost(Machine m, int part) => m.Own[part] && !_networks().TryGetSegment(PartCell(m, part), m.Type!.Parts[part].Kind, out _);
 
     /// <summary>Has a piece of its own burst or been broken? Then it is out of order.</summary>
     private void LookForLost(Machine m)
     {
+        if (m.Own.Length != m.Type!.Parts.Length) return; // the game has changed what it is made of
         bool lost = false;
         for (int i = 0; i < m.Own.Length; i++)
-            if (m.Own[i] && !_networks().TryGetSegment(PartCell(m, i), m.Type!.Parts[i].Kind, out _))
+            if (IsLost(m, i))
             {
                 m.Own[i] = false;
                 lost = true;
+                if (m.Def!.HitPoints == 0) continue; // nothing breaks it, and nobody could mend it: it has all of them again once it is put elsewhere
+                if (m.Lost.Length == 0) m.Lost = new bool[m.Own.Length];
+                m.Lost[i] = true;
             }
         if (!lost || m.Broken || m.Def!.HitPoints == 0) return;
         m.Damage = m.Def.HitPoints;
@@ -711,6 +750,7 @@ public sealed partial class MachineSim
         m.Cell = e.Cell;
         m.Rotation = e.Rotation;
         m.Own = new bool[type.Parts.Length];
+        if (m.Lost.Length > 0 && m.Lost.Length != m.Own.Length) Array.Resize(ref m.Lost, m.Own.Length); // the game has changed what it is made of
         if (type.Nodes == null && type.Parts.Length == 0) return;
         var nets = _networks();
         nets.LoadPendingState();
