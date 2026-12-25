@@ -48,6 +48,7 @@ public sealed partial class Builder
                 priceOf.Add(items[i].Def, about = (locked, Price(order.Player, k.Def).ToList()));
             }
             (why[i], prices[i]) = about;
+            if (LiesThere(order, items[i], out _)) prices[i] = new();
             if (why[i].IsNone && Rule != null && !order.Quiet) why[i] = _world.Ask(Rule, order.Player, items[i]);
         }
 
@@ -201,12 +202,21 @@ public sealed partial class Builder
         if (def.Form == BuildForm.Belt)
         {
             if (along.Belts.Contains(item.Cell)) return order.AsPlan ? BuildReason.AlreadyPlanned : BuildReason.NoSpace;
+            if (LiesThere(order, item, out _)) return Reason.None;
             if (_sim.Belts.TryGet(item.Cell, out _) || FullAt(item.Cell, along)) return BuildReason.NoSpace;
             if (along.Bodies.Contains(item.Cell)) return BuildReason.EntityInTheWay;
             foreach (var e in _world.Entities.At(item.Cell)) if (e.Def.BlocksMovement && !e.Def.FaceMounted) return BuildReason.EntityInTheWay;
             return order.AsPlan || def.Floats || def.Way != BeltWay.Ahead || FloorIn(item.Cell, along) || FullAt(item.Cell + Int3.Down, along) ? Reason.None : BuildReason.Unsupported;
         }
         return def.Form == BuildForm.Stands ? WhyNotStand(k, item, cells, order, along) : WhyNotHang(k, item, order, along);
+    }
+
+    /// <summary>Is this the piece of belt that an order <see cref="BuildOrder.GoesOn"/> from?</summary>
+    private bool LiesThere(BuildOrder order, BuildItem item, out BeltPiece belt)
+    {
+        belt = default;
+        return order is { GoesOn: true, AsPlan: false } && ReferenceEquals(item, order.Items[0]) && _known[item.Def].Def is { Form: BuildForm.Belt, Way: BeltWay.Ahead, Splits: false } def
+            && _sim.Belts.TryGet(item.Cell, out belt) && belt.Kind == def.Thing;
     }
 
     private static bool Outside((Int3 Min, Int3 Max)? bounds, Int3 c) =>

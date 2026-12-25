@@ -93,6 +93,11 @@ public sealed record BuildOrder(IReadOnlyList<BuildItem> Items)
     public bool Partly { get; init; }
     /// <summary>For a plan: the higher, the sooner.</summary>
     public int Priority { get; init; }
+    /// <summary>
+    /// The items are a line that goes on from what lies there. If the first of them is a flat belt and one of its kind is in that cell already, that one stays, for nothing;
+    /// if it hands on to no other belt yet it is turned as the item says, with what lies on it, and turned back when the order is undone. Not for plans.
+    /// </summary>
+    public bool GoesOn { get; init; }
     /// <summary>From a level or a script, not from a player: free, whatever is unlocked, and not to be undone.</summary>
     public bool Quiet { get; init; }
 }

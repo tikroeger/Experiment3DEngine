@@ -39,6 +39,8 @@ public sealed partial class Builder
     public Func<int, BuildDef, bool>? Unlocked { get; set; }
     /// <summary>Anything else that speaks against a thing at a place, for a player: a neighbour's ground, a rule of the game. Asked before the place itself is looked at.</summary>
     public Func<int, BuildItem, Reason>? Rule { get; set; }
+    /// <summary>What speaks against a player taking something down: the game cannot do without it. Asked when the order is given, not for undoing or for a plan that is carried out.</summary>
+    public Func<int, BuiltThing, Reason>? TakeDownRule { get; set; }
     /// <summary>Prices other than <see cref="BuildDef.Cost"/>, for a player. 0 of something: none of it is needed.</summary>
     public Func<int, BuildDef, IReadOnlyList<GoodsAmount>>? CostOf { get; set; }
     /// <summary>How many cells away the agent who builds may be, in each direction. Those who build without an agent reach everywhere.</summary>
@@ -149,16 +151,16 @@ public sealed partial class Builder
 
     /// <summary>
     /// A belt from one cell to another, each piece running to the next, along the longer way first. If the other end is higher or lower the
-    /// last pieces before it are slopes, of the definition <paramref name="slope"/>.
+    /// last pieces before it are slopes, of the definition <paramref name="slope"/>. A single piece has no way to go by: it gets <paramref name="rotation"/>.
     /// </summary>
-    public IReadOnlyList<BuildItem> BeltLine(string def, Int3 from, Int3 to, string? slope = null)
+    public IReadOnlyList<BuildItem> BeltLine(string def, Int3 from, Int3 to, string? slope = null, int rotation = 0)
     {
         var flat = Line(def, from, new(to.X, from.Y, to.Z));
         int rise = to.Y - from.Y, steps = Math.Abs(rise);
         if (steps > 0 && (steps >= flat.Count || slope == null || DefOf(slope) is not { Form: BuildForm.Belt } s || s.Way != (rise > 0 ? BeltWay.Up : BeltWay.Down)))
             throw new ArgumentException($"A belt from {from} to {to} needs {steps} slopes that go {(rise > 0 ? "up" : "down")}, and one cell more", nameof(slope));
         var items = new BuildItem[flat.Count];
-        int rotation = 0, y = from.Y;
+        int y = from.Y;
         for (int i = 0; i < items.Length; i++)
         {
             if (i + 1 < items.Length)

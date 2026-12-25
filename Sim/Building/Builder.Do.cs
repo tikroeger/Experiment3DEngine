@@ -169,6 +169,13 @@ public sealed partial class Builder
                 if (!check.Why[i].IsNone) continue;
                 var k = _known[order.Items[i].Def];
                 var item = Plain(k, order.Items[i]);
+                if (LiesThere(order, order.Items[i], out var belt))
+                {
+                    if (belt is not { Way: BeltWay.Ahead, Splits: false } || belt.Rotation == (item.Rotation & 3) || _sim.Belts.TryGet(item.Cell + Turning.Ahead(belt.Rotation), out _)) continue;
+                    _sim.Belts.Turn(item.Cell, item.Rotation);
+                    steps.Add(new Deed(DeedKind.Moved, item) { From = item with { Rotation = belt.Rotation } });
+                    continue;
+                }
                 if (order.AsPlan)
                 {
                     var site = PlanOne(k, item, order, prices[i], news);
@@ -273,6 +280,7 @@ public sealed partial class Builder
         for (int i = 0; i < why.Length; i++)
         {
             why[i] = WhyNotTakeDown(things[i], by, asPlan);
+            if (why[i].IsNone && TakeDownRule != null) why[i] = _world.Ask(TakeDownRule, player, things[i]);
             if (why[i].IsNone && asPlan && _sites.Exists(s => s.TakesDown && SameThing(s, things[i]))) why[i] = BuildReason.AlreadyPlanned;
             if (why[i].IsNone && Funds != null)
                 foreach (var (good, count) in Refund(player, things[i])) back[good] = (int)Math.Min((long)back.GetValueOrDefault(good) + count, int.MaxValue);
@@ -420,7 +428,8 @@ public sealed partial class Builder
                 var d = steps[i];
                 if (d.Kind == DeedKind.Planned && _sites.Find(s => s.Id == d.Id) is { } site) GiveUp(site, news);
                 if (d.Kind is not (DeedKind.Built or DeedKind.Moved) || Find(d) is not { } thing) continue;
-                if (d.Kind == DeedKind.Moved) Shift(thing.Entity!, d.From!, news);
+                if (d.Kind == DeedKind.Moved && thing.Entity == null) _sim.Belts.Turn(d.From!.Cell, d.From.Rotation);
+                else if (d.Kind == DeedKind.Moved) Shift(thing.Entity!, d.From!, news);
                 else
                 {
                     RemoveOne(thing, player, news);

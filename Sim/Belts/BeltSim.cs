@@ -191,6 +191,17 @@ public sealed partial class BeltSim
         return true;
     }
 
+    /// <summary>Turns a piece of belt where it lies, with what is on it. False if there is none.</summary>
+    public bool Turn(Int3 cell, int rotation)
+    {
+        if (!_pieces.TryGetValue(cell, out var piece)) return false;
+        if (piece.Rotation == (rotation & 3)) return true;
+        Unravel();
+        piece.Rotation = rotation & 3;
+        _world.NoteBuilt();
+        return true;
+    }
+
     /// <summary>Takes a piece of belt away. What was on it lies there.</summary>
     public bool Remove(Int3 cell)
     {
