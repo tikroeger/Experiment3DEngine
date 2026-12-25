@@ -17,6 +17,9 @@ uniform int grain_laid[MOST];      // bricks, tiles and so on; 0 for a grain
 uniform vec3 storey = vec3(0.0);
 uniform vec4 storey_in = vec4(-1e6, -1e6, 1e6, 1e6); // the building it is in: low x and z, high x and z
 
+uniform float spread = 0.55; // how far a large face varies in tone, darkest to palest
+uniform float filth = 0.85;  // how dirty the foot of a wall is, 0 to 1
+
 varying vec3 at;
 varying vec3 up;
 
@@ -72,6 +75,9 @@ void fragment() {
 	float most = max(COLOR.r, max(COLOR.g, COLOR.b));
 	vec3 tone = COLOR.rgb / max(most, 0.001);
 	bool cut = COLOR.a < 0.5;
+	bool loose = COLOR.a > 0.95; // snow, sand, water: neither worn nor dirty
+	float foot = clamp((0.9 - COLOR.a) / 0.3, 0.0, 1.0); // 1 where an upright face meets the ground, 0 a metre above
+	float upright = 1.0 - smoothstep(0.3, 0.7, abs(up.y));
 	for (int i = 0; i < (cut ? 0 : grains); i++) {
 		if (distance(tone, grain_colour[i]) > 0.012) continue;
 		vec4 shape = grain_shape[i];
@@ -83,6 +89,9 @@ void fragment() {
 			ALBEDO = c;
 			ROUGHNESS = rough;
 			NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * tilt);
+			// Laid pieces are rubbed pale along the rounded edges of blocks.
+			float edge = smoothstep(0.15, 0.45, abs(up.y)) * (1.0 - smoothstep(0.85, 0.98, abs(up.y)));
+			ALBEDO = mix(ALBEDO, ALBEDO * 1.45 + 0.012, edge * (0.4 + 0.6 * noise(at * 4.0)));
 			break;
 		}
 		float fine = shape.y * (1.0 - smoothstep(0.02, 0.09, pixel)); // no glitter when zoomed out
@@ -102,6 +111,19 @@ void fragment() {
 		ALBEDO = own;
 		NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * (vec3(crumb.y - 0.5, 0.0, fract(crumb.y * 7.0) - 0.5) * 0.16 * fine));
 		break;
+	}
+	if (!cut && !loose) {
+		// No large face is of one tone: broad clouds, on upright faces drawn out downwards as rain and soot run.
+		float cloud = noise(at * vec3(0.23, mix(0.23, 0.09, upright), 0.23) + 11.0) * 0.6 + noise(at * vec3(0.9, mix(0.9, 0.22, upright), 0.9) + 3.0) * 0.4;
+		ALBEDO *= 1.0 + spread * (cloud - 0.5);
+		// Walls are a little deeper in tone, floors trodden and dusty, so that one is told from the other where both are of one material.
+		float grey = dot(ALBEDO, vec3(0.30, 0.55, 0.15));
+		ALBEDO = mix(mix(ALBEDO, vec3(grey) * vec3(1.10, 1.02, 0.92), 0.08 * step(0.98, up.y)), ALBEDO * 0.86, upright);
+		// Splashes and dust at the foot, higher here and lower there.
+		float high = foot * (0.75 + 0.5 * noise(at * vec3(1.3, 0.0, 1.3))) + 0.12 * (noise(at * 7.0) - 0.5);
+		float grime = smoothstep(0.30, 1.0, high) * filth;
+		ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.34, 0.32, 0.31), grime);
+		ROUGHNESS = mix(ROUGHNESS, 0.95, grime);
 	}
 	if (cut) {
 		vec3 drawn = section(linear(tone), 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y));

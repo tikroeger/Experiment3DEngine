@@ -291,7 +291,7 @@ public partial class WorldView : Node3D
             ChunkMesher.BuildFill(_fill, _world, cc, Cut, skirts: true);
             // Much of what is asked for looks as before: the change was near, but not near enough.
             ulong print = _fill.Fingerprint();
-            if (view.Fill == null || print != view.FillShown) view.Fill = Show(view.Fill, _fill, cc, "Fill");
+            if (view.Fill == null || print != view.FillShown) view.Fill = Show(view.Fill, _fill, cc, "Fill", loose: true);
             view.FillShown = print;
             view.FillBuilt = _time;
         }
@@ -307,11 +307,11 @@ public partial class WorldView : Node3D
     private readonly Dictionary<MeshInstance3D, ArrayMesh> _shown = new();
 
     /// <summary>Puts new geometry into a mesh instance, creating or removing it as needed.</summary>
-    private MeshInstance3D? Show(MeshInstance3D? instance, MeshData data, Int3 cc, string name)
+    private MeshInstance3D? Show(MeshInstance3D? instance, MeshData data, Int3 cc, string name, bool loose = false)
     {
         ArrayMesh? old = null;
         if (instance != null) _shown.Remove(instance, out old);
-        if (MeshOf(data) is not { } mesh)
+        if (MeshOf(data, loose) is not { } mesh)
         {
             if (instance != null)
             {
@@ -333,14 +333,16 @@ public partial class WorldView : Node3D
     }
 
     /// <summary>A mesh from the mesher, with the material of the world. Null if it is empty.</summary>
-    public ArrayMesh? MeshOf(MeshData data)
+    /// <param name="loose">Snow, sand, water and the like: it lies there fresh and is never worn or dirty.</param>
+    public ArrayMesh? MeshOf(MeshData data, bool loose = false)
     {
         if (data.Indices.Count == 0) return null;
         int vertexCount = data.VertexCount;
         if (_colors.Length < vertexCount) _colors = new Color[Math.Max(vertexCount, 2 * _colors.Length)];
         var rgb = CollectionsMarshal.AsSpan(data.Colors);
-        for (int i = 0, k = 0; i < vertexCount; i++, k += 3) _colors[i] = new Color(rgb[k], rgb[k + 1], rgb[k + 2]);
-        // No alpha tells the shader that this is a section.
+        for (int i = 0, k = 0; i < vertexCount; i++, k += 3) _colors[i] = new Color(rgb[k], rgb[k + 1], rgb[k + 2], loose ? 1f : 0.9f);
+        // The alpha tells the shader more: full on what is loose, less at the foot of what stands on ground, none on a section.
+        foreach (int first in data.Feet) _colors[first].A = _colors[first + 1].A = 0.6f;
         foreach (int first in data.Slices)
             for (int i = first; i < first + 4; i++) _colors[i].A = 0;
 

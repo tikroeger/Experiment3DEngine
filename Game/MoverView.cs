@@ -272,12 +272,12 @@ public sealed partial class MoverView : Node3D
         foreach (var cc in body.Shape.Chunks.Keys)
         {
             Add(body.Structure, ChunkMesher.BuildStructure(body.Shape, cc, cut));
-            if (body.Mover.CarriedFill.Count > 0) Add(body.Fill, ChunkMesher.BuildFill(body.Shape, cc, cut));
+            if (body.Mover.CarriedFill.Count > 0) Add(body.Fill, ChunkMesher.BuildFill(body.Shape, cc, cut), loose: true);
         }
 
-        void Add(Node3D part, MeshData data)
+        void Add(Node3D part, MeshData data, bool loose = false)
         {
-            if (_view.MeshOf(data) is { } mesh) part.AddChild(new MeshInstance3D { Mesh = mesh });
+            if (_view.MeshOf(data, loose) is { } mesh) part.AddChild(new MeshInstance3D { Mesh = mesh });
         }
     }
 
