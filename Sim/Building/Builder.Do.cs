@@ -299,7 +299,7 @@ public sealed partial class Builder
         var k = _known[thing.Def.Name];
         if (by != null && !CellsOf(k, thing.Item).Exists(c => Math.Max(Math.Max(Math.Abs(c.X - by.Cell.X), Math.Abs(c.Z - by.Cell.Z)), Math.Abs(c.Y - by.Cell.Y)) <= Reach)) return Reason.OutOfReach;
         return k.Def.IsPiece ? BuildReason.Of(_sim.Structure.CanRemove(PieceOf(k.Def.Form, thing.Item), asPlan ? BuildFlags.IgnoreAgents : BuildFlags.None))
-            : !asPlan && thing.Entity is { Def.Climb: not null } ladder && _sim.AnybodyOn(ladder) ? BuildReason.AgentInTheWay : Reason.None;
+            : !asPlan && thing.Entity is { } e && (e.Def.Climb != null && _sim.AnybodyOn(e) || _sim.AnybodyStandsOn(e)) ? BuildReason.AgentInTheWay : Reason.None;
     }
 
     private bool StillThere(BuiltThing thing) =>

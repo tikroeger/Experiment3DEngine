@@ -279,7 +279,7 @@ public sealed partial class ForceSim
 
     /// <summary>Throws it at somebody.</summary>
     public Reason Throw(string force, ForceSource source, Entity thing, Agent at) =>
-        at.Present && at != source.Agent ? Throw(force, source, thing, _sim.FeetOf(at) is var p ? p with { Y = p.Y + 1.1 } : default) : Reason.AgentAway;
+        at.Present && at != source.Agent ? Throw(force, source, thing, _sim.FeetOf(at) is var p ? p with { Y = p.Y + _sim.HeightOn(at, FlightSim.ChestHeight, Simulation.LowHands) } : default) : Reason.AgentAway;
 
     /// <summary>
     /// Does something to a thing where it stands: opens it, slams it, switches it, or what the game has taught it. No key is asked for,
@@ -308,7 +308,7 @@ public sealed partial class ForceSim
     private bool InReach(Force f, ForceSource source, Entity thing)
     {
         if (source.Agent is { Present: false } || source.Thing is { Alive: false }) return false;
-        var from = source.Agent is { } a ? _sim.FeetOf(a) with { Y = _sim.FeetOf(a).Y + 1 } : Vec3d.CentreOf(source.Thing is { } t ? _sim.PlaceOf(t) : source.Place);
+        var from = source.Agent is { } a ? _sim.BodyOf(a) : Vec3d.CentreOf(source.Thing is { } t ? _sim.PlaceOf(t) : source.Place);
         return from.DistanceTo(Middle(thing)) <= f.Reach;
     }
 

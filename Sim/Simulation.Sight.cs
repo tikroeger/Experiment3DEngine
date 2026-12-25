@@ -57,7 +57,7 @@ public sealed partial class Simulation
     {
         if (!other.Present) return 0; // nobody sees one who is not there
         if (other.Spirit is { } spirit && (spirit.Hidden || spirit.Body.Seen != null)) return SpiritNoticeability(viewer, cfg, other, spirit);
-        double n = NoticeabilityAt(viewer, cfg, FeetOf(other));
+        double n = NoticeabilityAt(viewer, cfg, FeetOf(other), low: IsCrawling(other));
         return n > 0 ? Seen(n, VisibilityOf(other)) : 0;
     }
 
@@ -66,7 +66,8 @@ public sealed partial class Simulation
 
     /// <summary>Of anybody whose feet are at a point: by the head, or by the body if that is hidden.</summary>
     /// <param name="who">Who is thought to stand in <paramref name="standing"/>, with the lights it carries; null for things as they are.</param>
-    internal double NoticeabilityAt(Agent viewer, SenseConfig cfg, Vec3d feet, Agent? who = null, Int3 standing = default)
+    /// <param name="low">On hands and knees there.</param>
+    internal double NoticeabilityAt(Agent viewer, SenseConfig cfg, Vec3d feet, Agent? who = null, Int3 standing = default, bool low = false)
     {
         if (!viewer.Present) return 0; // taken out or gone: it watches nothing
         var (x, y, z) = feet;
@@ -76,12 +77,12 @@ public sealed partial class Simulation
         if (d2 >= cfg.ViewRange * cfg.ViewRange) return 0;
         double fov = d2 <= cfg.ProximityRange * cfg.ProximityRange ? 2 * Math.PI : cfg.FovRadians;
 
-        var head = new Vec3d(x, y + Perception.EyeHeight, z);
+        var head = new Vec3d(x, y + (low ? LowEyes : Perception.EyeHeight), z);
         if (!Perception.InViewCone(eye, viewer.Facing, fov, cfg.ViewRange, head)) return 0;
         var seen = head;
         if (!Perception.HasLineOfSight(World, eye, head))
         {
-            seen = new Vec3d(x, y + 0.8, z);
+            seen = new Vec3d(x, y + (low ? LowHands : 0.8), z);
             if (!Perception.HasLineOfSight(World, eye, seen)) return 0;
         }
         var map = LightToSeeBy;

@@ -227,7 +227,7 @@ public sealed class LightMap : IDisposable
         if (who.Lamps is not { Ids.Count: > 0 } lamps || lamps.Map != this) return LightAt(cell);
         int total = Ambient + FromLights(cell, carried: true, who);
         var reader = new CellReader(_world);
-        foreach (int id in lamps.Ids) total += Now(_lights[id], Level(ref reader, _lights[id], CarriedLamps.PlaceOf(standing), cell));
+        foreach (int id in lamps.Ids) total += Now(_lights[id], Level(ref reader, _lights[id], lamps.PlaceOf(standing), cell));
         return (byte)Math.Min(total, 255);
     }
 
@@ -348,13 +348,13 @@ public sealed class LightMap : IDisposable
 }
 
 /// <summary>The lights one agent carries, as ids in the simulation's light map.</summary>
-internal sealed class CarriedLamps(LightMap map)
+internal sealed class CarriedLamps(LightMap map, World world, Agent bearer)
 {
     public LightMap Map { get; } = map;
     public List<int> Ids { get; } = new();
 
     /// <summary>The cell a carried light shines from: that of head and shoulders, so that it shines over whatever lies on the ground.</summary>
-    public static Int3 PlaceOf(Int3 standing) => standing + Int3.Up;
+    public Int3 PlaceOf(Int3 standing) => Nav.HeadIn(world, standing, bearer);
 
     public void MoveTo(Int3 standing)
     {

@@ -201,7 +201,7 @@ public sealed partial class MoverSim
         if (onto.Count == 0) return false;
         var agents = _sim.Agents;
         for (int i = 0; i < agents.Count; i++)
-            if (agents[i].Path != null && Sweep.Of(agents[i]).Meets(onto, o, up: 1)) return true;
+            if (agents[i].Path != null && Sweep.Of(World, agents[i]).Meets(onto, o, up: 1)) return true;
         return false;
     }
 
@@ -271,7 +271,7 @@ public sealed partial class MoverSim
     internal bool KeepsOut(Agent agent, Int3 to)
     {
         if (!_anyInsists || !agent.InTheWay || agent.Cell == to || agent.Held >= MostKeptOut || _sim.TakesTurnsNow(agent)) return false;
-        var stand = Sweep.Standing(agent);
+        var stand = Sweep.Standing(World, agent);
         var step = Sweep.Step(World, agent, to);
         foreach (int id in _ids)
         {
@@ -280,7 +280,7 @@ public sealed partial class MoverSim
             bool mayLeave = m.Insists <= LeaveTicks;
             if (m.InGrid && Awaited(m) is { Count: > 0 } deck && step.Meets(deck, m.Origin)
                 && !(mayLeave && deck.Contains(agent.Cell - m.Origin) && !deck.Contains(to - m.Origin))) return true;
-            if (InWay(m, step) && !(mayLeave && InWay(m, stand) && !InWay(m, Sweep.Standing(World, to)))) return true;
+            if (InWay(m, step) && !(mayLeave && InWay(m, stand) && !InWay(m, Sweep.Standing(World, to, agent)))) return true;
         }
         return false;
     }
@@ -292,38 +292,42 @@ public sealed partial class MoverSim
     {
         if (!_anyInsists) return false;
         foreach (int id in _ids)
-            if (_movers[id] is { Insists: > 0, Running: true } m && InWay(m, Sweep.Standing(agent)) && !InWay(m, Sweep.Standing(World, to))) return true;
+            if (_movers[id] is { Insists: > 0, Running: true } m && InWay(m, Sweep.Standing(World, agent)) && !InWay(m, Sweep.Standing(World, to, agent))) return true;
         return false;
     }
 
     /// <summary>The cells an agent is in, those of its step included if it is in the middle of one.</summary>
-    private Sweep BodyOf(Agent a) => Stepping(a) ? Sweep.Of(a) : Sweep.Standing(a);
+    private Sweep BodyOf(Agent a) => Stepping(a) ? Sweep.Of(World, a) : Sweep.Standing(World, a);
 
     /// <summary>
     /// The cells an agent's body is in or passes through in the step it is taking, feet to head. An
     /// agent counts as being in the cell it walks to from half way on, when some of it is still
     /// where it came from; and a diagonal step brushes the two cells beside it. One that falls or
-    /// is being carried is between two cells as well, and then reaches into three. Nowhere if it is taken out, or has a body that things pass through.
+    /// is being carried is between two cells as well, and then reaches into three. One who crawls is in one, unless it is about to get up. Nowhere if it is taken out, or has a body that things pass through.
     /// </summary>
     private readonly record struct Sweep(int X0, int Y0, int Z0, int X1, int Y1, int Z1)
     {
-        public static Sweep Of(Agent a)
+        public static Sweep Of(World w, Agent a)
         {
             if (!a.InTheWay) return new Sweep(0, 0, 0, -1, -1, -1);
-            return Of(a, a.Path is { } path && a.Held == 0 ? path[a.Next] : a.Cell); // (one that is held back stands)
+            return Of(w, a, a.Path is { } path && a.Held == 0 ? path[a.Next] : a.Cell); // (one that is held back stands)
         }
 
         /// <summary>In the middle of its cell, whatever it is about to do.</summary>
-        public static Sweep Standing(Agent a) => !a.InTheWay ? new Sweep(0, 0, 0, -1, -1, -1) : Of(a, a.Cell);
+        public static Sweep Standing(World w, Agent a) => !a.InTheWay ? new Sweep(0, 0, 0, -1, -1, -1) : Of(w, a, a.Cell);
 
-        private static Sweep Of(Agent a, Int3 to)
+        /// <summary>How many cells of a column it is in between two cells, and how high it is.</summary>
+        private static (int Cells, double Tall) Body(World w, Agent? a, Int3 from, Int3 to) => Nav.LiesLow(w, from, a) && Nav.LiesLow(w, to, a) ? (0, Simulation.LowBack) : (1, 1.8);
+
+        private static Sweep Of(World w, Agent a, Int3 to)
         {
             var c = a.Cell;
+            var (up, tall) = Body(w, a, c, to);
             const double r = 0.3;
             double tx = to.X + 0.5, tz = to.Z + 0.5;
             return new Sweep(
                 Math.Min(c.X, Down(Math.Min(a.X, tx) - r)), Math.Min(Math.Min(c.Y, to.Y), Down(a.Y)), Math.Min(c.Z, Down(Math.Min(a.Z, tz) - r)),
-                Math.Max(c.X, Down(Math.Max(a.X, tx) + r)), Math.Max(Math.Max(c.Y, to.Y) + 1, Down(a.Y + 1.8)), Math.Max(c.Z, Down(Math.Max(a.Z, tz) + r)));
+                Math.Max(c.X, Down(Math.Max(a.X, tx) + r)), Math.Max(Math.Max(c.Y, to.Y) + up, Down(a.Y + tall)), Math.Max(c.Z, Down(Math.Max(a.Z, tz) + r)));
             static int Down(double v) => (int)Math.Floor(v);
         }
 
@@ -332,13 +336,18 @@ public sealed partial class MoverSim
         {
             var from = a.Cell;
             double end = Nav.FeetHeight(w, to), low = Math.Min(a.Y, end), high = Math.Max(a.Y, end);
+            var (up, tall) = Body(w, a, from, to);
             return new Sweep(
                 Math.Min(from.X, to.X), Math.Min(Math.Min(from.Y, to.Y), (int)Math.Floor(low)), Math.Min(from.Z, to.Z),
-                Math.Max(from.X, to.X), Math.Max(Math.Max(from.Y, to.Y) + 1, (int)Math.Floor(high + 1.8)), Math.Max(from.Z, to.Z));
+                Math.Max(from.X, to.X), Math.Max(Math.Max(from.Y, to.Y) + up, (int)Math.Floor(high + tall)), Math.Max(from.Z, to.Z));
         }
 
-        /// <summary>Somebody standing in a cell.</summary>
-        public static Sweep Standing(World w, Int3 c) => new(c.X, c.Y, c.Z, c.X, Math.Max(c.Y + 1, (int)Math.Floor(Nav.FeetHeight(w, c) + 1.8)), c.Z);
+        /// <summary>Somebody in the middle of a cell.</summary>
+        public static Sweep Standing(World w, Int3 c, Agent a)
+        {
+            var (up, tall) = Body(w, a, c, c);
+            return new(c.X, c.Y, c.Z, c.X, Math.Max(c.Y + up, (int)Math.Floor(Nav.FeetHeight(w, c) + tall)), c.Z);
+        }
 
         /// <summary>The first of these faces that lies inside the body.</summary>
         public FaceRef? CutBy(List<FaceRef> faces)
@@ -695,9 +704,9 @@ public sealed partial class MoverSim
     }
 
     /// <summary>What keeps an agent with its feet in a cell from being moved one cell over, structure and entities that stay behind.</summary>
-    private MoverBlock? NoRoom(Mover m, Int3 o, Int3 feet, Int3 d, bool onSlab)
+    private MoverBlock? NoRoom(Mover m, Int3 o, Int3 feet, Int3 d, bool onSlab, Agent? who = null)
     {
-        int tall = onSlab ? 3 : 2;
+        int tall = onSlab ? 3 : Nav.LiesLow(World, feet, who) || d.Y == 0 && Nav.LiesLow(World, feet + d, who) ? 1 : 2; // (into a low place one ducks)
         for (int k = 0; k < tall; k++)
         {
             var from = new Int3(feet.X, feet.Y + k, feet.Z);
@@ -798,19 +807,26 @@ public sealed partial class MoverSim
             var block = new MoverBlock(MoverObstacle.Agent, pinched?.Cell ?? a.Cell, a.Id);
             if (m.Spec.OnAgent == MoverRule.Stop) return Hold(m, block, crush: false);
             if (m.Spec.OnAgent == MoverRule.Crush) return Hold(m, block, crush: true);
+            // Whoever climbs down before it is getting out of its way already: they go on, slow as that is.
+            if (World.Climbs != null && d.Y < 0 && a.Held == 0 && a.Path is { } down
+                && (a.InClimb is { } climb ? climb.To == climb.From + d : _insisted < LeaveTicks && down[a.Next] == a.Cell + d))
+            {
+                walking = true;
+                continue;
+            }
             // Pushing starts from a standstill in the middle of a cell.
             if (a.Path != null)
             {
                 // One in the middle of its cell stands there, and is dealt with at once: by the next tick it may have been
                 // told to walk again, and then the mover would wait for it for ever. Unless it is about to get out of the way.
-                if (Stepping(a) || (a.Held == 0 && _insisted < LeaveTicks && Sweep.Standing(World, a.Path[a.Next]) is var there
+                if (Stepping(a) || (a.Held == 0 && _insisted < LeaveTicks && Sweep.Standing(World, a.Path[a.Next], a) is var there
                     && !there.Meets(_front, Int3.Zero) && there.CutBy(_sliding) == null)) _sim.CutToStep(a);
                 else Simulation.StayPut(a);
                 EndTrip(a, Reason.Cancelled);
                 walking |= a.Path != null;
             }
             if (walking) continue; // once these have ended their step
-            if (d.Y == 0 && inFront && NoRoom(m, o, a.Cell, d, onSlab: false) == null)
+            if (d.Y == 0 && inFront && NoRoom(m, o, a.Cell, d, onSlab: false, a) == null)
             {
                 if (_agentOn.TryGetValue(a.Id, out int elsewhere) && Get(elsewhere) is { } other)
                 {
@@ -832,7 +848,7 @@ public sealed partial class MoverSim
         return StepResult.Wait;
     }
 
-    private bool InFront(Int3 feet) => _front.Contains(feet) || _front.Contains(feet + Int3.Up);
+    private bool InFront(Int3 feet, Int3 head) => _front.Contains(feet) || _front.Contains(head);
 
     /// <summary>The way ahead is closed to it, or the mover comes from above: an agent makes room to the side.</summary>
     private bool StepAside(Mover m, Int3 o, Int3 d, Agent a)
@@ -842,8 +858,9 @@ public sealed partial class MoverSim
         {
             if (s == d || s + d == Int3.Zero) continue;
             var to = a.Cell + s;
-            if (InFront(to) || World.ClaimedByMover(to) || World.ClaimedByMover(to + Int3.Up)) continue;
-            if (NoRoom(m, o, a.Cell, s, onSlab: false) != null || !Nav.IsStandable(World, to, ignoreFill: true)) continue;
+            var head = Nav.HeadIn(World, to, a);
+            if (InFront(to, head) || World.ClaimedByMover(to) || World.ClaimedByMover(head)) continue;
+            if (NoRoom(m, o, a.Cell, s, onSlab: false, a) != null || !Nav.IsStandable(World, to, ignoreFill: true, mover: a.Crawl != null ? a : null)) continue;
             if (_sim.IsOccupied(to, a)) { taken ??= to; continue; } // only if there is no other place
             _sim.ForceStep(a, to);
             return true;

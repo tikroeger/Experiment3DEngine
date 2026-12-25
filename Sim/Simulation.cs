@@ -190,7 +190,16 @@ public sealed class Agent
     /// How it gets through places only one cell high (<see cref="Nav.IsCrawlway"/>), on hands and knees: what a cell costs, and the most it may have with it. Null, the default: not at all, they
     /// are walls to it. Saved. <see cref="ClimbRules.Crawling"/> is a good one for people. Nobody goes there to stand about, but one works there.
     /// </summary>
-    public ClimbRules? Crawl { get; set; }
+    public ClimbRules? Crawl
+    {
+        get => _crawl;
+        set
+        {
+            _crawl = value;
+            Lamps?.MoveTo(_cell); // its head may be elsewhere now
+        }
+    }
+    private ClimbRules? _crawl;
     /// <summary>The step on a ladder or steep stairs it is in the middle of, if it is. For a view: which way it faces the ladder is <see cref="Facing"/>.</summary>
     public ClimbInProgress? InClimb { get; internal set; }
 
@@ -500,7 +509,7 @@ public sealed partial class Simulation
     }
 
     /// <summary>An agent between two cells finishes its current step first, so routes start from there.</summary>
-    private static Int3 RouteStart(Agent agent) => agent.Path != null && !agent.Waiting && !agent.AtDoor && !agent.Poised ? agent.Path[agent.Next] : agent.Cell;
+    internal static Int3 RouteStart(Agent agent) => agent.Path != null && !agent.Waiting && !agent.AtDoor && !agent.Poised ? agent.Path[agent.Next] : agent.Cell;
 
     private static void Follow(Agent agent, List<Int3> path)
     {
@@ -799,6 +808,7 @@ public sealed partial class Simulation
         {
             var agent = _agents[i];
             if (agent.TakenOut || (!timeAdvances && IsFreeBystander(agent))) continue;
+            if (agent.Crawl != null) agent.Lamps?.MoveTo(agent.Cell); // something may have been shut over it, or opened
             World.AnswerFailed = false;
             try { StepAgent(agent); }
             catch when (World.AnswerFailed && World.LoadCount == loads)
