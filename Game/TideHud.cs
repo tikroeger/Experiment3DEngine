@@ -28,7 +28,6 @@ public partial class TideHud : Control
     private readonly List<MemberCard> _cards = new();
     private readonly Queue<string> _waiting = new();
     private ulong _holdUntil;
-    private int _toastSettles;
     private string _goalsText = "", _hintText = "";
     private double _refreshIn;
 
@@ -96,6 +95,7 @@ public partial class TideHud : Control
 
         AddChild(_bar = ActionBar.Create(Actions));
         AddChild(_toast = Toast.Create(ToastTop));
+        _toast.Beside = new Control[] { _goalsBox, _house };
         (_hintBox, _hint) = Ui.TextBox(0, 9);
         _hintBox.Visible = false;
         AddChild(_hintBox);
@@ -140,7 +140,6 @@ public partial class TideHud : Control
     private void Put(string text)
     {
         _toast.Say(text);
-        _toastSettles = 3;
         _holdUntil = Time.GetTicksMsec() + (ulong)Math.Min(5000, 1200 + 25 * text.Length);
     }
 
@@ -169,12 +168,7 @@ public partial class TideHud : Control
         _waiting.Clear();
         _holdUntil = 0;
         _draw.Forget();
-        // The kit's messages cannot be taken back, so there is a new place for them.
-        int at = _toast.GetIndex();
-        RemoveChild(_toast);
-        _toast.QueueFree();
-        AddChild(_toast = Toast.Create(ToastTop));
-        MoveChild(_toast, at);
+        _toast.Clear();
     }
 
     /// <summary>What was drawn from the bag for a test of skill.</summary>
@@ -305,8 +299,6 @@ public partial class TideHud : Control
     {
         _toast.Muted = Covered();
         TellNext();
-        // How tall its text is the message box learns a frame late, and does not shrink by itself.
-        if (_toastSettles > 0 && _toastSettles-- < 3) _toast.ResetSize();
         // These go through all there is in the house: ten times a second is enough.
         if ((_refreshIn -= delta) > 0) return;
         _refreshIn = 0.1;

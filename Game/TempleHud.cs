@@ -81,6 +81,7 @@ public sealed partial class TempleHud : Control
         AddChild(_hintBox);
         AddChild(_sheet = Sheet.Create());
         AddChild(_toast = Toast.Create(Ui.Margin));
+        _toast.Beside = new Control[] { _adviceBox };
 
         void Place(Card card, float tall)
         {

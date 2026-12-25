@@ -71,6 +71,7 @@ public partial class HauntHud : Control
         AddChild(_sheet = Sheet.Create());
         // Above the sheet, so that a load that fails at the end of the night can still say so.
         AddChild(_toast = Toast.Create(Ui.Margin + Hour.Tall + Ui.Gap));
+        _toast.Beside = new Control[] { _goalsBox };
     }
 
     /// <summary>What the cards and the buttons leave free at the bottom.</summary>

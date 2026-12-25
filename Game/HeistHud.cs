@@ -69,6 +69,7 @@ public partial class HeistHud : Control
 
         AddChild(_bar = ActionBar.Create(Actions));
         AddChild(_toast = Toast.Create(118));
+        _toast.Beside = new Control[] { _goalsBox };
         (_hintBox, _hint) = Ui.TextBox(0, 9);
         AddChild(_hintBox);
         AddChild(_sheet = Sheet.Create());
