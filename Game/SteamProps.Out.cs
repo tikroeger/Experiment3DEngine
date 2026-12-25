@@ -58,7 +58,7 @@ public static partial class SteamProps
                 {
                     case 1: b.Add(ModelKit.Disc(white, 0.11f, 0.012f, 0.002f, 28), new(0, 0, z), AlongZ); break;
                     case 2: b.Add(ModelKit.Box(white, new(0.19f, 0.19f, 0.012f), 0.002f), new(0, 0, z)); break;
-                    case 3: b.Add(ModelKit.Turned(white, 3, 0, (0.14f, 0), (0.14f, 0.012f), (0, 0.012f)), new(0, -0.03f, z - 0.004f), new(90, 0, 0)); break;
+                    case 3: b.Place(ModelKit.Turned(white, 3, 0, (0.14f, 0), (0.14f, 0.012f), (0, 0.012f)), new Transform3D(new Basis(Vector3.Back, Mathf.Pi / 2) * new Basis(Vector3.Right, Mathf.Pi / 2), new(0, -0.03f, z - 0.004f))); break; // point up
                     case 4: b.Add(ModelKit.Box(white, new(0.17f, 0.17f, 0.012f), 0.002f), new(0, 0, z), new(0, 0, 45)); break;
                     case 5: foreach (float turn in new[] { 0f, 90f }) b.Add(ModelKit.Box(white, new(0.24f, 0.07f, 0.012f), 0.002f), new(0, 0, z), new(0, 0, turn)); break;
                     default: foreach (float y in new[] { -0.06f, 0.06f }) b.Add(ModelKit.Box(white, new(0.26f, 0.065f, 0.012f), 0.002f), new(0, y, z)); break;

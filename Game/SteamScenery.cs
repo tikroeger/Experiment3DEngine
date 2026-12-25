@@ -376,7 +376,10 @@ public static partial class SteamScenery
     }
 
     /// <summary>Bales of cloth, sewn into jute and corded, <paramref name="high"/> metres high. Each has its place, the layer it lies in and how it is turned.</summary>
-    private static Node3D Bales(float high, params (float X, int Layer, float Z, float Turn)[] bales)
+    private static Node3D Bales(float high, params (float X, int Layer, float Z, float Turn)[] bales) => Bales(high, false, bales);
+
+    /// <param name="marked">With the square of the weaving shed, for those that are theirs.</param>
+    private static Node3D Bales(float high, bool marked, params (float X, int Layer, float Z, float Turn)[] bales)
     {
         var b = new ModelBuilder();
         bool small = high < 0.5f; // those on the cart lie on its bed
@@ -392,7 +395,7 @@ public static partial class SteamScenery
             foreach (float at in new[] { -0.27f, 0.27f }) b.Place(ModelKit.Box(cord, new(0.028f, size.Y + 0.012f, size.Z + 0.012f), 0.012f), place.TranslatedLocal(new(at * size.X, 0, 0)));
             b.Place(ModelKit.Box(cord, new(size.X + 0.012f, size.Y + 0.012f, 0.028f), 0.012f), place);
             // The square of the weaving shed, as on its outlet.
-            foreach (int s in new[] { -1, 1 }) b.Place(ModelKit.Box(blue, new(high * 0.26f, high * 0.26f, 0.008f), 0.002f), place.TranslatedLocal(new(0, 0, s * (size.Z / 2 + 0.008f))));
+            if (marked) foreach (int s in new[] { -1, 1 }) b.Place(ModelKit.Box(blue, new(high * 0.26f, high * 0.26f, 0.008f), 0.002f), place.TranslatedLocal(new(0, 0, s * (size.Z / 2 + 0.008f))));
         }
         return b.Build("Bales");
     }
