@@ -376,7 +376,7 @@ public sealed partial class World
     private sealed class SkyCover
     {
         private readonly World _world;
-        /// <summary>By chunk coordinate (Y is 0), one height per column. The arrays stay for good: chunks hold on to them.</summary>
+        /// <summary>By chunk coordinate (Y is 0), one height per column. An array stays as long as there are chunks in its column: they hold on to it.</summary>
         private readonly Dictionary<Int3, int[]> _cover = new();
 
         public SkyCover(World world)
@@ -388,7 +388,12 @@ public sealed partial class World
 
         private void Forget()
         {
-            foreach (var columns in _cover.Values) Array.Fill(columns, CoverUnknown);
+            // Chunks of the new world may hold on to their columns already; those of the old one alone go.
+            var there = new HashSet<Int3>();
+            foreach (var cc in _world._chunks.Keys) there.Add(new Int3(cc.X, 0, cc.Z));
+            foreach (var (place, columns) in _cover)
+                if (there.Contains(place)) Array.Fill(columns, CoverUnknown);
+                else _cover.Remove(place);
         }
 
         public int[] ColumnsOf(int cx, int cz)

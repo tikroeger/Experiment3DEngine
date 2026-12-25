@@ -336,7 +336,7 @@ internal sealed class ActiveFront
         _pending.Clear();
         // Nor may what was looked at last keep the chunks of the old world alive.
         _current.Clear();
-        Array.Clear(_rows, 0, _rowCount);
+        Array.Clear(_rows); // all of it: a busier step before the last has left its rows behind
         _rowCount = 0;
         _cursor.Forget();
     }

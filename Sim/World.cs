@@ -246,7 +246,12 @@ public sealed partial class World
     /// <summary>Removes all chunks; the removed chunks are reported dirty so views can drop them.</summary>
     internal void Clear()
     {
-        foreach (var key in _chunks.Keys) AddDirty(key, DirtyKind.All);
+        foreach (var (key, chunk) in _chunks)
+        {
+            AddDirty(key, DirtyKind.All);
+            // Whoever still holds one of them, such as a view that has not looked since, shall not hold them all.
+            chunk.West = chunk.East = chunk.Below = chunk.Above = chunk.North = chunk.South = null;
+        }
         _chunks.Clear();
         _thermalChunks = 0;
         _gasLayers = 0;

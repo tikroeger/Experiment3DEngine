@@ -231,6 +231,72 @@ public class AirPassTests
         }
     }
 
+    /// <summary>
+    /// After a load nothing of the old world may stay in memory: not in the work lists, which were
+    /// longer once than in the last step before the load, not by way of chunks that know their
+    /// neighbours, not as layers of gas or as columns under the sky.
+    /// </summary>
+    [Fact]
+    public void ALoadLetsGoOfTheOldWorld()
+    {
+        var small = new World(Table());
+        small.SetSolid(new(200, 0, 200), small.Materials.Id("rock"));
+        byte[] file = Saved(small);
+
+        var w = new World(Table());
+        var sim = new Simulation(w);
+        var (old, one) = BusyThenQuiet(sim);
+        WorldSerializer.LoadInto(w, new MemoryStream(file));
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        var held = old.Where(o => o.Thing.IsAlive).GroupBy(o => o.What).Select(g => $"{g.Count()} {g.Key}");
+        Assert.Equal("", string.Join(", ", held));
+        GC.KeepAlive(one); // a view that has not noticed yet still holds this chunk, but none of the others
+        GC.KeepAlive(sim);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static (List<(string What, WeakReference Thing)> Old, Chunk One) BusyThenQuiet(Simulation sim)
+    {
+        var w = sim.World;
+        ushort rock = w.Materials.Id("rock"), fog = w.Materials.Id("fog");
+        w.SetSolidBox(new(0, 0, 0), new(63, 0, 63), rock);
+        w.SetSolid(new(0, 20, 0), rock);
+        for (int x = 0; x < 64; x += 3)
+        for (int z = 0; z < 64; z += 3)
+        {
+            w.SetGas(new(x, 2, z), fog, 200);
+            w.SetTemperature(new(x, 3, z), 90);
+        }
+        for (int i = 0; i < 10; i++) sim.Step();
+        // From now on only a corner has anything to do, and the lists are short.
+        foreach (var chunk in w.Chunks.Values.ToList())
+            for (int i = 0; i < Chunk.Volume; i++)
+            {
+                var c = World.CellAt(chunk.Place, i);
+                w.SetGas(c, fog, 0);
+                w.SetTemperature(c, w.AmbientTemperature);
+            }
+        for (int i = 0; i < 60; i++) sim.Step();
+        w.SetGas(new(35, 2, 35), fog, 200);
+        w.SetTemperature(new(35, 2, 35), 90);
+        for (int i = 0; i < 3; i++) sim.Step();
+        Assert.True(sim.Air.Gas.ActiveCount > 0 && sim.Air.Thermal.ActiveCount > 0);
+
+        var old = new List<(string, WeakReference)>();
+        var one = w.Chunks.Values.First();
+        foreach (var chunk in w.Chunks.Values)
+        {
+            if (chunk == one) continue;
+            old.Add(("chunks", new(chunk)));
+            foreach (var layer in chunk.Gas ?? Array.Empty<GasLayer>()) old.Add(("layers of gas", new(layer)));
+            if (chunk.Cover != null && chunk.Place is not { X: 0, Z: 0 }) old.Add(("columns under the sky", new(chunk.Cover)));
+        }
+        Assert.Equal(3, old.Select(o => o.Item1).Distinct().Count());
+        return (old, one);
+    }
+
     [Fact]
     public void SteadyHeatAndGasAllocateNothing()
     {
