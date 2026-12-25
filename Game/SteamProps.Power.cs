@@ -29,7 +29,7 @@ public static partial class SteamProps
 
     /// <summary>
     /// A flat belt over two pulleys whose shafts lie along X. It runs with the first of them: show it the same <see cref="SteamSigns.Turn"/>.
-    /// "slip" lets it flap and lag behind.
+    /// With "loose_belt" it flaps and lags behind.
     /// </summary>
     public static SteamModel Belt(Vector3 a, float radiusA, Vector3 b, float radiusB, float wide)
     {
@@ -89,8 +89,8 @@ public static partial class SteamProps
         return new SteamModel { Name = "Belt" }.With(new MeshInstance3D { Name = "Leather", Mesh = mesh }, (n, s, t) =>
         {
             // A turn about X carries +Z downwards, against the way the belt is listed.
-            paint.Uv1Offset = new(0, Mathf.PosMod(-s.Turn * radiusA / all * (1 - 0.4f * s["slip"]), 1), 0);
-            n.Position = new(0.03f * s["slip"] * Mathf.Sin(t * 31), 0, 0);
+            paint.Uv1Offset = new(0, Mathf.PosMod(-s.Turn * radiusA / all * (1 - 0.4f * s.Seen("loose_belt")), 1), 0);
+            n.Position = new(0.03f * s.Seen("loose_belt") * Mathf.Sin(t * 31), 0, 0);
         });
     }
 

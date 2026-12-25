@@ -254,7 +254,8 @@ public static partial class SteamProps
         model.With(Part("EccentricShaft", b => b.Rod(Steel, new(EngineX + 0.05f, 0, 0), new(valveX + 0.06f, 0, 0), 0.05f, 14), new(0, ShaftHigh, ShaftZ)), (n, s, _) => n.Rotation = new(s.Turn, 0, 0));
         model.With(Governor(), (n, s, _) => Swing(n, s));
         model.GetNode<Node3D>("Governor").Position = new(GovernorX, 1.68f, GovernorZ);
-        return model.Gland(new(EngineX, ShaftHigh + 0.10f, cylinder - 0.76f)).Gland(new(valveX, ShaftHigh, cylinder - 0.42f), 1.2f);
+        return model.Gland(new(EngineX, ShaftHigh + 0.10f, cylinder - 0.76f)).Gland(new(valveX, ShaftHigh, cylinder - 0.42f), 1.2f)
+            .Bearing(new(EngineX - 0.36f, ShaftHigh, ShaftZ), 0.17f, 0.23f);
     }
 
     private static void Oiler(ModelBuilder b, Vector3 at)
