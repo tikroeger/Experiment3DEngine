@@ -41,6 +41,8 @@ public partial class SteamMain : Node3D
     private SoundStage _sounds = null!;
     private PlantVoices _voices = null!;
     private MillFloors _floors = null!;
+    /// <summary>When the alarm bell last rang, in ms.</summary>
+    private ulong _rung;
     private readonly List<Warning> _warnings = new();
     private BuildCursor _cursor = null!;
     private SteamMarks _marks = null!;
@@ -229,7 +231,12 @@ public partial class SteamMain : Node3D
         if (news.Text != "") _hud.Say(news.Text);
         _journal.Write(_game, news.Bad ? "trouble" : news.Text == "" ? "to be heard" : "news", news.Text);
         if (_byPlayer) return;
-        if (news.Bad) _sounds.Ring("ui_warning");
+        // Four floors may break in the same moment: one bell for them, not four on top of each other.
+        if (news.Bad && Time.GetTicksMsec() - _rung > 1000)
+        {
+            _sounds.Ring("ui_warning");
+            _rung = Time.GetTicksMsec();
+        }
         if (news.Bad || news.Calls) SlowDown(news.Text);
     }
 
