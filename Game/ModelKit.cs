@@ -43,13 +43,15 @@ public sealed class ModelBuilder
         {
             var material = mesh.SurfaceGetMaterial(s) ?? throw new ArgumentException("A part needs a material", nameof(mesh));
             if (!_surfaces.TryGetValue(material, out var surface)) _surfaces[material] = surface = new Surface();
-            var arrays = mesh.SurfaceGetArrays(s);
-            var points = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-            var normals = arrays[(int)Mesh.ArrayType.Normal].AsVector3Array();
+            Finalizers.Settle();
+            using var arrays = mesh.SurfaceGetArrays(s);
+            using var points = arrays[(int)Mesh.ArrayType.Vertex];
+            using var normals = arrays[(int)Mesh.ArrayType.Normal];
+            using var indices = arrays[(int)Mesh.ArrayType.Index];
             int first = surface.Points.Count;
-            foreach (var p in points) surface.Points.Add(place * p);
-            foreach (var n in normals) surface.Normals.Add((turn * n).Normalized());
-            foreach (int i in arrays[(int)Mesh.ArrayType.Index].AsInt32Array()) surface.Indices.Add(first + i);
+            foreach (var p in points.AsVector3Array()) surface.Points.Add(place * p);
+            foreach (var n in normals.AsVector3Array()) surface.Normals.Add((turn * n).Normalized());
+            foreach (int i in indices.AsInt32Array()) surface.Indices.Add(first + i);
         }
     }
 

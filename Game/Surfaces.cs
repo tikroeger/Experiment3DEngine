@@ -14,6 +14,7 @@ public static class Surfaces
     /// </summary>
     public static void AddTriangles(this ArrayMesh mesh, Godot.Collections.Array arrays, Godot.Collections.Array<Godot.Collections.Array>? blends = null)
     {
+        Finalizers.Settle();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, blends ?? NoBlends, NoLods);
         GC.KeepAlive(arrays);
         GC.KeepAlive(blends);
