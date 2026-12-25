@@ -1,0 +1,276 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using NoticeToQuit;
+using Sim;
+
+// Runs without a hand on the mouse: single pictures, the bot, and a whole night played by clicks and keys that are sent
+// through the same path as the player's.
+public partial class HauntMain
+{
+    /// <summary>Marks the events a script makes, to tell them from the real mouse.</summary>
+    private const int ScriptDevice = 77;
+
+    private bool _scripted;
+    private int _speed = 1, _frames, _shotFrame = 30;
+    private string? _shotPath, _shots;
+    private HauntBot? _bot;
+
+    private static ulong? SeedAsked()
+    {
+        var args = OS.GetCmdlineUserArgs();
+        if (args.LastOrDefault(a => a.StartsWith("--seed=", StringComparison.Ordinal)) is { } asked) return ulong.Parse(asked["--seed=".Length..]);
+        return args.Any(a => a.StartsWith("--play=", StringComparison.Ordinal) || a.StartsWith("--shot=", StringComparison.Ordinal) || a == "--bot") ? 3 : null;
+    }
+
+    /// <summary>
+    /// `-- --play=settled [--shots=folder] [--fast=n]` plays a night by clicks and quits, with 0 if all went as it should.
+    /// Runs of this kind quick save to a file of their own, never to the player's. `--bot` has the bot play.
+    /// `--shot=/path.png [--frames=n]` takes a picture and quits. `--ahead=seconds` plays on before anything is drawn;
+    /// `--yaw= --pitch= --zoom= --look=x,y,z` set the view.
+    /// </summary>
+    private void ReadArguments()
+    {
+        string play = "";
+        foreach (string arg in OS.GetCmdlineUserArgs())
+        {
+            string value = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : "";
+            switch (arg.Split('=')[0])
+            {
+                case "--play": play = value; break;
+                case "--shots": _shots = value; break;
+                case "--fast": _speed = int.Parse(value); break;
+                case "--bot": _bot = new HauntBot(); break;
+                case "--shot": _shotPath = value; break;
+                case "--frames": _shotFrame = int.Parse(value); break;
+                case "--ahead":
+                    for (int i = 0; i < double.Parse(value) * 60; i++)
+                    {
+                        _bot?.Act(_game);
+                        _game.Step();
+                    }
+                    _hud.CloseSheet();
+                    break;
+                case "--yaw": _camera.Yaw = float.Parse(value); break;
+                case "--pitch": _camera.Pitch = float.Parse(value); break;
+                case "--zoom": _camera.SizeGoal = _camera.Size = float.Parse(value); break;
+                case "--look":
+                    var p = value.Split(',').Select(float.Parse).ToArray();
+                    _camera.Target = new Vector3(p[0], p[1], p[2]);
+                    break;
+            }
+        }
+        _scripted = play != "" || _shotPath != null || _bot != null;
+        if (_scripted) _savePath = ScriptSave;
+        if (play != "") _ = Run(play);
+    }
+
+    private void RunAutomation()
+    {
+        if (_shotPath == null || ++_frames != _shotFrame) return;
+        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetTree().Quit();
+    }
+
+    private async Task Run(string play)
+    {
+        int code = 1;
+        try
+        {
+            _hud.ShowIntro();
+            if (play == "settled") await PlayToSettled();
+            else throw new ArgumentException($"There is no script '{play}'");
+            GD.Print($"haunt script '{play}': {_game.Ending} at {_game.Story.Clock.TimeText}, {_game.Seconds:0} s; {Engine.GetFramesPerSecond()} frames a second");
+            code = 0;
+        }
+        catch (Exception e)
+        {
+            GD.PrintErr($"haunt script '{play}' FAILED: {e.Message}");
+            await Shot("failed");
+        }
+        GetTree().Quit(code);
+    }
+
+    // ---- what a hand does ----
+
+    private async Task Frames(int n)
+    {
+        for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    private async Task Until(string what, Func<bool> done, double seconds = 60)
+    {
+        double end = _game.Seconds + seconds;
+        ulong stuck = Time.GetTicksMsec() + 120_000;
+        while (!done())
+        {
+            if (_game.Over) throw new InvalidOperationException($"the night was over while waiting for: {what} ({_game.Ending})");
+            if (_game.Seconds > end || Time.GetTicksMsec() > stuck) throw new TimeoutException($"waited too long for: {what}");
+            await Frames(1);
+        }
+    }
+
+    private async Task Press(Key key)
+    {
+        foreach (bool pressed in new[] { true, false }) Input.ParseInputEvent(new InputEventKey { Device = ScriptDevice, Keycode = key, Pressed = pressed });
+        await Frames(2);
+    }
+
+    private async Task Point(Vector2 at)
+    {
+        Input.ParseInputEvent(new InputEventMouseMotion { Device = ScriptDevice, Position = at, GlobalPosition = at });
+        await Frames(2);
+    }
+
+    private async Task Click(Vector2 at, MouseButton which = MouseButton.Left)
+    {
+        await Point(at);
+        foreach (bool pressed in new[] { true, false })
+            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = which, Pressed = pressed, Position = at, GlobalPosition = at });
+        await Frames(2);
+    }
+
+    /// <summary>Moves the view to a place, as a player would before clicking there.</summary>
+    private async Task LookTo(Vector3 place)
+    {
+        _camera.CenterOn(place);
+        for (int i = 0; i < 240 && (_camera.Focus - place).Length() > 0.05f; i++) await Frames(1);
+        await Frames(2);
+    }
+
+    private async Task ClickGround(int x, int y, int z)
+    {
+        var place = new Vector3(x + 0.5f, y, z + 0.5f);
+        await LookTo(place);
+        await Click(_camera.UnprojectPosition(place));
+    }
+
+    /// <summary>Walks somebody to a cell and waits until they are there.</summary>
+    private async Task Walk(Key who, int x, int z)
+    {
+        await Press(who);
+        await ClickGround(x, 1, z);
+        var agent = Leader!;
+        await Until($"{agent.Name} at {x},{z}", () => !agent.Moving && Math.Abs(agent.Cell.X - x) + Math.Abs(agent.Cell.Z - z) <= 1);
+    }
+
+    /// <summary>Looks for a thing with the mouse until it lights up, checks what the words beside the mouse offer, and clicks.</summary>
+    private async Task ClickThing(string name, string verb)
+    {
+        if (_hud.SheetShown) await Click(new Vector2(800, 900));
+        var thing = _game.Find(name) ?? throw new InvalidOperationException($"there is no {name}");
+        var outer = Outer(thing);
+        var size = outer.Size;
+        var at = new Vector3(outer.Cell.X, outer.Cell.Y, outer.Cell.Z) + (outer.Placement != EntityPlacement.Face ? new Vector3(size.X / 2f, 0, size.Z / 2f)
+            : outer.Axis == Axis.X ? new Vector3(0, 0, 0.5f) : new Vector3(0.5f, 0, 0));
+        await LookTo(at);
+        foreach (float up in new[] { 0.7f, 0.05f, 1.1f, 0.4f, 1.5f, 0.15f })
+        foreach (float side in new[] { 0f, 0.25f, -0.25f })
+        {
+            var spot = _camera.UnprojectPosition(at + new Vector3(side, up, side));
+            await Point(spot);
+            if (Pointed != outer) continue;
+            if (Offer(outer) is not var (who, action) || action.Verb != verb || !action.Possible)
+                throw new InvalidOperationException($"a click on {name} would {Offer(outer)?.Action.Label} ({Offer(outer)?.Action.WhyNot}), not {verb}");
+            await Click(spot);
+            await Until($"{who.Name} to {verb} the {name}", () => who is { Moving: false, InteractTarget: null } || _hud.SheetShown || _game.Over);
+            return;
+        }
+        throw new InvalidOperationException($"the mouse cannot find {name}");
+    }
+
+    private async Task Shot(string name)
+    {
+        if (_shots == null) return;
+        Directory.CreateDirectory(_shots);
+        await Frames(12);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"haunt-{name}.png"));
+    }
+
+    private async Task Read(string shot)
+    {
+        await Until("a paper: " + shot, () => _hud.SheetShown, 5);
+        await Shot(shot);
+        await Click(new Vector2(800, 900));
+    }
+
+    // ---- whole nights ----
+
+    private async Task PlayToSettled()
+    {
+        await Frames(40);
+        await Shot("01-intro");
+        await Click(new Vector2(800, 900));
+        await Shot("02-start");
+
+        // The kitchen, all three; and out again.
+        await Press(Key.Key1);
+        await ClickThing(HauntDefs.KitchenTable, HauntVerbs.Pack);
+        await Shot("03-packed");
+        await ClickThing(HauntDefs.Pile, HauntVerbs.Stack);
+        await Shot("04-stacked");
+        await ClickThing(HauntDefs.Dresser, HauntVerbs.Pack);
+        await Shot("05-laid");
+        if (!_game.Story.State.Flag("seen_table")) throw new InvalidOperationException("nobody saw the table laid");
+        await ClickThing(HauntDefs.Pile, HauntVerbs.Stack);
+
+        await ClickThing(HauntDefs.RentBook, VerbNames.Take);
+        await Read("06-book");
+        await Shot("07-study");
+        await Press(Key.F5);
+
+        // Imre takes the mirror and holds it to the card.
+        await Press(Key.Key3);
+        await ClickThing(HauntDefs.HandMirror, HauntVerbs.Hold);
+        await Shot("08-mirror");
+        await ClickThing(HauntDefs.KitchenTable, HauntVerbs.Read);
+        await Read("09-card");
+
+        // Tobit plays, does not look round, and reads.
+        await Press(Key.Key2);
+        await ClickThing(HauntDefs.Piano, HauntVerbs.Play);
+        await Walk(Key.Key2, 13, 8);
+        await Until("the page", () => _game.Find(HauntDefs.Piano)!.Get(HauntKeys.Turned).AsBool);
+        await ClickThing(HauntDefs.Piano, HauntVerbs.Read);
+        await Read("10-page");
+
+        await Press(Key.Key1);
+        await ClickThing(HauntDefs.CoatStand, HauntVerbs.LookThrough);
+        await Read("11-coat");
+
+        // Him.
+        await Press(Key.Key3);
+        for (int i = 0; i < 40 && !_game.Story.State.Flag("key_left"); i++)
+        {
+            var he = _game.Lodger!.Cell;
+            _game.Sim.OrderMove(_game.Visitors[2], new Int3(Math.Clamp(he.X - 2, 5, 19), 1, he.Z));
+            await Until("a step", () => _game.Story.State.Flag("key_left") || !_game.Visitors[2].Moving);
+            await Frames(10);
+        }
+        await Shot("12-him");
+        await ClickThing(HauntDefs.RoomKey, VerbNames.Take);
+        await Read("13-key");
+        await Press(Key.N);
+        await Shot("14-notebook");
+        await Press(Key.N);
+
+        // The fourth door.
+        await Walk(Key.Key1, 24, 7);
+        await Walk(Key.Key2, 23, 8);
+        for (int i = 0; i < 6 && _game.Sim.Rooms.Current("passage") != "let"; i++)
+        {
+            await Walk(Key.Key3, 8, 5);
+            await Until("a while", () => _game.Sim.Rooms.Current("passage") == "let", 8);
+            await Walk(Key.Key3, 13, 10);
+        }
+        await Shot("15-door");
+        await ClickThing(HauntDefs.LodgerTable, HauntVerbs.Settle);
+        while (!_game.Over) await Frames(1);
+        await Frames(20);
+        await Shot("16-end");
+        if (_game.Ending != "settled") throw new InvalidOperationException($"it ended as {_game.Ending}");
+    }
+}

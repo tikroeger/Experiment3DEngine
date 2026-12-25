@@ -84,12 +84,12 @@ public static class HauntDefs
         t.Add(new EntityDef(KitchenTable)
         {
             Size = new(2, 1, 2), BlocksMovement = true, InitialState = Is((HauntKeys.OnTable, Table.China)),
-            Verbs = [Verb(HauntVerbs.Pack, 6, 5), Verb(HauntVerbs.Read, 1.5, 2)],
+            Verbs = [Verb(HauntVerbs.Read, 1.5, 2), Verb(HauntVerbs.Pack, 6, 5)],
         });
         t.Add(new EntityDef(Dresser) { Size = new(2, 2, 1), BlocksMovement = true, Verbs = [Verb(HauntVerbs.Pack, 6, 5)] });
         t.Add(new EntityDef(Pile) { BlocksMovement = true, Verbs = [Verb(HauntVerbs.Stack, 0.8, 1)] });
         t.Add(new EntityDef(CoatStand) { BlocksMovement = true, Size = new(1, 2, 1), InitialState = Is((HauntKeys.Coats, 3)), Verbs = [Verb(HauntVerbs.LookThrough, 3, 3)] });
-        t.Add(new EntityDef(Piano) { Size = new(2, 1, 1), BlocksMovement = true, Verbs = [Verb(HauntVerbs.Play, 9, 7), Verb(HauntVerbs.Read, 1.5, 2)] });
+        t.Add(new EntityDef(Piano) { Size = new(2, 1, 1), BlocksMovement = true, Verbs = [Verb(HauntVerbs.Read, 1.5, 2), Verb(HauntVerbs.Play, 9, 7)] });
         t.Add(new EntityDef(LodgerTable) { BlocksMovement = true, Verbs = [Verb(HauntVerbs.Settle, 3, 4)] });
         t.Add(new EntityDef(Desk) { Size = new(2, 1, 1), BlocksMovement = true, Slots = 2 });
         t.Add(new EntityDef(SideTable) { BlocksMovement = true, Slots = 1 });
