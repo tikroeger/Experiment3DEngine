@@ -98,15 +98,15 @@ public partial class SteamMain : Node3D
         _stage.AddChild(_things);
         var models = EntityModels.CreateDefault(Furnishing.Boiler);
         PlantModels.Register(models);
-        SteamStandIns.Register(models);
         SteamProps.Register(models, pumpFeeds: true); // it takes its steam from the boiler that it feeds
         _things.Init(game.World, view, models, id => _people.FirstOrDefault(v => v.Agent.Id == id)?.Hand);
         _pointer = new Pointer(game.World, view) { People = _people, Things = _things };
 
         var puffs = SoftPuffs.Create(420);
         _stage.AddChild(puffs);
-        _stage.AddChild(_pipes = PipeView.Create(_sim, view, puffs));
+        _stage.AddChild(_pipes = PipeView.Create(_sim, view, puffs, SteamProps.Pipes));
         _stage.AddChild(_machines = MachineView.Create(_sim, _things, _pipes, puffs));
+        _stage.AddChild(SteamScenery.Washhouse());
         foreach (var at in Lamps)
         {
             var lamp = SteamHall.LampPost();

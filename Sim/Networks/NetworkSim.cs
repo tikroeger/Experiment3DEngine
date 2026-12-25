@@ -147,6 +147,14 @@ public sealed class NetworkNode
     /// <summary>Units that escaped on the last step where it meets its pipe.</summary>
     public int Leaking { get; internal set; }
 
+    /// <summary>
+    /// A fire that needs a flue (<see cref="NetworkNodeDef.Fire"/>): the air it got on the last step as a share of what it needs, 1000 being just right. Below 700 it
+    /// is short of air, from 1300 on it gets too much. <see cref="NetworkSim.Smoulders"/> at least. Not saved: right after a load 0, until the next step.
+    /// </summary>
+    public int Air { get; internal set; }
+    /// <summary>A fire, or a chimney: how black its smoke is, 0 to 1000. As with <see cref="Air"/>.</summary>
+    public int Smoke { get; internal set; }
+
     /// <summary>A safety valve that is blowing.</summary>
     public bool Blowing { get; internal set; }
 

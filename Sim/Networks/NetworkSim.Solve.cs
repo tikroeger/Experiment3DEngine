@@ -59,6 +59,7 @@ public sealed partial class NetworkSim
         if (_leaks.Count > 0) StepLeaks();
         if (_ailing) StepAiling();
         if (Catalog.AnyVacuum) StepAir();
+        if (_draughty.Count > 0) StepDraught();
         StepIntakes();
         foreach (var node in _links) StepLink(node);
         foreach (var net in _active)
@@ -92,6 +93,7 @@ public sealed partial class NetworkSim
         _order.Clear();
         _heaters.Clear();
         _links.Clear();
+        _draughty.Clear();
         if (Catalog.AnyPhysical)
             foreach (var net in _nets)
                 if (net != null) net.Fly = 0;
@@ -124,6 +126,11 @@ public sealed partial class NetworkSim
             }
         }
         _order.Sort(EntryOrder);
+        if (Catalog.AnyFlue)
+        {
+            foreach (var node in _nodes) NoteDraught(node);
+            _draughty.Sort(static (a, b) => a.Net != b.Net ? a.Net.CompareTo(b.Net) : a.Node.Id.CompareTo(b.Node.Id));
+        }
 
         for (int i = 0; i < _order.Count;)
         {
@@ -248,8 +255,8 @@ public sealed partial class NetworkSim
                     for (int p = 0; p < ports.Length; p++)
                     {
                         var port = ports[p];
-                        if (port.Role == NetworkPortRole.Input) node.Levels[p] -= cycles * port.Amount;
-                        else if (port.Role == NetworkPortRole.Output) node.Levels[p] += _made >= 0 && node.Def.Expansion!.Work == p ? _made : cycles * port.Amount;
+                        if (port.Role == NetworkPortRole.Input) node.Levels[p] -= OnFlue(node, p) ? 0 : cycles * port.Amount;
+                        else if (port.Role == NetworkPortRole.Output) node.Levels[p] += _made >= 0 && node.Def.Expansion!.Work == p ? _made : node.Def.Fire != null ? FireMakes(node, p, cycles) : cycles * port.Amount;
                     }
                 }
                 node.TotalCycles += cycles;
