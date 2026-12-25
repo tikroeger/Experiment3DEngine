@@ -84,6 +84,16 @@ public sealed partial class SteamSheet
         Turns("overhead", new(15, 4, 13), 200);
         Takes("bench", new(19, 1, 13), 30);
 
+        // From one storey to the next: a piece of the floor above, with a hole for the belt.
+        var (hole, boards) = (new Int3(27, 4, 19), sim.World.Materials.Id("hall_boards"));
+        sim.World.SetSolidBox(new(24, 4, 16), new(30, 4, 20), boards);
+        sim.World.SetSolid(hole, MaterialTable.Air);
+        Stand("storey_belt", 27, 1, 19);
+        for (int x = 25; x <= 29; x++) net.AddSegment(new(x, 5, 19), Kind("shaft"));
+        for (int x = 28; x <= 29; x++) net.AddSegment(new(x, 1, 19), Kind("shaft"));
+        Turns("upstairs", new(25, 5, 19), 200);
+        Takes("downstairs", new(29, 1, 19), 30);
+
         // The slide engine; its steam comes below, with that of the others.
         var engine = Stand("slide_engine", 9, 1, 14);
         foreach (var c in sim.Building.Connections("slide_engine", engine.Cell, 0))
@@ -149,6 +159,12 @@ public sealed partial class SteamSheet
         var things = new EntityView { Name = "Things" };
         _stage.AddChild(things);
         things.Init(world, view, models, _ => null);
+        foreach (var (x, z) in new[] { (24.4f, 16.4f), (30.6f, 16.4f), (24.4f, 20.6f), (30.6f, 20.6f) })
+        {
+            var column = SteamHall.Column(3);
+            column.Position = new(x, 1, z);
+            _stage!.AddChild(column);
+        }
         _stage.AddChild(_pipes = PipeView.Create(sim, view, _puffs, new Dictionary<string, PipeLook>(SteamProps.Pipes) { ["endless"] = SteamProps.Pipes["steel_steam_pipe"] }));
         _stage.AddChild(_machines = MachineView.Create(sim, things, _pipes, _puffs));
         _stage.AddChild(_steam = SteamView.Create(sim, things, _pipes, _puffs));
@@ -179,7 +195,7 @@ public sealed partial class SteamSheet
         {
             "furnace" => $"furnace  air {r.Node!.Air / 10} %, smoke {r.Node.Smoke / 10} %",
             "short_chimney" or "chimney" or "tall_chimney" => $"{r.Thing.Def.Name.Replace('_', ' ')}  damper {r.Node!.Opening / 10} %, smoke {r.Node.Smoke / 10} %",
-            "belt_drive" or "great_belt" or "line_belt" => $"{r.Thing.Def.Name.Replace('_', ' ')}  slips {r.Node!.Slips / 10} %, {_works.Networks.Reading(r.Node, 0)} to {_works.Networks.Reading(r.Node, 1)} turns",
+            "belt_drive" or "great_belt" or "line_belt" or "storey_belt" => $"{r.Thing.Def.Name.Replace('_', ' ')}  slips {r.Node!.Slips / 10} %, {_works.Networks.Reading(r.Node, 0)} to {_works.Networks.Reading(r.Node, 1)} turns",
             "high_cylinder" or "middle_cylinder" or "low_cylinder" or "great_turbine" or "fast_engine" or "mill_engine" or "slide_engine" => $"{r.Thing.Def.Name.Replace('_', ' ')}  works at {r.Node!.LastCycles} of {r.Node.Def.MaxCycles}, {_works.Networks.Reading(r.Node, 1)} turns",
             _ => "",
         }).Where(row => row != "").ToList();
