@@ -4,46 +4,50 @@ namespace Brigade;
 
 /// <summary>What a call was worth.</summary>
 /// <param name="Points">Of <paramref name="Best"/>.</param>
-/// <param name="Standing">How much of what can burn in the house is still there, in percent.</param>
+/// <param name="Standing">How much of the house can still be lived in, in percent: the share of its rooms that have not burnt out.</param>
 public sealed record CallResult(string Title, string Why, int Saved, int People, int CrewLost, int Standing, int Soaked, int Points, int Best, int Seconds);
 
 public sealed partial class BrigadeGame
 {
     /// <summary>With less than this standing the house is given up.</summary>
-    public const int LostBelow = 60;
+    public const int LostBelow = 40;
     private const int QuietSteps = 50;
 
-    private readonly List<(Int3 Cell, int Part)> _timber = new();
+    /// <summary>A room in which it is hotter than this on the average has burnt out.</summary>
+    private const int BurntOutC = 330;
+
+    /// <summary>Rooms in which nothing is left.</summary>
+    private readonly SortedSet<string> _burntOut = new(StringComparer.Ordinal);
+    private List<Zone> _rooms = new();
     private int _quiet;
 
     /// <summary>Null while the call goes on.</summary>
     public CallResult? Result { get; private set; }
     public bool Over => Result != null;
 
-    /// <summary>How much of the wood of the house is still there, in percent.</summary>
+    /// <summary>How much of the house is left, in percent of its rooms.</summary>
     public int Standing { get; private set; } = 100;
 
-    private void SetUpEnd()
-    {
-        // The list follows from the level, so it is not saved; what is left of it is counted.
-        for (int y = House.Min.Y; y <= House.Max.Y + 1; y++)
-        for (int z = House.Min.Z; z <= House.Max.Z; z++)
-        for (int x = House.Min.X; x <= House.Max.X; x++)
-        {
-            var cell = new Int3(x, y, z);
-            for (int part = 0; part < 4; part++) if (Burns(MaterialOf(cell, part))) _timber.Add((cell, part));
-        }
+    public IReadOnlyCollection<string> BurntOut => _burntOut;
 
-        bool Burns(ushort mat) => mat != MaterialTable.Air && World.Materials[mat].Burn != null;
-    }
-
-    private ushort MaterialOf(Int3 cell, int part) => part == 3 ? World.GetSolid(cell) : World.GetFace(cell, (Axis)part);
+    private void SetUpEnd() => _rooms = World.Zones.All.Where(z => z.HasTag("room")).ToList();
 
     private void CountStanding()
     {
-        int left = 0;
-        foreach (var (cell, part) in _timber) if (MaterialOf(cell, part) is var mat && mat != MaterialTable.Air && World.Materials[mat].Burn != null) left++;
-        Standing = _timber.Count == 0 ? 100 : (left * 100 + _timber.Count / 2) / _timber.Count;
+        foreach (var room in _rooms)
+        {
+            if (_burntOut.Contains(room.Name)) continue;
+            long hot = 0;
+            int cells = 0;
+            foreach (var cell in room.Cells())
+            {
+                if (cell.Y != room.Bounds.Min.Y + 1) continue;
+                hot += World.GetTemperatureUnits(cell);
+                cells++;
+            }
+            if (cells > 0 && hot / cells >= BurntOutC * World.TemperatureScale) _burntOut.Add(room.Name);
+        }
+        Standing = ((_rooms.Count - _burntOut.Count) * 100 + _rooms.Count / 2) / _rooms.Count;
     }
 
     private void CheckEnd()

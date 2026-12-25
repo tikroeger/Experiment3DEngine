@@ -13,7 +13,7 @@ public sealed partial class BrigadeGame
     /// <summary>
     /// The engine saves what is its own: the house, fire, smoke, agents, the pools and the dice. The game adds who
     /// is in which state and at what, the hose, and what has been said. What follows from the call and its seed
-    /// (<see cref="Setup"/>, the list of timbers) is made anew and not saved.
+    /// (<see cref="Setup"/>) is made anew and not saved.
     /// </summary>
     private void SetUpSaving()
     {
@@ -58,6 +58,8 @@ public sealed partial class BrigadeGame
         w.Write(OnHydrant); w.Write(PutOut);
         w.Write(_soaked.Count);
         foreach (int cell in _soaked) w.Write(cell);
+        w.Write(_burntOut.Count);
+        foreach (string room in _burntOut) w.Write(room);
         w.Write(Standing); w.Write(_quiet);
         w.Write(Result != null);
         if (Result is { } e)
@@ -107,6 +109,7 @@ public sealed partial class BrigadeGame
         bool hydrant = r.ReadBoolean();
         int putOut = r.ReadInt32();
         var soaked = Many(r, 1_000_000, r.ReadInt32);
+        var burnt = Many(r, 1000, r.ReadString);
         int standing = Number(r.ReadInt32(), 0, 100), quiet = r.ReadInt32();
         CallResult? result = null;
         if (r.ReadBoolean())
@@ -119,6 +122,7 @@ public sealed partial class BrigadeGame
             Refill(_creaking, creaking);
             Refill(_hose, hose);
             Refill(_soaked, soaked);
+            Refill(_burntOut, burnt);
             (_holder, _helper, SprayAt, SprayHits) = (holder, helper, sprays ? at : null, hits ? where : null);
             (OnHydrant, PutOut, Standing, _quiet, Result) = (hydrant, putOut, standing, quiet, result);
         };
@@ -176,7 +180,7 @@ public sealed partial class BrigadeGame
     {
         var options = ReadHeader(stream);
         if (CallBook.Load().Calls.All(c => c.Name != options.Call)) throw new InvalidDataException($"The save is of a call that is not known: {options.Call}");
-        var game = new BrigadeGame(options);
+        var game = new BrigadeGame(options, forSave: true);
         game.LoadWorld(stream);
         return game;
     }

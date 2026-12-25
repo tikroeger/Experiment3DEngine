@@ -24,7 +24,7 @@ public enum PersonState : byte
 /// <summary>What somebody of the crew is good at. Data, like the numbers in <see cref="BrigadeDefs"/>.</summary>
 public sealed record CrewProfile(string Name, string Trade, string About)
 {
-    public float Speed { get; init; } = 2.6f;
+    public float Speed { get; init; } = 1.5f;
     /// <summary>How long it takes to force a door or cut through a wall, as a factor.</summary>
     public double Axe { get; init; } = 3;
     /// <summary>How fast somebody finds a child under a bed, as a factor on the time.</summary>
@@ -36,8 +36,8 @@ public sealed record CrewProfile(string Name, string Trade, string About)
     [
         new("Jory", "nozzle", "Holds the nozzle. Knows where the water has to go."),
         new("Pell", "hose hand", "Pulls the hose. With both at it the stream is twice as strong."),
-        new("Magda", "axe", "Doors, walls, the hatch in the roof.") { Axe = 1, Speed = 2.5f },
-        new("Finn", "searcher", "Has the one smoke mask, good for a minute and a half.") { Search = 0.45, Mask = 90, Speed = 2.9f },
+        new("Magda", "axe", "Doors, walls, the hatch in the roof.") { Axe = 1, Speed = 1.5f },
+        new("Finn", "searcher", "Has the one smoke mask, good for a minute and a half.") { Search = 0.45, Mask = 90, Speed = 1.7f },
     ];
 }
 

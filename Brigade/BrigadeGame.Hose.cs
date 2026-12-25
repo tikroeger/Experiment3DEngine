@@ -138,7 +138,7 @@ public sealed partial class BrigadeGame
 
         var (hit, _) = Stream(holder.Cell, at, SprayReach, breakGlass: true);
         SprayHits = hit;
-        if (Paired || WorldSteps % 2 == 0) PutOutNear(hit);
+        if (WorldSteps % (Paired ? 5 : 10) == 0) PutOutNear(hit);
         Cool(hit);
         if (WorldSteps % 8 == 0) Wet(hit, Paired ? 9 : 6);
     }
@@ -172,7 +172,8 @@ public sealed partial class BrigadeGame
         }
         // One sees through a window; water breaks it.
         if (breakGlass) BreakOnTheWay(eye, best.Cell);
-        return (best.Cell, best.Left < 1.2);
+        // Near is not enough: there may be a wall in between, seen from where it ends.
+        return (best.Cell, best.Cell == at || best.Left < 1.6 && Perception.CanSeeCell(World, Vec3d.CentreOf(best.Cell), at));
     }
 
     private void BreakOnTheWay(Vec3d eye, Int3 hit)
@@ -218,7 +219,7 @@ public sealed partial class BrigadeGame
             var cell = new Int3(hit.X + x, hit.Y + y, hit.Z + z);
             float hot = World.GetTemperature(cell);
             if (hot < 45 || World.IsFullSolid(cell)) continue;
-            World.SetTemperature(cell, hot - (hot - 40) / 6);
+            World.SetTemperature(cell, hot - (hot - 40) / (Paired ? 16 : 28));
             if (hot > 110) World.AddGas(cell, steam, 12);
         }
     }

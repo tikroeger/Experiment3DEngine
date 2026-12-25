@@ -46,7 +46,7 @@ public sealed class BrigadeBot(BotStyle style)
             _said = true;
             foreach (var p in game.Crew) game.SetShutsDoors(p, Style.ShutsDoors);
         }
-        bool giveUp = game.Standing < 72;
+        bool giveUp = game.Standing < BrigadeGame.LostBelow + 5;
         foreach (var p in game.Crew)
         {
             if (!p.OnFeet) continue;
@@ -157,7 +157,9 @@ public sealed class BrigadeBot(BotStyle style)
     private void Hose(BrigadeGame game, Person p)
     {
         if (game.Holder != p) { if (p.Task.Kind == TaskKind.None) game.TakeNozzle(p); return; }
-        var burning = game.Sim.Fire.Fires.Where(f => !f.Choked).Select(f => f.Cell).ToList();
+        // Whoever is careful first holds the stairs: water on the door of the burning flat, until those above are out.
+        bool hold = Style.ShutsDoors && game.Seconds < 240 && (game.Find("skylight") is { IsOpen: false } || game.Residents.Any(r => !r.Out && (r.Found || r.Reported)) || game.Crew.Any(c => c.Id > 1 && c.OnFeet && !game.Outside(c.Cell)));
+        var burning = game.Sim.Fire.Fires.Where(f => !f.Choked && (hold || !(game.World.Entities.Get(f.Target.EntityId) is { IsOpen: false } e && game.IsDoor(e)))).Select(f => f.Cell).ToList();
         if (burning.Count == 0) { game.Spray(null); return; }
         int reach = game.SprayReach - 1;
         var here = game.DangerAt(p.Cell);
@@ -184,7 +186,7 @@ public sealed class BrigadeBot(BotStyle style)
         var from = p.Cell;
         foreach (var door in game.World.Entities.All.Where(e => game.IsDoor(e) && !e.IsOpen && e.Get(BrigadeKeys.Felt).AsText != "cold").OrderBy(e => Far(from, e.Cell)).ToList())
         {
-            if (!burning.Any(f => Within(door.Cell, f, 6))) continue;
+            if (hold || !burning.Any(f => Within(door.Cell, f, 6))) continue;
             if (door.IsLocked ? game.Holder != p && game.Force(p, door).IsNone : game.Open(p, door).IsNone) return;
         }
         if (seen.Count == 0) game.Spray(null);

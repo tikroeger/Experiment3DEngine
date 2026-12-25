@@ -32,15 +32,19 @@ public sealed partial class BrigadeGame
         }
     }
 
+    /// <summary>What is left of one's pace on a flight of steep stairs.</summary>
+    private const float OnStairs = 0.6f;
+
     /// <summary>Metres per second as somebody is now: what they carry, how they go, what they can see.</summary>
     private float SpeedOf(Person p)
     {
-        float speed = p.Profile?.Speed ?? p.Kind switch { PersonKind.Child => 2.2f, PersonKind.Old => 1.4f, _ => 2.4f };
-        if (p.Leader >= 0 && p.Kind == PersonKind.Old) speed = 1.8f; // on somebody's arm
+        float speed = p.Profile?.Speed ?? p.Kind switch { PersonKind.Child => 1.5f, PersonKind.Old => 1f, _ => 1.7f };
+        if (p.Leader >= 0 && p.Kind == PersonKind.Old) speed = 1.2f; // on somebody's arm
         if (p.Crawls) speed *= 0.5f;
-        if (p.Carrying >= 0) speed *= _people[p.Carrying].Kind == PersonKind.Child ? 0.85f : 0.65f;
+        if (p.Carrying >= 0) speed *= _people[p.Carrying].Kind == PersonKind.Child ? 0.8f : 0.6f;
         if (Holder == p) speed *= Helper != null ? 0.85f : 0.6f;
-        if (!p.Crawls && DangerAt(p.Cell).Smoke > 130) speed *= 0.7f; // with one hand on the wall
+        if (!p.Crawls && DangerAt(p.Cell).Smoke > 90) speed *= 0.6f; // with one hand on the wall
+        if (World.GetSolid(p.Cell) != MaterialTable.Air || World.GetSolid(p.Cell + Int3.Down) != MaterialTable.Air && Stairs.Contains(p.Cell) && p.Cell.Y > House.Min.Y) speed *= OnStairs;
         if (Breath(p) < 25) speed *= 0.75f;
         return speed;
     }
@@ -51,7 +55,12 @@ public sealed partial class BrigadeGame
         var next = p.Path[0];
         var courage = CourageOf(p);
         if (DoorBetween(p.Cell, next) is { IsLocked: true, IsOpen: false } locked) { AtLock(p, locked); return; }
-        if (!Nav.CanStep(World, p.Cell, next, ignoreFill: true, mover: p.Agent)) { LostTheWay(p); return; }
+        if (!Nav.CanStep(World, p.Cell, next, ignoreFill: true, mover: p.Agent))
+        {
+            if (IsLeap(p, next) && (Dares(courage, DangerAt(next)) || !Dares(courage, DangerAt(p.Cell)))) Leap(p, next);
+            else LostTheWay(p);
+            return;
+        }
         if (!Dares(courage, DangerAt(next)) && Dares(courage, DangerAt(p.Cell)))
         {
             // It was no way when they set out, or has become none: is there another?
@@ -72,6 +81,16 @@ public sealed partial class BrigadeGame
         p.Agent.Speed = SpeedOf(p);
         if (!Sim.OrderMove(p.Agent, next)) { LostTheWay(p); return; }
         if (Holder == p) LayHose(next);
+    }
+
+    /// <summary>Over a gap in the stairs, or down where there are none any more.</summary>
+    private void Leap(Person p, Int3 to)
+    {
+        int down = p.Cell.Y - to.Y;
+        p.Path.RemoveAt(0);
+        Sim.Teleport(p.Agent, to);
+        if (p.IsCrew) Tell($"{p.Name} leaps over a gap in the stairs", to, bad: true);
+        if (down > 1) Hurt(p, 5 * down);
     }
 
     /// <summary>Before a shut door: feel it, then open it. True when it is open.</summary>

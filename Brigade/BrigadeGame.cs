@@ -40,7 +40,10 @@ public sealed partial class BrigadeGame
     private readonly List<Notice> _notices = new();
     private readonly Dictionary<string, Entity> _named = new();
 
-    public BrigadeGame(BrigadeOptions? options = null)
+    public BrigadeGame(BrigadeOptions? options = null) : this(options, forSave: false) { }
+
+    /// <param name="forSave">A save is read into it next: then it need not burn first until the engine comes.</param>
+    private BrigadeGame(BrigadeOptions? options, bool forSave)
     {
         Options = options ?? new();
         Book = CallBook.Load();
@@ -64,7 +67,8 @@ public sealed partial class BrigadeGame
         PlaceHydrant();
         SetUpDoors();
         SetUpEnd();
-        if (Options.Fire) LightFires();
+        if (Options.Fire && !forSave) LightFires();
+        if (Options.Fire) _began = Call.Burning * Simulation.MaterialInterval * 10L;
         SetUpPeople();
         SetUpHose();
         Sim.AddSystem("brigade people", StepPhase.AfterAgents, 100, info => { if (info.TimeAdvances) MovePeople(); });
@@ -228,6 +232,5 @@ public sealed partial class BrigadeGame
             for (int tick = 0; tick < Simulation.MaterialInterval; tick++) Sim.Step();
             BreakGlass();
         }
-        _began = Sim.Time;
     }
 }

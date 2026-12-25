@@ -195,11 +195,11 @@ public sealed partial class BrigadeGame
             case TaskKind.Force: return World.Entities.Get(task.Target) is { } e && IsWindow(e) ? 0.8 : ForceSeconds * axe;
             case TaskKind.Cut: return 4 * axe;
             case TaskKind.Hatch: return 3 * Math.Min(axe, 2);
-            case TaskKind.Hydrant: return 6;
+            case TaskKind.Hydrant: return 18; // hoses to lay out, a cover to lift
             case TaskKind.Nozzle: return 0.6;
             case TaskKind.Jump: return 1;
-            case TaskKind.Take: return _people[task.Target].State switch { PersonState.Asleep => 1.5, PersonState.Hiding => 1.5, PersonState.Down => 2, _ => 0.4 };
-            case TaskKind.Search: return 9 * p.Profile.Search * (1 + DangerAt(p.Cell).Smoke / 130.0);
+            case TaskKind.Take: return _people[task.Target].State switch { PersonState.Asleep => 8, PersonState.Hiding => 5, PersonState.Down => 3, _ => 0.6 };
+            case TaskKind.Search: return 18 * p.Profile.Search * (1 + DangerAt(p.Cell).Smoke / 130.0);
             default: return 0;
         }
     }

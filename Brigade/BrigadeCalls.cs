@@ -94,7 +94,7 @@ public sealed class CallSetup
         {
             bool burning = setup.Burning.Any(b => b.StartsWith(flat, StringComparison.Ordinal));
             foreach (string room in new[] { "kitchen", "bedroom" })
-                if (dice.Chance(call.OpenDoors, 100)) setup.OpenDoors.Add($"{flat}_{room}_door");
+                if (dice.Chance(call.OpenDoors, 100) && !(burning && setup.People.Any(p => p.Room == $"{flat}_{room}"))) setup.OpenDoors.Add($"{flat}_{room}_door");
             // Where it burns the flat's own door is shut, or the stairs would be lost before anybody is there.
             if (!burning && dice.Chance(call.LockedDoors, 100)) setup.LockedDoors.Add($"{flat}_door");
         }
@@ -119,7 +119,9 @@ public sealed class CallSetup
             int left = count - People.Count;
             if (left <= 0) break;
             if (flat[1] - '0' > fire && emptyAbove > 0 && order.IndexOf(flat) > 1) { emptyAbove--; continue; }
-            int size = Math.Min(left, 1 + dice.Next(3));
+            bool burns = Burning.Any(b => b.StartsWith(flat, StringComparison.Ordinal));
+            // From where it burns most have run already; one may be cut off behind a door.
+            int size = burns ? Math.Min(left, dice.Next(2)) : Math.Min(left, 1 + dice.Next(3));
             for (int n = 0; n < size; n++)
             {
                 var kind = n == 0 ? (dice.Chance(1, 4) ? PersonKind.Old : PersonKind.Adult) : dice.Chance(3, 5) ? PersonKind.Child : PersonKind.Adult;
@@ -127,8 +129,8 @@ public sealed class CallSetup
                 if (names.Count == 0) continue;
                 string room = kind == PersonKind.Child || dice.Chance(3, 5) ? "bedroom" : dice.Chance(1, 3) ? "kitchen" : "front";
                 // Nobody sleeps in the room that burns.
-                if (Burning.Contains($"{flat}_{room}")) room = room == "front" ? "bedroom" : "front";
-                People.Add(new(names[0], kind, flat, $"{flat}_{room}", dice.Chance(1, 5)));
+                if (burns) room = Burning.Contains($"{flat}_bedroom") ? "kitchen" : "bedroom";
+                People.Add(new(names[0], kind, flat, $"{flat}_{room}", dice.Chance(1, 8)));
                 names.RemoveAt(0);
             }
         }

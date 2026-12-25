@@ -15,7 +15,7 @@
       "storeys": 2,
       "hose": 34, "tank": 60,
       "people": [3, 4],
-      "rooms": 1, "pieces": 2, "hot": 160, "burning": 20,
+      "rooms": 1, "pieces": 2, "hot": 250, "burning": 50,
       "openDoors": 35, "lockedDoors": 0, "mistakes": 10
     },
     {
@@ -25,8 +25,8 @@
       "level": "brigade-middle.level",
       "storeys": 3,
       "hose": 44, "tank": 50,
-      "people": [6, 8],
-      "rooms": 1, "pieces": 3, "hot": 200, "burning": 70,
+      "people": [8, 10],
+      "rooms": 1, "pieces": 5, "hot": 300, "burning": 110,
       "openDoors": 40, "lockedDoors": 25, "mistakes": 25
     },
     {
@@ -36,8 +36,8 @@
       "level": "brigade-hard.level",
       "storeys": 4,
       "hose": 56, "tank": 40,
-      "people": [9, 11],
-      "rooms": 2, "pieces": 3, "hot": 200, "burning": 80,
+      "people": [11, 13],
+      "rooms": 2, "pieces": 4, "hot": 300, "burning": 110,
       "openDoors": 45, "lockedDoors": 45, "mistakes": 40
     }
   ],

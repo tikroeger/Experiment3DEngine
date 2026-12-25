@@ -31,7 +31,7 @@ public sealed partial class BrigadeGame
     {
         Courage.Crew => d.Hot < 280 && d.Flames < 6,
         Courage.Led => d.Hot < 160 && d.Flames < 2,
-        _ => d.Hot < 75 && d.Flames == 0 && d.Smoke < 110,
+        _ => d.Hot < 75 && d.Flames == 0 && d.Smoke < 80,
     };
 
     /// <summary>What the danger of a cell adds to the length of a way through it, in metres.</summary>
@@ -49,11 +49,18 @@ public sealed partial class BrigadeGame
     /// <param name="near">Something no farther than the goal, in metres, to look in the right direction first. Null looks everywhere.</param>
     /// <param name="throughLocks">Count locked doors as if they could be opened.</param>
     /// <param name="fearless">Go whatever it is like there: to know whether there would be a way at all.</param>
-    public List<Int3>? FindWay(Person p, Func<Int3, bool> goal, Int3? near = null, bool throughLocks = false, bool fearless = false)
+    public List<Int3>? FindWay(Person p, Func<Int3, bool> goal, Int3? near = null, bool throughLocks = false, bool fearless = false) =>
+        // Leaping over what has burnt away is only for those who have no other way.
+        Look(p, goal, near, throughLocks, fearless, leaps: false) ?? Look(p, goal, near, throughLocks, fearless, leaps: true);
+
+    private List<Int3>? Look(Person p, Func<Int3, bool> goal, Int3? near, bool throughLocks, bool fearless, bool leaps)
     {
+        // Those who hold the nozzle do not leap, and where all steps are whole there is nothing to leap over.
+        if (leaps && (Holder == p || !StairsBroken)) return null;
         var start = p.Agent.Moving ? p.Agent.Goal ?? p.Cell : p.Cell;
         if (goal(start)) return [];
         var courage = CourageOf(p);
+        var stairs = Stairs;
         _open.Clear();
         _reached.Clear();
         _reached[start] = (start, 0);
@@ -70,6 +77,7 @@ public sealed partial class BrigadeGame
                 var here = DangerAt(cell);
                 bool stuck = !fearless && !Dares(courage, here);
                 Nav.Neighbours(World, cell, _around, ignoreFill: true, mover: p.Agent);
+                if (leaps && stairs.Contains(cell)) AddLeaps(p, cell);
                 foreach (var (next, length) in _around)
                 {
                     var there = DangerAt(next);
@@ -91,6 +99,55 @@ public sealed partial class BrigadeGame
             float dx = Math.Abs(c.X - n.X), dz = Math.Abs(c.Z - n.Z);
             return Math.Max(dx, dz);
         }
+    }
+
+    /// <summary>The stairwell from the ground floor to the roof.</summary>
+    private Box3 Stairs => new(World.Zones["s1.stairwell"].Bounds.Min, new Int3(World.Zones["s1.stairwell"].Bounds.Max.X, House.Max.Y, World.Zones["s1.stairwell"].Bounds.Max.Z));
+    private bool StairsBroken
+    {
+        get
+        {
+            ushort treads = World.Materials.Id("treads");
+            int left = Stairs.Cells().Count(c => World.GetSolid(c) == treads);
+            return left < 6 * (Call.Storeys - 1);
+        }
+    }
+
+    private static readonly (int X, int Z)[] Straight = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+
+    /// <summary>
+    /// Where a step has burnt away one can still leap: down as far as a storey, up over a gap of one step. Nobody
+    /// does that with the nozzle in hand.
+    /// </summary>
+    private void AddLeaps(Person p, Int3 cell)
+    {
+        if (Holder == p) return;
+        foreach (var (dx, dz) in Straight)
+        {
+            for (int far = 1; far <= 2; far++)
+            {
+                var over = new Int3(cell.X + dx * far, cell.Y, cell.Z + dz * far);
+                var before = new Int3(over.X - dx, over.Y + 1, over.Z - dz);
+                if (World.WallBetween(before, over + Int3.Up) || World.GetSolid(over + Int3.Up) != MaterialTable.Air || DoorBetween(before, over + Int3.Up) is { IsOpen: false }) break;
+                for (int dy = far == 2 ? 1 : 0; dy >= -3; dy--)
+                {
+                    var to = new Int3(over.X, over.Y + dy, over.Z);
+                    if (World.GetSolid(to) != MaterialTable.Air && !Nav.IsStandable(World, to, ignoreFill: true)) break;
+                    if (!Nav.IsStandable(World, to, ignoreFill: true)) { if (World.GetFace(to, Axis.Y) != MaterialTable.Air) break; continue; }
+                    if (!Nav.CanStep(World, cell, to, ignoreFill: true, mover: p.Agent)) _around.Add((to, 9 + 5 * Math.Abs(dy)));
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <summary>Is this a step only a leap can make? Two cells on, or farther down than a stair.</summary>
+    private bool IsLeap(Person p, Int3 next)
+    {
+        if (!Stairs.Contains(p.Cell) || Holder == p || !Nav.IsStandable(World, next, ignoreFill: true)) return false;
+        _around.Clear();
+        AddLeaps(p, p.Cell);
+        return _around.Any(a => a.Cell == next);
     }
 
     private List<Int3> WayTo(Int3 start, Int3 end)

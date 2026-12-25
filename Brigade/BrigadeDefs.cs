@@ -21,35 +21,35 @@ public static class BrigadeDefs
 {
     public const string FlatDoor = "flat_door", RoomDoor = "room_door", FrontDoor = "front_door", Window = "house_window", Skylight = "skylight";
 
-    /// <summary>Old boards on beams: slow to catch, two minutes from the first flame to a hole.</summary>
-    private static readonly Flammability Boards = new(640) { OutC = -50, BurnRate = 1, CatchSteps = 900, HeatStepC = 2, FlameC = 650, Ash = "ash", UnitsPerAsh = 12, Gives = [new("smoke", 44)] };
+    /// <summary>Old boards on beams, plastered below: three minutes until they catch, two more from the first flame to a hole.</summary>
+    private static readonly Flammability Boards = new(900) { OutC = -50, BurnRate = 2, CatchSteps = 1700, HeatStepC = 1, FlameC = 650, Ash = "ash", UnitsPerAsh = 12, Gives = [new("smoke", 44)] };
     /// <summary>Lath and plaster: holds longest.</summary>
-    private static readonly Flammability Lath = new(600) { OutC = -50, BurnRate = 1, CatchSteps = 700, HeatStepC = 2, FlameC = 600, Gives = [new("smoke", 36)] };
+    private static readonly Flammability Lath = new(900) { OutC = -50, BurnRate = 2, CatchSteps = 500, HeatStepC = 2, FlameC = 600, Gives = [new("smoke", 36)] };
     /// <summary>Stairs worn dry by a hundred years of boots.</summary>
-    private static readonly Flammability Treads = new(420) { OutC = -50, BurnRate = 3, CatchSteps = 250, HeatStepC = 12, FlameC = 700, Ash = "ash", UnitsPerAsh = 12, Gives = [new("smoke", 20)] };
-    private static readonly Flammability Rafters = new(460) { OutC = -50, BurnRate = 1, CatchSteps = 200, HeatStepC = 6, FlameC = 700, Gives = [new("smoke", 24)] };
+    private static readonly Flammability Treads = new(600) { OutC = -50, BurnRate = 1, CatchSteps = 400, HeatStepC = 12, FlameC = 700, Ash = "ash", UnitsPerAsh = 12, Gives = [new("smoke", 20)] };
+    private static readonly Flammability Rafters = new(600) { OutC = -50, BurnRate = 2, CatchSteps = 200, HeatStepC = 6, FlameC = 700, Gives = [new("smoke", 24)] };
     /// <summary>Beds, sofas, wardrobes: what a room fire lives on.</summary>
-    private static readonly Flammability Furniture = new(240) { OutC = -50, BurnRate = 2, CatchSteps = 300, HeatStepC = 85, FlameC = 750, LightRadius = 7, LightIntensity = 230, Gives = [new("smoke", 80)] };
-    private static readonly Flammability DoorWood = new(380) { OutC = -50, BurnRate = 2, CatchSteps = 250, HeatStepC = 12, FlameC = 650, Gives = [new("smoke", 24)] };
+    private static readonly Flammability Furniture = new(240) { OutC = -50, BurnRate = 1, CatchSteps = 300, HeatStepC = 85, FlameC = 750, LightRadius = 7, LightIntensity = 230, Gives = [new("smoke", 240)] };
+    private static readonly Flammability DoorWood = new(480) { OutC = -50, BurnRate = 1, CatchSteps = 250, HeatStepC = 9, FlameC = 650, Gives = [new("smoke", 40)] };
 
     public static MaterialTable Materials()
     {
         var t = MaterialTables.With(MaterialTables.CreateFlammable(), d => d.Name switch
         {
             // Hangs in the rooms, thins slowly, and is soon gone in the open.
-            "smoke" => d with { Buoyancy = 70, Dissipation = 10 },
+            "smoke" => d with { Buoyancy = 70, Dissipation = 4 },
             "steam" => d with { Decay = 3 },
             _ => d,
         });
-        t.Add(new("masonry", MaterialKind.Solid, 0.46f, 0.27f, 0.23f) { Conductivity = 1 });
-        t.Add(new("cellar", MaterialKind.Solid, 0.36f, 0.34f, 0.34f) { Conductivity = 1 });
+        t.Add(new("masonry", MaterialKind.Solid, 0.46f, 0.27f, 0.23f) { Conductivity = 0 });
+        t.Add(new("cellar", MaterialKind.Solid, 0.36f, 0.34f, 0.34f) { Conductivity = 0 });
         t.Add(new("lawn", MaterialKind.Solid, 0.17f, 0.25f, 0.17f) { Drain = 3 });
         t.Add(new("cobbles", MaterialKind.Solid, 0.20f, 0.21f, 0.24f) { Drain = 3 });
         t.Add(new("pavement", MaterialKind.Solid, 0.36f, 0.36f, 0.39f) { Drain = 3 });
-        t.Add(new("boards", MaterialKind.Solid, 0.50f, 0.36f, 0.24f) { Conductivity = 1, HitPoints = 60, Span = 4, Burn = Boards });
-        t.Add(new("lath", MaterialKind.Solid, 0.70f, 0.66f, 0.56f) { Conductivity = 1, HitPoints = 40, Span = 4, Burn = Lath });
-        t.Add(new("treads", MaterialKind.Solid, 0.42f, 0.29f, 0.19f) { Conductivity = 1, HitPoints = 80, Span = 8, Burn = Treads });
-        t.Add(new("rafters", MaterialKind.Solid, 0.27f, 0.28f, 0.33f) { Conductivity = 1, HitPoints = 40, Span = 6, Burn = Rafters });
+        t.Add(new("boards", MaterialKind.Solid, 0.50f, 0.36f, 0.24f) { Conductivity = 0, HitPoints = 60, Span = 4, Burn = Boards });
+        t.Add(new("lath", MaterialKind.Solid, 0.70f, 0.66f, 0.56f) { Conductivity = 0, HitPoints = 40, Span = 4, Burn = Lath });
+        t.Add(new("treads", MaterialKind.Solid, 0.42f, 0.29f, 0.19f) { Conductivity = 0, HitPoints = 80, Span = 8, Burn = Treads });
+        t.Add(new("rafters", MaterialKind.Solid, 0.27f, 0.28f, 0.33f) { Conductivity = 0, HitPoints = 40, Span = 6, Burn = Rafters });
         return t;
     }
 
@@ -58,9 +58,9 @@ public static class BrigadeDefs
         var t = EntityDefTable.CreateDefault();
         VerbDef[] openAndShut = [new(VerbNames.Open, 0.4), new(VerbNames.Close, 0.4), new(VerbNames.Unlock, 0.6)];
         // A shut door leaks a little smoke under its edge; it burns through in a minute and a half.
-        t.Add(t["door"] with { Name = FlatDoor, GasPassage = 3, HeatConductivity = 1, Burn = DoorWood, FuelUnits = 160, Verbs = openAndShut });
-        t.Add(t["door"] with { Name = RoomDoor, GasPassage = 6, HeatConductivity = 1, Burn = DoorWood, FuelUnits = 100, Verbs = openAndShut });
-        t.Add(t["door"] with { Name = FrontDoor, GasPassage = 3, HeatConductivity = 1, Burn = DoorWood, FuelUnits = 180, Verbs = openAndShut });
+        t.Add(t["door"] with { Name = FlatDoor, GasPassage = 3, HeatConductivity = 0, Burn = DoorWood, FuelUnits = 165, Verbs = openAndShut });
+        t.Add(t["door"] with { Name = RoomDoor, GasPassage = 6, HeatConductivity = 0, Burn = DoorWood, FuelUnits = 100, Verbs = openAndShut });
+        t.Add(t["door"] with { Name = FrontDoor, GasPassage = 3, HeatConductivity = 0, Burn = DoorWood, FuelUnits = 165, Verbs = openAndShut });
         t.Add(t["window"] with { Name = Window, Openable = true, PassableWhenOpen = true, HeatConductivity = 2, SoundLoss = 2, Verbs = openAndShut });
         t.Add(new EntityDef(Skylight) { FaceMounted = true, BlocksMovement = true, Openable = true, PassableWhenOpen = true, GasPassage = 0, HeatConductivity = 2 });
 

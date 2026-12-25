@@ -15,7 +15,7 @@ public sealed partial class BrigadeGame
     public readonly record struct Danger(short Hot, byte Smoke, byte Low, byte Flames, bool Creaks);
 
     /// <summary>Above this a window breaks.</summary>
-    private const int GlassC = 260;
+    private const int GlassC = 700;
     /// <summary>A floor or a tread creaks when this much of it has burnt, in percent.</summary>
     private const int CreaksAt = 72;
     /// <summary>What a fall costs, for each storey.</summary>

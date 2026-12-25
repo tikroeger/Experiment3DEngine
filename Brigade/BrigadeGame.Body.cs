@@ -28,9 +28,9 @@ public sealed partial class BrigadeGame
     /// <summary>What the smoke somebody breathes takes, in hundredths of a point of breath for a tenth of a second.</summary>
     private static int SmokeTakes(Person p, int smoke)
     {
-        // In thick smoke the crew has 35 seconds: they breathe through a wet cloth and know how. A child has 20.
-        int full = p.Kind switch { PersonKind.Crew => 29, PersonKind.Adult => 40, _ => 50 };
-        return Math.Max(1, full * Math.Min(150, smoke - 20) / 150);
+        // In thick smoke the crew has 20 seconds: they breathe through a wet cloth and know how. A child has 10.
+        int full = p.Kind switch { PersonKind.Crew => 50, PersonKind.Adult => 80, _ => 100 };
+        return Math.Max(1, full * Math.Min(110, smoke - 20) / 110);
     }
 
     /// <summary>Ten times a second: what the place somebody is in does to them.</summary>
@@ -51,9 +51,9 @@ public sealed partial class BrigadeGame
             else Rules.Stats.Change(breath, -Fixed.One * SmokeTakes(p, smoke) / 100);
         }
         else Rules.Stats.Change(breath, Fixed.One * 9 / 10);
-        if (breath.IsEmpty) harm += p.IsCrew ? 60 : 80;
+        if (breath.IsEmpty) harm += p.IsCrew ? 60 : 100;
 
-        int bears = p.IsCrew ? 140 : 90;
+        int bears = p.IsCrew ? 140 : 110;
         int hot = low ? (here.Hot + (int)World.GetTemperature(cell)) / 2 : here.Hot; // near the floor it is cooler
         if (hot > bears) harm += Math.Min(300, (hot - bears) * (p.IsCrew ? 7 : 10) / 10);
         harm += Math.Min(4, (int)here.Flames) * (p.IsCrew ? 25 : 45);
