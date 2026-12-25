@@ -397,13 +397,26 @@ public sealed partial class FlightSim
         var cell = Settled(b.Cell, out string? into);
         int rotation = b.From >= 0 ? b.From : Heading(b.Vx, b.Vz);
         _flights.Remove(thing.Id);
-        if (_sim.PutNear(thing, cell, rotation)) Note(new Due { Kind = FlightNewsKind.Landed, Cell = thing.Cell, Into = into, Noise = noise }, flight, strength);
+        if (_sim.FindRoom(thing.Def, thing, cell, rotation, Below(b, thing.Def, rotation)) is { } spot && _world.Entities.PlaceInCells(thing, spot, rotation)) Note(new Due { Kind = FlightNewsKind.Landed, Cell = thing.Cell, Into = into, Noise = noise }, flight, strength);
         else
         {
             // Nowhere to put it: it is left nowhere rather than lost, for the game to decide.
             _sim.RefreshFlying(thing);
             Note(new Due { Kind = FlightNewsKind.Lost, Cell = cell, Into = into, Noise = noise }, flight, strength);
         }
+    }
+
+    /// <summary>
+    /// From its corner with the lowest coordinates to the cell its middle is in: what flies is a point, the middle of its underside.
+    /// Of an even number of cells the one is taken with which that point is nearest to its middle.
+    /// </summary>
+    private static Int3 Below(in Body b, EntityDef def, int rotation)
+    {
+        if (def.FaceMounted) return Int3.Zero;
+        var size = EntityStore.Turned(def, rotation);
+        return new Int3(Along(size.X, b.X, b.Cell.X), 0, Along(size.Z, b.Z, b.Cell.Z));
+
+        static int Along(int size, long at, int cell) => size / 2 - (size % 2 == 0 && at - cell * UnitsPerCell >= UnitsPerCell / 2 ? 1 : 0);
     }
 
     /// <summary>Through water it sinks to the ground.</summary>
@@ -500,7 +513,8 @@ public sealed partial class FlightSim
             if (outcome == Outcome.Lands)
             {
                 cell = Settled(cell, out _);
-                if (_sim.FindRoom(def, thing, cell, b.From >= 0 ? b.From : Heading(b.Vx, b.Vz)) is { } room) cell = room;
+                int turned = b.From >= 0 ? b.From : Heading(b.Vx, b.Vz);
+                if (_sim.FindRoom(def, thing, cell, turned, Below(b, def, turned), ghosts.Things) is { } room) cell = room;
                 else end = FlightNewsKind.Lost;
             }
             return new FlightPath(points, end, cell, firstHit) { Agents = agents, Struck = struck, Strength = firstStrength, Reaches = reaches };

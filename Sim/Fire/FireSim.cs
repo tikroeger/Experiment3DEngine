@@ -526,7 +526,7 @@ public sealed partial class FireSim
     /// <summary>Puts one fire out, as water would: it is cooled and does not catch fire again for <see cref="DampSteps"/> steps. False if it does not burn.</summary>
     public bool Extinguish(FireTarget target)
     {
-        if (!IsBurning(target) && !(_flames.ContainsKey(target) && IsPaused(target))) return false;
+        if (!CanPutOut(target)) return false;
         int generation = _generation;
         _world.BeginChange();
         try { End(target, FireEnd.Command); }
@@ -543,22 +543,33 @@ public sealed partial class FireSim
         if (_flames.Count == 0) return 0;
         var found = RentTargets();
         Exposed(cell, found, neighbours: true);
-        int count = 0, generation = _generation;
-        for (int i = 0; i < found.Count && generation == _generation; i++)
-            if (Extinguish(found[i])) count++;
+        int count = PutOut(found);
         ReturnTargets(found);
         return count;
     }
 
-    /// <summary>Puts everything out.</summary>
-    public int ExtinguishAll()
+    /// <summary>Puts everything out. Handlers hear of it when all of it is out.</summary>
+    public int ExtinguishAll() => _flames.Count == 0 ? 0 : PutOut(_flames.Keys.ToList());
+
+    /// <summary>It burns, or waits for its bearer to be back (<see cref="IsPaused"/>).</summary>
+    private bool CanPutOut(FireTarget target) => IsBurning(target) || _flames.ContainsKey(target) && IsPaused(target);
+
+    /// <summary>All of them in one change of the world, so that a game saved in an event of the first has none of them burning.</summary>
+    private int PutOut(List<FireTarget> targets)
     {
         int count = 0, generation = _generation;
-        foreach (var target in _flames.Keys.ToArray())
+        _world.BeginChange();
+        try
         {
-            if (generation != _generation) break;
-            if (Extinguish(target)) count++;
+            foreach (var target in targets)
+            {
+                if (!CanPutOut(target)) continue;
+                End(target, FireEnd.Command);
+                count++;
+            }
         }
+        finally { _world.EndChange(); }
+        if (count > 0 && generation == _generation) TellDue();
         return count;
     }
 

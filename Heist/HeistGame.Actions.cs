@@ -28,7 +28,7 @@ public sealed partial class HeistGame
         };
         Sim.Verbs.Register(HeistVerbs.BreakIn, breakIn);
         // Saves up to 17cb0d1 may have somebody at it under the names it had; nothing offers these any more.
-        foreach (string old in HeistVerbs.OldBreakIn) Sim.Verbs.Register(old, (sim, agent, e, with) => e.IsLocked && CanBreakIn(agent) && breakIn(sim, agent, e, with));
+        foreach (string old in new[] { HeistVerbs.OldPick, HeistVerbs.OldForce }) Sim.Verbs.Register(old, (sim, agent, e, with) => e.IsLocked && CanBreakIn(agent) && breakIn(sim, agent, e, with));
 
         Sim.Verbs.Register(HeistVerbs.Wire, (_, _, e, _) =>
         {
@@ -61,7 +61,16 @@ public sealed partial class HeistGame
     }
 
     /// <summary>Is somebody at work on a lock, without a sound but for the scratching?</summary>
-    public bool IsPicking(CrewMember who) => who.Agent is { Moving: false, InteractVerb: { } verb } agent && (verb == HeistVerbs.BreakIn || HeistVerbs.OldBreakIn.Contains(verb)) && Picks(agent);
+    public bool IsPicking(CrewMember who) => IsBreakingIn(who.Agent) && Picks(who.Agent);
+
+    private static bool IsBreakingIn(Agent agent) => agent is { Moving: false, InteractVerb: HeistVerbs.BreakIn or HeistVerbs.OldPick or HeistVerbs.OldForce };
+
+    /// <summary>A lock has been opened: whoever else is at it has nothing left to do there, and stops the noise.</summary>
+    private void LeaveLock(Entity opened, Agent? by)
+    {
+        foreach (var who in Free)
+            if (who.Agent != by && who.Agent.InteractTarget == opened && IsBreakingIn(who.Agent)) Sim.Stop(who.Agent);
+    }
 
     // ---- throwing ----
 

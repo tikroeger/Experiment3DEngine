@@ -302,6 +302,7 @@ public sealed partial class MoverSim
         m.Retry = 0;
         m.BlockedBy = null;
         m.CrushWait = 0;
+        _sim.TrapsIfAny?.ClosesAnew(m);
         m.Looked = (-1, -1);
         bool jammed = m.Docking;
         m.Docking = false;
@@ -576,6 +577,11 @@ public sealed partial class MoverSim
 
     private void Note(Mover m, MoverEventKind kind, string? stop = null, int agent = -1, MoverBlock? block = null)
     {
+        if (_sim.TrapsIfAny is { } traps)
+        {
+            if (kind is MoverEventKind.Departed or MoverEventKind.Arrived) traps.ClosesAnew(m);
+            else if (kind == MoverEventKind.Crushed && !traps.PressesFirst(m, block!.Value)) return;
+        }
         var e = new Told(kind, m, stop, agent, block, General: false);
         _events.Enqueue(e);
         _events.Enqueue(e with { General = true });

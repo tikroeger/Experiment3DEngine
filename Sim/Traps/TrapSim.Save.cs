@@ -10,8 +10,9 @@ namespace Sim;
 //   int count, wires flown through: int entity, int by
 //   int count, agents to think again: int id
 //   int count, lasting: text trap, byte back, int index, left, beat; int count, agents struck
+//   int count, movers that traps have made: int mover; int count, whom they have pressed on since they set out: byte agent (or thing), int id
 //   int batch            how many of the following belong to what is being told
-//   int count, due: byte what, byte kind (news) or back (effect), text trap, int agent, int index
+//   int count, due: byte what, byte kind (news) or back (effect), text trap, int agent, int index, int part
 public sealed partial class TrapSim
 {
     internal const string StateKey = "traps";
@@ -44,6 +45,13 @@ public sealed partial class TrapSim
             w.Write(l.Index); w.Write(l.Left); w.Write(l.Beat);
             Ids(l.Struck);
         }
+        w.Write(_pressed.Count);
+        foreach (var (mover, told) in _pressed)
+        {
+            w.Write(mover);
+            w.Write(told.Count);
+            foreach (var (agent, id) in told) { w.Write(agent); w.Write(id); }
+        }
         w.Write(_batch);
         w.Write(_due.Count);
         foreach (var d in _due)
@@ -53,6 +61,7 @@ public sealed partial class TrapSim
             w.Write(d.Trap);
             w.Write(d.Agent);
             w.Write(d.Index);
+            w.Write(d.Part);
         }
 
         void Ids(SortedSet<int> ids)
@@ -72,6 +81,7 @@ public sealed partial class TrapSim
         public readonly List<(int Id, int By)> Crossed = new();
         public List<int> Rethink = new();
         public readonly List<Lasting> Lasting = new();
+        public readonly List<(int Mover, SortedSet<(bool Agent, int Id)> Told)> Pressed = new();
         public readonly List<Due> Due = new();
         public int Batch;
     }
@@ -91,6 +101,7 @@ public sealed partial class TrapSim
             foreach (var (id, by) in s.Crossed) _crossed[id] = by;
             _rethink.UnionWith(s.Rethink);
             _lasting.AddRange(s.Lasting);
+            foreach (var (mover, told) in s.Pressed) _pressed[mover] = told;
             foreach (var d in s.Due) _due.Enqueue(d);
             _batch = s.Batch;
         };
@@ -147,17 +158,32 @@ public sealed partial class TrapSim
             l.Struck.UnionWith(Ids(0));
             s.Lasting.Add(l);
         }
+        before = 0;
+        for (int n = Count(8); n > 0; n--)
+        {
+            int mover = r.ReadInt32();
+            Require(mover > before);
+            before = mover;
+            var told = new SortedSet<(bool Agent, int Id)>();
+            for (int k = Count(5); k > 0; k--)
+            {
+                var one = (Flag(), r.ReadInt32());
+                Require(one.Item2 >= 0 && (told.Count == 0 || told.Max.CompareTo(one) < 0));
+                told.Add(one);
+            }
+            s.Pressed.Add((mover, told));
+        }
         s.Batch = r.ReadInt32();
-        int dues = Count(11);
+        int dues = Count(15);
         Require(s.Batch >= 0 && s.Batch <= dues);
         for (; dues > 0; dues--)
         {
             byte what = r.ReadByte(), kind = r.ReadByte();
             Require(what <= (byte)DueKind.Effect && kind <= (what == (byte)DueKind.News ? (byte)TrapNewsKind.Found : 1));
-            var d = new Due { What = (DueKind)what, Trap = r.ReadString(), Agent = Id(), Index = r.ReadInt32() };
+            var d = new Due { What = (DueKind)what, Trap = r.ReadString(), Agent = Id(), Index = r.ReadInt32(), Part = r.ReadInt32() };
             if (d.What == DueKind.News) d.Kind = (TrapNewsKind)kind;
             else d.Back = kind == 1;
-            Require(names.Contains(d.Trap) && d.Index >= 0);
+            Require(names.Contains(d.Trap) && d.Index >= 0 && d.Part >= 0);
             s.Due.Add(d);
         }
         return s;

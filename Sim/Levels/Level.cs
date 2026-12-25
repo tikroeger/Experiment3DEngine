@@ -63,6 +63,7 @@ public sealed class Level
     {
         ArgumentNullException.ThrowIfNull(trap);
         if (HasTrap(trap.Name)) throw new ArgumentException($"trap '{trap.Name}' already exists");
+        if (TrapText.Clash(trap, _traps) is { } clash) throw new ArgumentException(clash);
         _traps.Add(trap);
     }
 
@@ -190,6 +191,8 @@ public sealed class Level
         var traps = prefab.Traps.Select(t => TrapText.Moved(t, Rename(t.Name),
             box => Box3.Of(TurnedCell(box.Min), TurnedCell(box.Max)), transform.MapFacing, transform.MapSide,
             name => spoken.Contains(name) ? Rename(name) : name, name => prefab.HasTrap(name) ? Rename(name) : name, name => slides.Contains(name) ? Rename(name) : name) with { Data = NamedData.Renamed(t.Data, Rename) }).ToList();
+        foreach (var t in traps)
+            if (TrapText.Clash(t, _traps) is { } clash) throw new ArgumentException(clash + " (stamp the fragment with as=<prefix>)");
         Int3 TurnedCell(Int3 world) => transform.MapCell(world - origin, size) + at;
 
         World src = prefab.World, dst = World;

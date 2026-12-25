@@ -19,6 +19,7 @@ public static class LevelTraps
             if (sim.TrapNamed(def.Name) != null) throw new InvalidOperationException($"{where}: there is a trap of that name already");
             try { TrapText.ReadTrap(TrapText.Write(def), new TrapPlaces(sim.World)); }
             catch (FormatException e) { throw new InvalidOperationException($"{where}: {e.Message}", e); }
+            if (sim.TrapsIfAny is { } there && TrapText.Clash(def, there.All.Select(t => t.Def)) is { } clash) throw new InvalidOperationException($"{where}: {clash}");
         }
         foreach (var def in level.Traps) sim.Traps.Add(def);
     }
