@@ -1,5 +1,7 @@
 using System;
 using Godot;
+using Sim;
+using Steam;
 
 /// <summary>
 /// What lies around a level of the steam game. Nothing of it is in the simulation: it is only there to be looked at, stands outside the map's working ground and
@@ -99,11 +101,38 @@ public static class SteamScenery
         return root;
     }
 
+    // ---- the floor ----
+
+    /// <summary>The floor of the yard as years of stoking have left it: ways between fire, coal, ash and engine, dust where things are shovelled.</summary>
+    public static FloorWear Worn(SteamGame game)
+    {
+        var wear = FloorWear.Create(game.World);
+        Entity? coal = game.Find("coal"), fire = game.Find("fire"), pan = game.Find("pan"), ashes = game.Find("ashes"), engine = game.Find("engine");
+        Int3? At(string marker) => game.World.Markers.TryGet(marker, out var m) ? m.Cell : null;
+        void Way(Int3? a, Int3? b, float often) { if (a is { } from && b is { } to) wear.Way(from, to, often); }
+
+        Way(coal?.Cell, At("stoker"), 1);
+        Way(At("stoker"), fire?.Cell, 1);
+        Way(At("stoker"), pan?.Cell, 0.7f);
+        Way(pan?.Cell, ashes?.Cell, 1);
+        Way(At("fitter"), engine?.Cell, 0.6f);
+        Way(At("fitter"), ashes?.Cell, 0.5f);
+        Way(At("foreman"), At("stoker"), 0.4f);
+        static (float X, float Z) Middle(Entity e) => (e.Cell.X + e.Size.X / 2f, e.Cell.Z + e.Size.Z / 2f);
+        if (coal != null) wear.Coal(coal.Cell, Middle(coal).X, Middle(coal).Z, 2.0f, 1.2f);
+        if (coal != null && At("stoker") is { } stands) wear.Coal(stands, stands.X + 0.5f, stands.Z + 0.5f, 1.1f, 0.5f);
+        if (ashes != null) wear.Ash(ashes.Cell, Middle(ashes).X, Middle(ashes).Z, 1.45f, 0.8f);
+        if (pan != null) wear.Ash(pan.Cell, Middle(pan).X, Middle(pan).Z, 1.25f, 0.6f);
+        return wear;
+    }
+
     // ---- the ground ----
 
     private const string Cobbles = """
         shader_type spatial;
-        render_mode specular_schlick_ggx;
+        render_mode specular_schlick_ggx, fog_disabled;
+        global uniform vec4 background_top : source_color;
+        global uniform vec4 background_bottom : source_color;
         uniform vec2 middle;
         uniform vec4 hole;
         uniform float near = 20.0;
@@ -125,11 +154,12 @@ public static class SteamScenery
             ALBEDO = mix(vec3(0.115, 0.085, 0.070) * tone, vec3(0.030, 0.022, 0.019), joint) * mix(1.0, 0.62, damp) * fade;
             ROUGHNESS = mix(0.85, 0.32, damp * (1.0 - joint));
             SPECULAR = 0.4 * fade;
+            EMISSION = mix(background_top.rgb, background_bottom.rgb, smoothstep(0.0, 1.0, SCREEN_UV.y)) * (1.0 - fade);
         }
         """;
     private static Shader? _cobbles;
 
-    /// <summary>A street of setts, damp in places, that fades into the dark.</summary>
+    /// <summary>A street of setts, damp in places, that fades into the background.</summary>
     private static MeshInstance3D Ground(Vector3 middle, float near, float far, Vector4 hole)
     {
         var paint = new ShaderMaterial { Shader = _cobbles ??= new Shader { Code = Cobbles } };
@@ -191,7 +221,18 @@ public static class SteamScenery
         {
             Door(-wide / 2 + step * 0.5f);
             for (int i = 1; i < across; i++) Window(-wide / 2 + step * (i + 0.5f), 1.45f, 0.98f, 1.45f, (lit >> i & 1) != 0);
-            return b.Build("House");
+            return Lived(b.Build("House"));
+        }
+
+        // Behind the windows people get up and come home each at their own hour.
+        Node3D Lived(MeshInstance3D front, OmniLight3D? light = null)
+        {
+            float own = Mathf.PosMod(wide * 3.7f + lit * 0.61f + floors * 0.37f, 1);
+            var lamp = Lamplight.Of(light, glow);
+            (lamp.Lit, lamp.Out) = shop != null ? (17.9f, 7.4f) : (18.0f + 1.6f * own, 6.3f + 1.2f * Mathf.PosMod(own * 5.3f, 1));
+            lamp.Unlit = glass.AlbedoColor;
+            front.AddChild(lamp);
+            return front;
         }
         // A shop: a door at the side, one wide window with light in it, the name in brass over all.
         Door(-wide / 2 + 0.95f);
@@ -206,8 +247,7 @@ public static class SteamScenery
         foreach (float y in new[] { 2.34f, 2.78f }) b.Add(ModelKit.Box(Brass, new(wide - 0.3f, 0.03f, 0.18f), 0.006f), new(0, y, 0.06f));
         b.Add(ModelKit.Text(b.Paint(new(0.95f, 0.74f, 0.36f), 0.5f, 0.35f), shop, 0.27f), new(0, 2.56f, 0.16f)); // paler than brass, which would only mirror the dark street
         var house = b.Build("Shop");
-        house.AddChild(new OmniLight3D { Position = new(middle, 1.7f, 1.3f), LightColor = new(1f, 0.64f, 0.32f), LightEnergy = 1.5f, OmniRange = 5.5f, LightSpecular = 0.4f });
-        return house;
+        return Lived(house, new OmniLight3D { Position = new(middle, 1.7f, 1.3f), LightColor = new(1f, 0.64f, 0.32f), LightEnergy = 1.5f, OmniRange = 5.5f, LightSpecular = 0.4f });
     }
 
     // ---- what stands about ----

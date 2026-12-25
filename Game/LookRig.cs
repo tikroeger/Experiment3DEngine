@@ -37,6 +37,7 @@ public partial class LookRig : Node3D
     private readonly ShaderMaterial _background = new();
     private readonly DirectionalLight3D _sun = new() { Name = "Sun" };
     private WeatherView? _weather;
+    private WeatherLook? _falling;
     private Look _look = Look.Neutral;
     private WallCut _indoors = WallCut.None;
 
@@ -89,6 +90,9 @@ public partial class LookRig : Node3D
     {
         _background.SetShaderParameter("top", look.BackgroundTop);
         _background.SetShaderParameter("bottom", look.BackgroundBottom);
+        // For things that fade into the background, such as the end of a street.
+        RenderingServer.GlobalShaderParameterSet("background_top", look.BackgroundTop);
+        RenderingServer.GlobalShaderParameterSet("background_bottom", look.BackgroundBottom);
         _background.SetShaderParameter("above", look.AmbientAbove);
         _background.SetShaderParameter("below", look.AmbientBelow);
 
@@ -99,7 +103,8 @@ public partial class LookRig : Node3D
             _background.SetShaderParameter("shine", shine.Color);
             _background.SetShaderParameter("room", shine.Room);
         }
-        env.Sky.RadianceSize = look.Shine != null ? Sky.RadianceSizeEnum.Size128 : Sky.RadianceSizeEnum.Size32;
+        var size = look.Shine != null ? Sky.RadianceSizeEnum.Size128 : Sky.RadianceSizeEnum.Size32;
+        if (env.Sky.RadianceSize != size) env.Sky.RadianceSize = size;
         env.ReflectedLightSource = look.Shine != null ? Godot.Environment.ReflectionSource.Sky : Godot.Environment.ReflectionSource.Disabled;
         env.GlowEnabled = look.Glow != null;
         if (look.Glow is { } glow)
@@ -146,6 +151,8 @@ public partial class LookRig : Node3D
 
         SetUpSun(_sun, look.Sun);
 
+        if (_weather != null && look.Weather == _falling) return; // a look that only changes by degrees must not start the weather anew
+        _falling = look.Weather;
         _weather?.QueueFree();
         _weather = null;
         if (look.Weather is { } weather)

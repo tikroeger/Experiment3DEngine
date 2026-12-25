@@ -1,8 +1,10 @@
 using Godot;
 
 public enum HairStyle { None, Short, Bob, Bun }
-public enum HatStyle { None, Bobble, FlatCap, Fedora, Cloche }
+public enum HatStyle { None, Bobble, FlatCap, Fedora, Cloche, Kerchief }
 public enum CoatStyle { Jacket, LongCoat }
+/// <summary>What is worn over shirt or coat for work: an apron from the chest to the knees, or overalls with straps.</summary>
+public enum BibStyle { None, Apron, Overalls }
 public enum FaceHair { None, Moustache, Beard }
 
 /// <summary>Everything that makes one character look different from another. Pure data; <see cref="CharacterModel"/> draws it.</summary>
@@ -27,6 +29,12 @@ public sealed record Outfit
     public Color CoatColor { get; init; } = new(0.45f, 0.48f, 0.52f);
     /// <summary>Collar, cuffs, hem or belt.</summary>
     public Color CoatTrim { get; init; } = new(0.28f, 0.27f, 0.28f);
+
+    public BibStyle Bib { get; init; }
+    /// <summary>Colour of the apron or the overalls. For overalls give <see cref="Trousers"/> the same.</summary>
+    public Color BibColor { get; init; } = new(0.30f, 0.20f, 0.13f);
+    /// <summary>Sleeves up to the elbow, and bare forearms.</summary>
+    public bool RolledSleeves { get; init; }
 
     public Color Trousers { get; init; } = new(0.26f, 0.28f, 0.34f);
     public Color Shoes { get; init; } = new(0.26f, 0.18f, 0.13f);

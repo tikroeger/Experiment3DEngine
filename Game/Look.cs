@@ -52,6 +52,31 @@ public sealed record Look
     /// <summary>What polished metal mirrors. Without it metal is only as bright as the lamps on it, and turns almost black in a dark room.</summary>
     public ShineLook? Shine { get; init; }
 
+    /// <summary>
+    /// A look on the way from one to another. What only one of the two has (fog, glow, ...) stays as in <paramref name="a"/>, and so do the weather
+    /// and the corners: these do not change by degrees.
+    /// </summary>
+    public static Look Between(Look a, Look b, float share)
+    {
+        if (share <= 0) return a;
+        if (share >= 1) return b;
+        float Mix(float x, float y) => Mathf.Lerp(x, y, share);
+        return a with
+        {
+            BackgroundTop = a.BackgroundTop.Lerp(b.BackgroundTop, share), BackgroundBottom = a.BackgroundBottom.Lerp(b.BackgroundBottom, share),
+            AmbientAbove = a.AmbientAbove.Lerp(b.AmbientAbove, share), AmbientBelow = a.AmbientBelow.Lerp(b.AmbientBelow, share), AmbientEnergy = Mix(a.AmbientEnergy, b.AmbientEnergy),
+            Sun = a.Sun with
+            {
+                Elevation = Mix(a.Sun.Elevation, b.Sun.Elevation), Heading = Mix(a.Sun.Heading, b.Sun.Heading), Color = a.Sun.Color.Lerp(b.Sun.Color, share), Energy = Mix(a.Sun.Energy, b.Sun.Energy),
+                ShadowOpacity = Mix(a.Sun.ShadowOpacity, b.Sun.ShadowOpacity), ShadowBlur = Mix(a.Sun.ShadowBlur, b.Sun.ShadowBlur),
+            },
+            Fog = a.Fog is { } f && b.Fog is { } g ? new(f.Color.Lerp(g.Color, share), Mix(f.Strength, g.Strength), Mix(f.Near, g.Near), Mix(f.Far, g.Far)) : a.Fog,
+            Exposure = Mix(a.Exposure, b.Exposure), White = Mix(a.White, b.White), Brightness = Mix(a.Brightness, b.Brightness), Contrast = Mix(a.Contrast, b.Contrast), Saturation = Mix(a.Saturation, b.Saturation),
+            Glow = a.Glow is { } h && b.Glow is { } i ? new(Mix(h.Strength, i.Strength), Mix(h.From, i.From), Mix(h.Wide, i.Wide)) : a.Glow,
+            Shine = a.Shine is { } r && b.Shine is { } s ? new(r.Color.Lerp(s.Color, share), r.Room.Lerp(s.Room, share), Mix(r.Strength, s.Strength)) : a.Shine,
+        };
+    }
+
     // ---- presets ----
 
     /// <summary>Clear, even daylight without a mood of its own, for judging shapes and materials.</summary>
