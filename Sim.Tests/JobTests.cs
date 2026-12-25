@@ -372,4 +372,64 @@ public class JobTests
         for (int i = 0; i < 600; i++) { sim.Step(); resumed.Step(); }
         Assert.Equal(Saved(w), Saved(into));
     }
+
+    [Theory]
+    [InlineData("thing gone", false)]
+    [InlineData("thing gone", true)]
+    [InlineData("group sent", false)]
+    [InlineData("group sent", true)]
+    [InlineData("bystanders", false)]
+    [InlineData("bystanders", true)]
+    public void JobsThatEndTogetherAreAllToldAlsoIfAHandlerThrows(string how, bool allThrow)
+    {
+        var w = Floor();
+        var sim = NewSim(w);
+        sim.Jobs.Register(new JobDef("listen") { Stance = JobStance.Anywhere, Seconds = (_, _, _) => 100, Complete = (_, _, _) => JobResult.Finished });
+        var people = new[] { sim.Spawn("a", new(4, 1, 3)), sim.Spawn("b", new(4, 1, 9)), sim.Spawn("c", new(8, 1, 9)) };
+        var coin = w.Entities.Spawn("coin", new(6, 1, 6))!;
+        if (how == "bystanders")
+        {
+            sim.Bystanders = BystanderRule.CarryOn;
+            var player = sim.Spawn("player", new(1, 1, 1));
+            sim.EnterTurnMode(a => a == player);
+        }
+        foreach (var x in people) Assert.True(sim.OrderWork(x, "listen", coin));
+        var told = new List<string>();
+        sim.WorkFailed += (a, _, _) =>
+        {
+            told.Add(a.Name);
+            if (allThrow || told.Count == 1) throw new NotSupportedException(a.Name);
+        };
+        void Do()
+        {
+            if (how == "thing gone") w.Entities.Remove(coin);
+            else if (how == "group sent") sim.OrderGroupMove(people, new(10, 1, 10));
+            else sim.Bystanders = BystanderRule.StandStill;
+        }
+        if (allThrow) Assert.Equal(new[] { "a", "b", "c" }, Assert.Throws<AggregateException>(Do).InnerExceptions.Select(e => e.Message).Order());
+        else Assert.Throws<NotSupportedException>(Do);
+        Assert.Equal(new[] { "a", "b", "c" }, told.Order());
+        Assert.All(people, x => Assert.Null(x.Job));
+    }
+
+    [Fact]
+    public void OfJobsThatEndTogetherNoneIsToldOnceAHandlerHasLoadedAFile()
+    {
+        var w = Floor();
+        var sim = NewSim(w);
+        sim.Jobs.Register(new JobDef("listen") { Stance = JobStance.Anywhere, Seconds = (_, _, _) => 100, Complete = (_, _, _) => JobResult.Finished });
+        var coin = w.Entities.Spawn("coin", new(6, 1, 6))!;
+        foreach (var (name, z) in new[] { ("a", 3), ("b", 9) }) Assert.True(sim.OrderWork(sim.Spawn(name, new(4, 1, z)), "listen", coin));
+        byte[] file = Saved(w);
+        int told = 0;
+        sim.WorkFailed += (_, _, _) =>
+        {
+            told++;
+            WorldSerializer.LoadInto(w, new MemoryStream(file));
+            throw new NotSupportedException();
+        };
+        Assert.Throws<NotSupportedException>(() => w.Entities.Remove(coin));
+        Assert.Equal(1, told);
+        Assert.Equal(file, Saved(w));
+    }
 }
