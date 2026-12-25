@@ -132,7 +132,7 @@ public sealed class PlantSite
         }
         // Eight ways around, a different quarter of them for each of its cells; plates far and high, coals close by.
         int turn = (alarm.Cell.X & 1) + 2 * (alarm.Cell.Z & 1);
-        // From above the water that the boiler loses in the same moment; the view draws them out of the boiler all the same.
+        // From above the water that the boiler loses in the same moment, in the middle of the ball of fire.
         var top = alarm.Cell + new Int3(0, FliesFrom, 0);
         for (int i = 0; i < 8; i++)
         {

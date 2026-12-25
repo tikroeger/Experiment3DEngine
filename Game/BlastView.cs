@@ -1,34 +1,24 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Godot;
 using Sim;
 
 /// <summary>
-/// Shows a boiler that goes up: a flash, a ball of fire, sparks, a cloud of smoke that climbs, a jolt of the picture, and what flies about.
-/// What stays follows from the state alone and is there after a load as well: pieces in the air (<see cref="FlightSim"/>), and black ground around every
+/// Shows a boiler that goes up: a flash, a ball of fire, sparks, a cloud of smoke that climbs, a jolt of the picture, and trails behind what flies
+/// (which <see cref="FlightView"/> draws). What stays follows from the state alone and is there after a load as well: black ground around every
 /// boiler that is broken. The torn boiler itself is shown by <see cref="MachineView"/>.
 /// </summary>
 public sealed partial class BlastView : Node3D
 {
-    private const int DrawnOut = 14; // ticks over which a piece is drawn from the boiler to where it really flies
     private static readonly Color Black = new(0.09f, 0.08f, 0.08f, 0.85f), Grey = new(0.30f, 0.28f, 0.28f, 0.65f), Steam = new(0.95f, 0.96f, 0.98f, 0.70f), Fire = new(1f, 0.50f, 0.14f);
-
-    private sealed class Piece
-    {
-        public required Node3D Node;
-        public double NextPuff;
-        public bool Seen;
-    }
 
     private Simulation _sim = null!;
     private IsoCamera _camera = null!;
     private SoftPuffs _puffs = null!;
-    private readonly Dictionary<int, Piece> _pieces = new();
     private readonly Dictionary<int, Decal> _scorched = new();
     private readonly List<int> _gone = new();
     private static ImageTexture? _soot;
-    private double _time, _look, _shakes, _lastBlast = -10;
+    private double _time, _look, _trail, _shakes, _lastBlast = -10;
 
     /// <summary>How fast the simulation goes compared with the clock: 0 while it is paused.</summary>
     public float Pace { get; set; } = 1;
@@ -36,7 +26,7 @@ public sealed partial class BlastView : Node3D
     public static BlastView Create(Simulation sim, IsoCamera camera)
     {
         var view = new BlastView { Name = "Blasts", _sim = sim, _camera = camera, ProcessPriority = 13 };
-        view.AddChild(view._puffs = SoftPuffs.Create(320));
+        view.AddChild(view._puffs = SoftPuffs.Create(700));
         IsoCamera.IgnoreHeight(view);
         sim.Networks.Alarm += view.OnAlarm;
         return view;
@@ -51,7 +41,11 @@ public sealed partial class BlastView : Node3D
     public override void _Process(double delta)
     {
         _time += delta;
-        ShowFlying();
+        if (Pace > 0 && _sim.Flights.Count > 0 && _time >= _trail)
+        {
+            _trail = _time + 0.06;
+            Trails();
+        }
         if ((_look -= delta) <= 0)
         {
             _look = 0.1;
@@ -65,38 +59,14 @@ public sealed partial class BlastView : Node3D
 
     // ---- what flies ----
 
-    private void ShowFlying()
+    /// <summary>Smoke behind the plates, sparks of fire behind the coals.</summary>
+    private void Trails()
     {
         foreach (var flight in _sim.Flights.All)
         {
-            string what = flight.Thing.Def.Name;
-            if (!_pieces.TryGetValue(flight.Thing.Id, out var p))
-            {
-                _pieces[flight.Thing.Id] = p = new Piece { Node = PlantModels.Scrap(what) };
-                AddChild(p.Node);
-            }
-            p.Seen = true;
-            float part = Pace > 0 ? (float)Engine.GetPhysicsInterpolationFraction() - 1 : 0, ticks = Mathf.Max(flight.Ticks + part, 0);
-            var way = new Vector3((float)flight.Velocity.X, (float)flight.Velocity.Y, (float)flight.Velocity.Z);
-            var at = new Vector3((float)flight.Position.X, (float)flight.Position.Y, (float)flight.Position.Z) + way * (part * (float)Simulation.TickSeconds);
-            // It begins to fly some way above the boiler, clear of its water, and is seen to come out of it.
-            if (flight.Cause == "boiler" && what != PlantSite.LostGauge) at.Y -= (PlantSite.FliesFrom + 0.5f) * Mathf.Max(0, 1 - ticks / DrawnOut);
-            var axis = new Vector3(way.Z + 0.3f, 0.4f, -way.X).Normalized();
-            p.Node.Transform = new Transform3D(new Basis(axis, ticks * (0.12f + 0.03f * (flight.Thing.Id % 5))), at);
-            if (Pace <= 0 || _time < p.NextPuff) continue;
-            p.NextPuff = _time + (what == PlantSite.Ember ? 0.05 : 0.07);
-            _puffs.Add(at, what == PlantSite.Ember ? new Color(Fire, 0.7f) : Grey, what == PlantSite.Ember ? 0.16f : 0.30f, 0.25f, what == PlantSite.Ember ? 0.5f : 1.1f);
-        }
-        _gone.Clear();
-        foreach (var (id, p) in _pieces)
-        {
-            if (!p.Seen) _gone.Add(id);
-            p.Seen = false;
-        }
-        foreach (int id in _gone)
-        {
-            _pieces[id].Node.QueueFree();
-            _pieces.Remove(id);
+            if (flight.Cause != "boiler") continue;
+            bool ember = flight.Thing.Def.Name == PlantSite.Ember;
+            _puffs.Add(new((float)flight.Position.X, (float)flight.Position.Y, (float)flight.Position.Z), ember ? new Color(Fire, 0.7f) : Grey, ember ? 0.16f : 0.30f, 0.25f, ember ? 0.5f : 1.1f);
         }
     }
 
@@ -178,7 +148,7 @@ public sealed partial class BlastView : Node3D
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, BlendMode = BaseMaterial3D.BlendModeEnum.Add, DisableFog = true,
             AlbedoColor = new Color(1f, 0.86f, 0.60f, 0.95f), NoDepthTest = true,
         };
-        var ball = new MeshInstance3D { Mesh = SoftMesh.Ball(paint, 1, 1, 1, 24), Position = at, Scale = Vector3.One * 0.6f, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        var ball = new MeshInstance3D { Mesh = SoftMesh.Ball(paint, 1, 1, 1, 24), Position = at + Vector3.Up * 1.2f, Scale = Vector3.One * 0.6f, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         var light = new OmniLight3D { Position = at + Vector3.Up * 2, LightColor = new Color(1f, 0.72f, 0.42f), OmniRange = 17, LightEnergy = 16, OmniAttenuation = 0.8f };
         AddChild(ball);
         AddChild(light);

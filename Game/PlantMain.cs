@@ -103,6 +103,7 @@ public partial class PlantMain : Node3D
         _stage.AddChild(_machines);
         _blasts = BlastView.Create(_sim, _camera);
         _stage.AddChild(_blasts);
+        _stage.AddChild(FlightView.Create(_sim, _things));
         _stage.AddChild(FireView.Create(_sim, _view));
         _belts = BeltView.Create(_sim, _machines.MeshOf);
         _stage.AddChild(_belts);
