@@ -578,6 +578,64 @@ public class LiquidSourceTests
     }
 
     [Fact]
+    public void AJumpOfTheLevelGoesLayerByLayerAndASaveOnTheWayGoesOnTheSame()
+    {
+        var sim = House(door: false);
+        var sea = sim.Liquids.Add("sea", "water", Sea, 1.4);
+        Calm(sim);
+        foreach (var (to, way) in new[] { (4.2, new[] { 2 * M, 3 * M, 4 * M }), (1.5, new[] { 4 * M, 3 * M, 2 * M }) })
+        {
+            sea.SetLevel(to);
+            foreach (int level in way)
+            {
+                Run(sim, 6);
+                Assert.Equal(level, sea.Shown);
+                Assert.False(sim.Liquids.Settled);
+                Assert.Equal(sea.Amount(3), Water(sim, new(0, 3, 0)));
+            }
+            var again = LoadHouse(Save(sim));
+            Run(sim, 6);
+            Assert.Equal(sea.Level, sea.Shown);
+            Run(sim, 300);
+            Run(again, 306);
+            Assert.Equal(Save(sim), Save(again));
+            Calm(sim);
+            LevelIn(sim, Sea.Min, Sea.Max, sea.Level);
+            LevelIn(sim, new(5, 1, 1), new(15, 6, 7), sea.Level);
+        }
+    }
+
+    /// <summary>Rows of cells are dealt with at once, but not where something is in the way.</summary>
+    [Fact]
+    public void AWideSeaWithThingsInItIsLevelAfterEveryStepItMoves()
+    {
+        var w = new World(MaterialTable.CreateDefault());
+        ushort stone = w.Materials.Id("stone"), sand = w.Materials.Id("sand");
+        w.SetSolidBox(new(-20, -1, -20), new(59, 0, 59), stone);
+        w.SetSolidBox(new(3, 1, 5), new(9, 2, 30), stone);
+        for (int i = 0; i < 40; i++) w.SetSolid(new(i, 1, i), stone);
+        for (int i = 0; i < 10; i++) w.SetFill(new(-10 + i, 1, 40), sand, 255);
+        var sim = new Simulation(w);
+        sim.Materials.Bounds = (-20, -20, 59, 59);
+        sim.Materials.LiquidWalls = WorldSides.All;
+        var sea = sim.Liquids.Add("sea", "water", new Box3(new(-20, 1, -20), new(59, 5, 59)), 1.6);
+        Run(sim, 60);
+        foreach (double to in new[] { 3.3, 0.7, 2 })
+        {
+            sea.MoveTo(to, 4);
+            for (int i = 0; i < 45; i++)
+            {
+                Run(sim, 6);
+                foreach (var c in new Box3(new(-20, 1, -20), new(59, 5, 59)).Cells())
+                    if (!w.IsFullSolid(c) && w.GetFill(c) is var (mat, amount) && mat != sand)
+                        Assert.True(amount == sea.Amount(c.Y), $"{c}: {amount} at {sea.Shown}");
+            }
+            Assert.Equal(sea.Given - sea.Taken, TotalFill(sim) - 10 * M);
+        }
+        Until(sim, () => sim.Liquids.Settled && sim.Materials.AwakeCount == 0);
+    }
+
+    [Fact]
     public void ACalmSeaCostsNothing()
     {
         var sim = House();

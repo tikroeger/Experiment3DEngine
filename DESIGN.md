@@ -1196,7 +1196,7 @@ The block `networks` is unchanged; for a kind with a substance its content is th
 `sim.Liquids.Add("sea", "water", box, 2.5)`: a name, a liquid, one or more boxes (the *mouth*, always filled to the level) and a level in metres above y = 0. From the mouth the liquid goes on through every open face, sideways, down, and up out of full cells, so rooms fill one after another. It respects what fill respects: full blocks, walls, floors, shut doors and hatches (section 7), movers, the edge.
 
 - **Speed**: every reached cell gains or loses at most `Speed` units (of 255) a world step, by default 2, a cell in about 13 s. In a cell on dry ground the liquid must first stand before it goes on, so a long row of rooms takes longer than a short one.
-- **The level moves** with `SetLevel(m)` at once, `MoveTo(m, seconds)` evenly, or `Follow(points, repeats)` along a curve in time: a tide. `Metres` is where it is now. `Open = false` shuts the source: what is there stays and behaves as ordinary liquid.
+- **The level moves** with `SetLevel(m)` at once (a layer of cells a world step), `MoveTo(m, seconds)` evenly, or `Follow(points, repeats)` along a curve in time: a tide. `Metres` is where it is now. `Open = false` shuts the source: what is there stays and behaves as ordinary liquid.
 - **Exactly level, then calm.** Every connected cell ends at the level to the unit, and then nothing is worked out until something near changes. `Settled` says so.
 - **Ebb.** What a source flooded runs back to the last drop when its level sinks. What a sill cuts off stays, as in a real cellar.
 - **Books.** `Given` and `Taken` count what came in and went out. Everything in the grid is that difference, less what drained or was destroyed.
@@ -1225,7 +1225,14 @@ A trigger moves a level with `{"level": "sea", "to": 310, "over": "90s"}`, and a
 
 Block `liquids`, version 1, only written when there is a source: the sources with their courses, the cells they flooded and the wet ground under them. A damaged block fails the load and changes nothing.
 
-A calm sea costs nothing and allocates nothing. Measured at 128 × 128 (release build, machine at a load above 100): a sea of about 14,800 columns around a house takes 0.5 ms a world step in a tide of 1 m in 100 s, and 4 to 8 ms at about 1 m in 10 s; the first step that fills it took up to 47 ms.
+A calm sea costs nothing and allocates nothing. While the level moves, each world step in which it changes touches the surface of the mouth, in rows of 16 cells at a time; the material step is only woken where something can flow, at shores and gates and not in the middle of a flat sea. So the cost goes with the area. Release build, own time of the thread (on a machine that is busy, waiting for a processor comes on top, up to 70 ms were seen), level moving 1 m in 10 s, a house with rooms in the sea:
+
+| Sea | middle | dearest step | jump of 3 m |
+|---|---|---|---|
+| 14,800 columns | 1.4 ms | 3.0 ms | 1.8 ms |
+| 64,000 columns | 3.8 ms | 6.0 ms | 4.6 ms |
+
+A jump (`SetLevel`) goes up or down by at most one layer of cells a world step, so 3 m take 0.3 s. A new source fills its mouth at once in its first step (3.8 ms for the wider sea). Worlds in which something can freeze go cell by cell and cost up to about three times as much. What the view needs to draw a surface that changes comes on top and is not in these figures.
 
 ### Left out
 

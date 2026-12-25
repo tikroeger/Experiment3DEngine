@@ -69,7 +69,7 @@ public sealed class MaterialSim
     {
         _world = world;
         _cursor = new ChunkCursor(world);
-        _world.ChangedNow += Wake;
+        _world.ChangedNow += OnChanged;
         // A door or window opened, shut, put in or taken out: what was held back may move now.
         _world.Entities.BlockingChangedNow += Wake;
         _world.Reloaded += OnReloaded;
@@ -148,6 +148,14 @@ public sealed class MaterialSim
     /// <summary>Units of liquid the ground has taken up so far (<see cref="MaterialDef.Drain"/>).</summary>
     public long Drained { get; private set; }
 
+    /// <summary>While it is true a change wakes nothing: whoever makes the changes wakes the cells where they can set something going.</summary>
+    internal bool WakingHeld;
+
+    private void OnChanged(Int3 c)
+    {
+        if (!WakingHeld) Wake(c);
+    }
+
     /// <summary>Marks a cell and its six neighbours for examination.</summary>
     public void Wake(Int3 c) => _awake.AddAround(c);
 
@@ -195,13 +203,15 @@ public sealed class MaterialSim
         }
     }
 
+    /// <summary>Is a cell in the simulated area? What comes out of it is lost.</summary>
+    internal bool Keeps(Int3 c) => c.Y >= KillY && !(Bounds is { } area && (c.X < area.MinX || c.X > area.MaxX || c.Z < area.MinZ || c.Z > area.MaxZ));
+
     private void StepCell(Int3 c, ushort mat, int amount)
     {
         // Material that arrived this tick waits a tick, so nothing travels more than one cell at a time.
         if (_received.Contains(c)) return;
 
-        bool outside = Bounds is { } area && (c.X < area.MinX || c.X > area.MaxX || c.Z < area.MinZ || c.Z > area.MaxZ);
-        if (c.Y < KillY || outside)
+        if (!Keeps(c))
         {
             _world.SetFill(c, MaterialTable.Air, 0);
             return;

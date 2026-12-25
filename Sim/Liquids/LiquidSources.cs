@@ -50,6 +50,8 @@ public sealed class LiquidSources
     private readonly CellSet _looked = new();
     /// <summary>Cells of mouths that something has changed in since.</summary>
     private readonly CellSet _disturbed = new();
+    /// <summary>What was changed in the mouths in this step.</summary>
+    private readonly CellSet _written = new();
     private readonly List<Int3> _queue = new();
     /// <summary>Where liquid of a source has stood, until it has run back from there.</summary>
     private CellSet _flooded = new(), _stillFlooded = new();
@@ -265,9 +267,20 @@ public sealed class LiquidSources
         _writing = true;
         try
         {
-            foreach (var source in _highestFirst)
-                if (all) SetMouth(source);
-                else RestoreMouth(source);
+            // Ice has rules of its own, cell by cell.
+            bool plain = !_world.Materials.CanFreeze;
+            _written.Clear();
+            _materials.WakingHeld = true;
+            try
+            {
+                foreach (var source in _highestFirst)
+                    if (all) SetMouth(source, plain && !UnderAnother(source));
+                    else RestoreMouth(source);
+            }
+            finally { _materials.WakingHeld = false; }
+            foreach (var run in _written.InOrder())
+                if (!plain || !Calm(run))
+                    foreach (var c in CellsOf(run)) _materials.Wake(c);
             foreach (var source in _highestFirst) Follow(source);
             foreach (var source in _highestFirst) Ebb(source);
         }
@@ -292,7 +305,8 @@ public sealed class LiquidSources
     }
 
     /// <summary>All cells of the mouth, in the order of their keys as <see cref="RestoreMouth"/>.</summary>
-    private void SetMouth(LiquidSource source)
+    /// <param name="rows">Whether whole rows of cells can be dealt with at once.</param>
+    private void SetMouth(LiquidSource source, bool rows)
     {
         Int3 low = source.Boxes[0].Min, high = source.Boxes[0].Max;
         foreach (var box in source.Boxes)
@@ -305,8 +319,81 @@ public sealed class LiquidSources
             foreach (var box in source.Boxes)
             {
                 if (y < box.Min.Y || y > box.Max.Y || z < box.Min.Z || z > box.Max.Z) continue;
-                for (int x = box.Min.X; x <= box.Max.X; x++) SetMouthCell(source, new Int3(x, y, z));
+                for (int x = box.Min.X; x <= box.Max.X; x++)
+                    if (rows && (x & Chunk.Mask) == 0 && x + Chunk.Mask <= box.Max.X && SetMouthRow(source, new Int3(x, y, z))) x += Chunk.Mask;
+                    else SetMouthCell(source, new Int3(x, y, z));
             }
+    }
+
+    /// <summary>
+    /// <see cref="SetMouthCell"/> for a row of 16 cells of a chunk, in a world without ice. A sea is nearly all such
+    /// rows, and most are as they should be. False, with nothing done, if there is anything but this liquid and air in it, or a body that passes.
+    /// </summary>
+    private bool SetMouthRow(LiquidSource source, Int3 first)
+    {
+        int want = source.Amount(first.Y);
+        if (_cursor.Find(first) is not { } chunk) return want == 0;
+        int at = World.LocalIndex(first);
+        var amounts = chunk.FillAmt.AsSpan(at, Chunk.Size);
+        var mats = chunk.FillMat.AsSpan(at, Chunk.Size);
+        bool same = !amounts.ContainsAnyExcept((byte)want);
+        if (same && want == 0) return true;
+        bool all = !mats.ContainsAnyExcept(source.Liquid);
+        if (same && all) return true;
+        if (!all)
+        {
+            if (chunk.Solid.AsSpan(at, Chunk.Size).ContainsAnyExcept(MaterialTable.Air)) return false;
+            for (int x = 0; x < Chunk.Size; x++) if (amounts[x] > 0 && mats[x] != source.Liquid) return false;
+        }
+        if (_world.Claims is { Empty: false })
+            for (int x = 0; x < Chunk.Size; x++) if (_world.ClaimedByMover(first + new Int3(x, 0, 0))) return false;
+        foreach (byte amount in amounts)
+            if (amount < want) source.Given += want - amount;
+            else source.Taken += amount - want;
+        _changed = true;
+        _written.AddRow(first);
+        _world.SetFillRow(chunk, first, source.Liquid, (byte)want);
+        return true;
+    }
+
+    /// <summary>May a mouth have cells in common with that of a higher source?</summary>
+    private bool UnderAnother(LiquidSource source)
+    {
+        foreach (var higher in _highestFirst)
+        {
+            if (higher == source) return false;
+            foreach (var a in higher.Boxes)
+                foreach (var b in source.Boxes)
+                    if (a.Min.X <= b.Max.X && b.Min.X <= a.Max.X && a.Min.Y <= b.Max.Y && b.Min.Y <= a.Max.Y && a.Min.Z <= b.Max.Z && b.Min.Z <= a.Max.Z) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Are 16 cells that were just changed in the middle of a flat sea, so that nothing can come of it? All hold the same as the cells
+    /// beside them, or as little, stand on full cells or the ground and have nothing over them. Only for a world without ice.
+    /// </summary>
+    private bool Calm(CellSet.Run run)
+    {
+        if (run.Cells != ushort.MaxValue || _world.ChunkAt(run.Place) is not { } chunk) return false;
+        int at = run.Row << Chunk.Bits;
+        ushort mat = chunk.FillMat[at];
+        byte amount = chunk.FillAmt[at];
+        var first = World.CellAt(run.Place, at);
+        if (!_materials.Keeps(first) || !_materials.Keeps(first + new Int3(Chunk.Mask, 0, 0))) return false;
+        if (!Holds(first, mat, amount) || !Holds(first + new Int3(0, 0, 1), mat, amount) || !Holds(first + new Int3(0, 0, -1), mat, amount)) return false;
+        if (Fill(first + new Int3(-1, 0, 0)) != (mat, amount) || Fill(first + new Int3(Chunk.Size, 0, 0)) != (mat, amount)) return false;
+        if (_cursor.Find(first + Int3.Up) is { } over && over.FillAmt.AsSpan(World.LocalIndex(first + Int3.Up), Chunk.Size).ContainsAnyExcept((byte)0)) return false;
+        if (amount == 0 || Holds(first + Int3.Down, mat, Full)) return true;
+        for (int x = 0; x < Chunk.Size; x++) if (!FullSolid(first + new Int3(x, -1, 0))) return false;
+        return true;
+    }
+
+    private bool Holds(Int3 first, ushort mat, byte amount)
+    {
+        if (_cursor.Find(first) is not { } chunk) return false;
+        int at = World.LocalIndex(first);
+        return !chunk.FillAmt.AsSpan(at, Chunk.Size).ContainsAnyExcept(amount) && !chunk.FillMat.AsSpan(at, Chunk.Size).ContainsAnyExcept(mat);
     }
 
     private void RestoreMouth(LiquidSource source)
@@ -333,6 +420,7 @@ public sealed class LiquidSources
         if (want < amount) want = Math.Min(amount, Math.Max(want, _ice.LidIn(c)));
         else if (IceUnder(c)) return;
         else if (source.InMouth(c + Int3.Down) && !Stands(source, c)) return; // over ice that holds the cell under it dry
+        _written.Add(c);
         Set(source, c, amount, want);
     }
 
