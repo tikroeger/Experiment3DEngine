@@ -367,7 +367,10 @@ public partial class TrapsMain
     {
         var sim = _game.Sim;
         await Walk(0, 4, 4);
-        await Walk(0, 13, 6);
+        await Walk(0, 7, 4);
+        await Press(Key.F);
+        await Walk(0, 13, 5); // round the plates
+        Expect(sim.Traps.Find("darts")!.Fired == 0, "known plates are not walked round");
         await SpikesGone();
         await Walk(0, 18, 5);
         await Press(Key.M);
