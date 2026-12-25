@@ -234,6 +234,27 @@ Report("20 agents walking for 20 s", crowd.Sum(), $"per tick: mean {crowd.Averag
     Report("save and load the networks", save + Ms(() => net.Read(reader)), $"{saved.Length / 1024} KB");
 }
 
+// --- the same with temperature and pressure: 20 steam pipes of 200 segments that warm the air they run through ---
+{
+    var open = new World(MaterialTable.CreateDefault());
+    var net = new NetworkSim(open);
+    PlantKit.AddTo(net.Catalog);
+    ushort pipe = net.Catalog.KindId("steam_pipe");
+    var source = new NetworkNodeDef("source", 10, NetworkPortDef.Out("steam", 8) with { UpTo = 500 });
+    var sink = new NetworkNodeDef("sink", 10, NetworkPortDef.In("steam", 4) with { From = 100, Full = 400 });
+    for (int n = 0; n < 20; n++)
+    {
+        for (int i = 0; i < 200; i++) net.AddSegment(new Int3(i, n / 10 * 3, n % 10 * 3), pipe);
+        net.AddNode(source, new Int3(0, n / 10 * 3, n % 10 * 3));
+        net.AddNode(sink, new Int3(199, n / 10 * 3, n % 10 * 3));
+    }
+    for (int i = 0; i < 1000; i++) net.Step();
+    var steps = new List<double>();
+    for (int i = 0; i < 5000; i++) steps.Add(Ms(net.Step));
+    steps.Sort();
+    Report("5 000 steps of 4 000 segments of steam pipe", steps.Sum(), $"per step: median {steps[steps.Count / 2] * 1000:0.0} µs, p99 {steps[(int)(steps.Count * 0.99)] * 1000:0.0} µs");
+}
+
 // --- structure: damage, explosions, support and collapse ---
 {
     var structure = sim.Structure;
@@ -323,3 +344,4 @@ DangerBench.Run();
 // --- computer-controlled agents ---
 NpcBench.Run();
 CarriedLightBench.Run();
+SoundBench.Run();

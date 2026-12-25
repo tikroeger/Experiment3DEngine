@@ -86,10 +86,10 @@ public sealed class Agent
     public Int3? EffectCell => Work?.EffectCell;
     internal WorkOrder? Work;
     internal double WorkTimer;
-    public bool Shovelling => ShovelTarget != null && !Moving;
+    public bool Shovelling => ShovelTarget != null && Working;
 
-    /// <summary>At its place of work and busy with it (not walking there any more).</summary>
-    public bool Working => Work != null && !Moving;
+    /// <summary>At its place of work and busy with it (not walking there any more, nor waiting for a lift or riding on one).</summary>
+    public bool Working => Work is { Away: false } && !Moving;
     /// <summary>The entity the agent was ordered to interact with, if any, and with which verb.</summary>
     public Entity? InteractTarget => Work is { Name: JobNames.Interact } job ? job.Target.Entity : null;
     public string? InteractVerb => Work is { Name: JobNames.Interact } job ? job.Data.AsText : null;
@@ -695,8 +695,24 @@ public sealed partial class Simulation
     public void Step()
     {
         if (_runningSystems) throw new InvalidOperationException("A system may not call Simulation.Step: it is running inside one");
+        if (_atSavePoint) throw new InvalidOperationException("What is done at a save point may not call Simulation.Step");
+        List<Exception>? errors = null;
+        ReachSavePoint(ref errors); // asked for by handlers of what the game did since the last step
+        bool inside = _stepping;
+        _stepping = true;
+        try { DoStep(); }
+        catch (Exception e) { World.Note(e, ref errors); }
+        finally { _stepping = inside; }
+        ReachSavePoint(ref errors);
+        World.Throw(errors);
+    }
+
+    private void DoStep()
+    {
         int loads = World.LoadCount;
         using var nobody = World.As(null);
+        EndOwedStep();
+        if (World.LoadCount != loads) return;
         // Something of the last world step or of the course of turns is still open here only
         // after an exception, or after loading a save made inside a handler.
         RunOwedSystems();
@@ -729,9 +745,29 @@ public sealed partial class Simulation
             if (World.LoadCount != loads) return;
             if (i >= _agents.Count || _agents[i] != agent) i = IndexFrom(agent.Id + 1) - 1;
         }
-        _npcs?.Step(timeAdvances);
+        EndStep(!turnBased ? Pace.RealTime : acting ? Pace.Acting : Pace.Still);
+    }
+
+    /// <summary>
+    /// After loading a file that a handler saved while noises were made or heard: the rest of the
+    /// step it was saved in, before anybody walks on. A step begins with it by itself.
+    /// </summary>
+    internal void EndOwedStep()
+    {
+        if (_npcs?.Owed is { } pace) EndStep(pace);
+    }
+
+    /// <summary>What time does in a step: it runs, it runs because somebody acts in turn-based mode, or it stands still there.</summary>
+    internal enum Pace : byte { RealTime, Acting, Still }
+
+    /// <summary>The part of a step that comes after everybody has walked: the NPCs, the systems, the world.</summary>
+    private void EndStep(Pace pace)
+    {
+        int loads = World.LoadCount;
+        bool timeAdvances = pace != Pace.Still, acting = pace == Pace.Acting, turnBased = pace != Pace.RealTime;
+        _npcs?.Step(pace);
         if (World.LoadCount != loads) return;
-        RunSystems(StepPhase.AfterAgents, elapsed);
+        RunSystems(StepPhase.AfterAgents, timeAdvances ? 1 : 0);
         if (World.LoadCount != loads) return;
 
         // In turn-based mode the world only moves while somebody acts, counted on its own clock so
@@ -833,6 +869,11 @@ public sealed partial class Simulation
                 return;
             }
             var target = agent.Path[agent.Next];
+            if (_movers != null && InMiddleOfCell(agent) && _movers.KeepsOut(agent, target))
+            {
+                agent.Held++; // it waits, as for somebody ahead, and looks again then whether the way is still open
+                return;
+            }
             if (agent.Waiting)
             {
                 if (AllySpacing && HoldsBack(agent, target)) return;

@@ -43,7 +43,9 @@ public class MoverSaveTests(ITestOutputHelper output)
         sim.Spawn("c", new(12, 6, 2));
         sim.Spawn("d", new(9, 1, 30));
         sim.Spawn("e", new(3, 1, 20));
+        sim.Spawn("f", new(1, 1, 9));
         w.Entities.Spawn("chest", new(26, 1, 4));
+        w.Entities.Spawn("stove", new(15, 6, 12));
         w.Entities.Spawn("crate", new(13, 6, 3));
         w.Entities.Spawn("crate", new(6, 1, 30));
         return sim;
@@ -54,6 +56,7 @@ public class MoverSaveTests(ITestOutputHelper output)
         switch (sim.Tick)
         {
             case 10: sim.OrderMove(sim.Agents[0], new(10, 6, 8)); break;
+            case 12 or 710: sim.OrderInteract(sim.Agents[5], sim.Entities.All.First(e => e.Def.Name == "stove"), VerbNames.Toggle); break; // work at the other end of a ride
             case 90: sim.Movers.Command("trap", "goto", "open"); break;
             case 700: sim.OrderMove(sim.Agents[2], new(15, 6, 9)); break;
             case 720: sim.OrderMove(sim.Agents[0], new(2, 1, 9)); break;

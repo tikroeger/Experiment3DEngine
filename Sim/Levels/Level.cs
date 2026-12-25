@@ -330,6 +330,7 @@ public sealed class Level
     {
         var unhandled = new List<LevelObject>();
         int loads = World.LoadCount;
+        using var building = World.Telling();
         foreach (var o in ObjectsToBuild())
         {
             if (World.LoadCount != loads) break;

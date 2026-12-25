@@ -49,7 +49,7 @@ public sealed partial class MoverSim
 
     // What has happened and not been told yet; saved with everything else.
     private readonly Queue<Told> _events = new();
-    private readonly Queue<(int Agent, Int3 Goal, Reason Why)> _failed = new();
+    private readonly Queue<GivenUp> _failed = new();
     private bool _telling;
 
     /// <summary>An event on its way to the listeners: first to those of its own kind, then to those of <see cref="Happened"/>.</summary>
@@ -59,6 +59,7 @@ public sealed partial class MoverSim
     {
         _sim = sim;
         sim.World.Reloaded += Reset; // the file's own block follows, if it has one
+        sim.AgentsRestored += Link;
         sim.World.ChangedNow += NoteBuilt;
         // An entity that calls a lift says so in its data: "mover" and "stop" name where to.
         if (sim.Verbs.Find(new EntityDef(""), CallVerb) == null) sim.Verbs.BuiltIn(CallVerb, WhyNoCall, CallFor);
@@ -96,6 +97,7 @@ public sealed partial class MoverSim
     /// <summary>
     /// An agent whose order led through a mover has given it up on the way, without another order:
     /// where it was going, and why. <see cref="Reason.WaitedTooLong"/>, or that there is no way (any more).
+    /// Of an agent on its way to a job <see cref="Simulation.WorkFailed"/> tells the same.
     /// </summary>
     public event Action<Agent, Int3, Reason>? TripFailed;
 
@@ -483,11 +485,19 @@ public sealed partial class MoverSim
         World.BeginChange();
         try
         {
+            StepOwnTurn(ref errors);
             for (int i = 0; i < info.Elapsed; i++)
             {
                 StepTrips(ref errors);
+                _anyInsists = false;
                 foreach (var m in _movers.Values) // nothing calls out, so they stay the same
+                {
+                    _insisted = m.Insists;
+                    m.Insists = 0;
                     if (!Resting(m)) StepMover(m);
+                    if (m.Insists > 0) _anyInsists = true;
+                    else KeepNothingClear(m);
+                }
                 TrackAgents();
             }
         }
@@ -592,6 +602,7 @@ public sealed partial class MoverSim
     {
         if (_telling || !World.IsWhole) return; // in the middle of somebody else's change: in the next tick
         _telling = true;
+        using var telling = World.Telling();
         try
         {
             int loads = World.LoadCount, events = _events.Count, failed = _failed.Count;
@@ -600,7 +611,9 @@ public sealed partial class MoverSim
             for (; failed > 0 && loads == World.LoadCount; failed--)
             {
                 var f = _failed.Dequeue();
-                if (_sim.MoverAgent(f.Agent) is { } agent) TripFailed?.Invoke(agent, f.Goal, f.Why);
+                if (_sim.MoverAgent(f.Agent) is not { } agent) continue;
+                if (!f.ForWork) TripFailed?.Invoke(agent, f.Goal, f.Why);
+                else if (f.Job != null && agent.Work == f.Job) _sim.FailWorkOnTheWay(agent, f.Why);
             }
         }
         finally { _telling = false; }
