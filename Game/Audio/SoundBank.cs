@@ -89,6 +89,8 @@ public sealed record VoiceDef(string Name, LayerDef[] Layers)
     public string About { get; init; } = "";
     /// <summary>The names of the values its layers follow; a rule holds the place in here.</summary>
     public string[] Values { get; init; } = Array.Empty<string>();
+    /// <summary>By how many dB everything that warns of nothing steps back while this value is up: for what must not be missed.</summary>
+    public SoundRule? Hushes { get; init; }
 }
 
 /// <summary>What a condition is called on the screen, and how it is told from the others.</summary>
@@ -122,7 +124,8 @@ public sealed class SoundBank
                 var values = new List<string> { Speed };
                 int n = 0;
                 var layers = v.Value.GetProperty("layers").EnumerateArray().Select(l => At($"{v.Name}, layer {++n}", () => ReadLayer(l, sounds, values))).ToArray();
-                made[v.Name] = new VoiceDef(v.Name, layers) { About = Text(v.Value, "about"), Values = values.ToArray() };
+                var hushes = At(v.Name, () => ReadHush(v.Value, values));
+                made[v.Name] = new VoiceDef(v.Name, layers) { About = Text(v.Value, "about"), Values = values.ToArray(), Hushes = hushes };
             }
             if (file.RootElement.TryGetProperty("conditions", out var all))
                 foreach (var c in all.EnumerateObject())
@@ -150,18 +153,31 @@ public sealed class SoundBank
         };
     }
 
+    private static int ValueOf(string name, List<string> values)
+    {
+        int i = values.IndexOf(name);
+        if (i >= 0) return i;
+        values.Add(name);
+        return values.Count - 1;
+    }
+
+    private static SoundRule ReadRule(JsonProperty p, List<string> values) =>
+        new(ValueOf(p.Name, values), new SoundCurve(p.Value.EnumerateArray().Select(x => (x[0].GetSingle(), x[1].GetSingle())).ToArray()));
+
+    private static SoundRule? ReadHush(JsonElement voice, List<string> values)
+    {
+        Known(voice, "about", "layers", "hushes");
+        if (!voice.TryGetProperty("hushes", out var h)) return null;
+        var rule = ReadRule(h.EnumerateObject().Single(), values);
+        return rule.Curve.Of(float.MaxValue) < 0 ? rule : throw new FormatException("'hushes' says by how many dB the others go down, so it is less than 0");
+    }
+
     private static LayerDef ReadLayer(JsonElement l, Dictionary<string, SoundDef> sounds, List<string> values)
     {
         Known(l, "sound", "loud", "level", "rate", "at", "every", "clock", "roll", "rises", "falls", "warns", "bus", "about");
         SoundDef Sound(string key) => sounds.TryGetValue(l.GetProperty(key).GetString()!, out var s) ? s : throw new FormatException($"there is no sound '{l.GetProperty(key).GetString()}'");
-        int Value(string name)
-        {
-            int i = values.IndexOf(name);
-            if (i >= 0) return i;
-            values.Add(name);
-            return values.Count - 1;
-        }
-        SoundRule Rule(JsonProperty p) => new(Value(p.Name), new SoundCurve(p.Value.EnumerateArray().Select(x => (x[0].GetSingle(), x[1].GetSingle())).ToArray()));
+        int Value(string name) => ValueOf(name, values);
+        SoundRule Rule(JsonProperty p) => ReadRule(p, values);
         SoundRule[] Rules(string key) => l.TryGetProperty(key, out var r) ? r.EnumerateObject().Select(Rule).ToArray() : Array.Empty<SoundRule>();
         (int, float)? Mark(string key) => l.TryGetProperty(key, out var m) ? m.EnumerateObject().Select(p => (Value(p.Name), p.Value.GetSingle())).Single() : null;
 

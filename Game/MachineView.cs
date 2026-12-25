@@ -310,11 +310,11 @@ public sealed partial class MachineView : Node3D
     // ---- words ----
 
     /// <summary>What a dial shows at the end of its scale. Its last quarter is red.</summary>
-    public static int Full(NetworkQuantity quantity) => quantity switch { NetworkQuantity.Pressure => 1200, NetworkQuantity.Speed => 600, NetworkQuantity.Temperature => 400, _ => 1000 };
+    public static int Full(NetworkQuantity quantity) => quantity switch { NetworkQuantity.Pressure => 1200, NetworkQuantity.Speed => 600, NetworkQuantity.Temperature => 400, NetworkQuantity.Draught => 400, _ => 1000 };
 
     public static string Words(NetworkQuantity quantity, int value) => quantity switch
     {
-        NetworkQuantity.Pressure => $"{value / 100.0:0.0} bar", NetworkQuantity.Temperature => $"{value} °C", NetworkQuantity.Speed => $"{value} rpm", _ => $"{value / 10.0:0} %",
+        NetworkQuantity.Pressure => $"{value / 100.0:0.0} bar", NetworkQuantity.Temperature => $"{value} °C", NetworkQuantity.Speed => $"{value} rpm", NetworkQuantity.Draught => $"{value / 10.0:0} mm", _ => $"{value / 10.0:0} %",
     };
 
     /// <summary>A pump, a well or a generator that nobody wants anything of at the moment. That is no trouble.</summary>

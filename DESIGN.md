@@ -1383,9 +1383,50 @@ Steam that turns back into water leaves next to nothing behind, and an engine th
 - **Where air comes in:** a little through every joint (`AirLeak`), much through a tear, an open cock (a link into the open that is not `OneWay`) or the fault `air_leak` of a condenser. Between two such pipes a valve evens it out.
 - **The air pump** (`NetworkNodeDef.AirPump`; `air_pump` on a shaft, `electric_air_pump`) draws condensate and air alike, and runs on when there is none. Without it the condenser drowns within a minute or so under a working engine; with the water taken off by something else the air takes several minutes. `NetworkPortDef.Lifts` lets any pump draw water from below the pressure of the air; one without gets none.
 - **The jet condenser** needs no machine: a one-way water valve into the exhaust pipe. The clean water is lost among the cold, and left open it drowns the engine.
-- **The engine** (`NetworkNodeDef.Expansion`; `condensing_engine`, `condensing_turbine`): its work is the heat of its steam, times the fall in temperature from boiling at the pressure before it to boiling at the pressure behind it, times its `Quality`. A piston has no use for less than half a bar behind it (`LeastBehind`), a turbine has for nearly all of it. Measured in the tests, a vacuum gives 44 % more work from the same steam at 4 bar with pistons, and 59 % more at 8 bar with a turbine. Pressure before the engine counts in the same way, so a better boiler pays without another rule. It works in whole units, so there is nothing to keep for later.
+- **The engine** (`NetworkNodeDef.Expansion`; `condensing_engine`, `condensing_turbine`): its work is the heat of its steam, times the fall in temperature from boiling at the pressure before it to boiling at the pressure behind it, times its `Quality`. A piston has no use for less than half a bar behind it (`LeastBehind`), a turbine has for nearly all of it. Measured in the tests, a vacuum gives 32 % more work from the same steam at 4 bar with pistons, and 59 % more at 8 bar with a turbine. Pressure before the engine counts in the same way, so a better boiler pays without another rule. It works in whole units, so there is nothing to keep for later.
 
 A gauge on such a pipe can have marks below 0. The air is in the save block `networks.air`, only there if there is such a pipe; a file without it has them full of air.
+
+### Draught
+
+A fire needs air, and what draws it is a warm chimney. A set of its own again, `PlantKit.AddDraughtTo` or `PlantMachines.AddTo(sim, draught: true)`; the plain `firebox` burns as ever without any of it.
+
+- **The flue** (`NetworkKindDef.IsFlue`; the kit's `flue`) is a network with a temperature and no content: what goes through it is gone in a second. How hard it draws, the **draught** in tenths of a millimetre of water, is worked out anew in every step as that at which as much goes up the chimneys as comes in through the fires and the holes. Every fire on one flue has the same draught. So a second fire takes away from the first, and one that is out but open lets in cold air and cools the flue for all.
+- **The chimney** (`NetworkNodeDef.Chimney`): `Height` and warmth make the pull, `Draws` is how wide it is, its opening is the damper all its fires share. `short_chimney` (4 m) is right for one furnace, `chimney` (9 m) for four to six, `tall_chimney` (16 m) for twenty. A cold one does not draw: a new fire smokes for a quarter of a minute until the flue is warm. A regulator can set the damper by a `draught_gauge`; it turns that slowly, ten seconds from shut to open, because a flue answers at once.
+- **The fire** (`NetworkNodeDef.Fire`; `furnace`, the size of a firebox, with the flue at its back): `NetworkNode.Air` is the air it gets as a share of what it needs. At 1000 to 1250 nearly three quarters of the heat of the coal get to the boiler, as much as from a plain firebox. With less it burns low, smokes (`NetworkNode.Smoke`, at the chimney as well) and leaves coal unburnt; at 500 not half of the heat arrives. With more it heats the sky: a tenth less at 1600, a fifth at 2000. Below 300 the smoke comes out at the door. How far it is open is how strongly it burns *and* how much air it lets through, so the share stays what it is and the damper of the chimney puts it right.
+- **Fans** (`Pulls`; `flue_fan`, `electric_flue_fan`, `steam_jet`) add to the pull of the chimneys on their flue, also of cold ones, and do nothing without one.
+- **Heat out of the smoke.** `economiser` (feed water) and `superheater` (steam) are ordinary links for heat with one end on the flue. What they take out makes the chimney colder, so it draws less: an economiser on four furnaces gives a tenth of their heat back and costs an eighth of the draught.
+
+Nothing of it is saved by itself: it follows from the heat of the flue and how far things are open. `NetworkQuantity.Draught` is for gauges and marks, `NetworkSim.GoodDraught` (100) the reading at which a fire has just what it needs. The heat books hold: what goes up the chimney is `Vented`, coal that does not burn was never `Fired`.
+
+### Boilers and engines of the later years
+
+A third set, `PlantKit.AddWorksTo` or `PlantMachines.AddTo(sim, works: true)`, which brings the two before along. Almost all of it is data; the engine got two rules for it (`NetworkExpansionDef`):
+
+- **`Span`: one cylinder can use only so much of a fall.** 60 °C, from 4 bar to the open air or from 14 bar to 3; of what is beyond only half is of use. So high pressure pays with two or three cylinders in a row, each with a steam pipe to the next and all on one shaft: that is a compound engine, and needs no rule of its own. How much the next one draws sets the pressure between them.
+- **`Throttled`: a simple governor weakens the steam** when less work is wanted. Trip gear (Corliss, drop valves) cuts it off early instead and loses nothing.
+
+Measured, as work for a unit of steam with a good vacuum:
+
+| Engine | At | Work | What else |
+|---|---|---|---|
+| `slide_engine` | 4 bar | 1.7 | 1.3 without a vacuum; loses a quarter at a third of its load |
+| `mill_engine` | 4 bar | 2.2 | large, its wheel takes 17 s to get going; loses an eighth, by friction |
+| `high_cylinder` + `low_cylinder` | 9 bar | 3.5 | |
+| with a `middle_cylinder` | 14 bar | 4.6 | hardly better than two at 9 bar |
+| `great_turbine` | 14 bar | 5.8 | 3.0 without a vacuum; a minute to get going |
+
+The `fast_engine` is no thriftier than a slide engine, but there in three seconds: for lamps that all want light at once.
+
+**Boilers** come with their fires in them (`FiredBoiler`: a furnace whose heat goes into the vessel it is built into; `MachineDef` has `Node` and `Vessel` together). They need a flue and a chimney.
+
+| Boiler | Stands | 4 bar, half full and cold, after | |
+|---|---|---|---|
+| `cornish_boiler` | 5 bar | 3 minutes | one fire |
+| `lancashire_boiler` | 10 bar | 3 minutes | two fires; its hot water carries it over a rush; a burst is the worst there is |
+| `water_tube_boiler` | 18 bar | 1 minute | two fires; next to no water, so the level runs away; a burst is a tube |
+
+`steel_steam_pipe` stands 20 bar and joins the ordinary pipe only through a machine or a valve. A burst boiler is known by the `Blast` of its kind, not by its name.
 
 ### What goes wrong: faults
 
@@ -1943,6 +1984,8 @@ What a machine sounds like tells the player how it is, before any gauge does. So
 - **The bank** (`Game/sounds/bank.json`) names the sounds: takes, reach in metres, pitch band, and where they came from. It is written by `Game/Audio/tools/make_sounds.py`. **The voices** (`Game/sounds/voices.json`, explained at its top) say which layers a kind of machine has. A layer is a beat at places in the turn, a loop, or a single sound when a value passes a mark; its loudness and pitch are curves over named values. A new condition is a new line there. A mistake in the file is an error that names voice and layer.
 - **Rhythm is speed.** `MachineVoice` fires the beats that lie between the last phase and this one, and never speeds a recording up to fit. Above some eight beats a second a loop of the same beats takes over. Takes and small differences go by count, not by chance. In fast time a machine is heard in its own time (at eight times the speed, one turn in eight) and a little softer. A jump of the phase, as after loading, makes no beats.
 - **Who is heard** is decided by `SoundHall`: the ear is at the point the camera looks at, loudness falls with distance and with zooming out, the side follows the screen. There are 20 players for loops and 20 for beats; what warns goes before what hums, then the louder before the softer. `Focus` puts an ear to one machine: it comes forward, the others go down to a third. While the game waits it is silent.
+- **Danger comes first.** What warns is never turned down, neither by an ear to another machine nor by fast time. A voice can make all that is well step back (`"hushes"`): a boiler near its limit does, because that is the one thing nobody may miss. An ear to a machine lasts ten seconds, then all are as loud as before.
+- **Captions.** `SoundHall.Warnings` lists everything that warns and is within hearing now, with its machine, condition, strength, loudness and side, whether there are sound files or not. The words for it are the `conditions` in `voices.json`.
 - **A real plant** speaks through `PlantVoices`: it goes over the machines of a simulation in every frame, gives each its voice by the name of its type (`VoiceOf`), and takes it away when the machine goes. The rhythm of an engine is that of the wheel one sees (`Drawn`). A condition it does not know by itself is asked of `MachineFaults` by its name, so a new fault needs a line in `voices.json` and no code. In the sandbox, whoever clicks a machine puts an ear to it.
 - **Godot** comes in only with `SoundStage` (players, files) and `SoundBuses` (Machines, Alarms, Ambience, Interface, Music into Master, made in code). `SoundStage.AddTo(scene, camera)`, `Add(voice, machine, place)`, `Hall.Paused`, `Hall.Fast`, and it ends with the scene. Runs by script are silent unless given `--sound`. Players without a place are used, because Godot starts those with one only at the next physics step, which would make a beat limp; so the side is one of seven buses.
 - **The files** (`Game/sounds/*.ogg`) are not in the repository, as the terms they were made under do not allow that. Without them everything runs and is silent.

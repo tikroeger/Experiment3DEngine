@@ -744,6 +744,7 @@ public sealed partial class NetworkSim
         int aim = able == 0 ? 0 : (int)((long)FullPace * node.Throttle / Math.Max(1, def.MaxCycles) * node.Opening / NetworkNode.Wide);
         if (node.Slowed > 0) aim = (int)((long)aim * (1000 - node.Slowed) / 1000);
         if (def.Ram != null) aim = (int)((long)aim * RamShare(node) / 1000);
+        if (def.Fire != null) aim = (int)((long)aim * BurnShare(node) / 1000);
         if (aim > node.Pace) node.Pace = def.Rises == 0 ? aim : Math.Min(aim, node.Pace + Math.Max(1, FullPace / def.Rises));
         else if (aim < node.Pace) node.Pace = def.Falls == 0 ? aim : Math.Max(aim, node.Pace - Math.Max(1, FullPace / def.Falls));
         node.Due += (long)node.Pace * def.MaxCycles / Math.Max(1, def.Period);
@@ -778,7 +779,7 @@ public sealed partial class NetworkSim
         if (unit == 0) return; // heat alone, a fire: only an amount
         if (massOut > 0)
             for (int p = 0; p < ports.Length; p++)
-                if (ports[p].Role == NetworkPortRole.Input && node.Parts![p].Part == FluidPart.Heat)
+                if (ports[p].Role == NetworkPortRole.Input && node.Parts![p].Part == FluidPart.Heat && !OnFlue(node, p))
                 {
                     long heated = (long)cycles * ports[p].Amount * unit;
                     pool += heated;

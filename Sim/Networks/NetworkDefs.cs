@@ -73,6 +73,11 @@ public sealed record NetworkKindDef(string Name, string Medium)
     public bool HoldsVacuum { get; init; }
     /// <summary>What gets in through the joints of a segment when it is quite empty: air at 1 bar, in 1/1000 of a unit of volume a step. In proportion with less of a vacuum.</summary>
     public int AirLeak { get; init; }
+    /// <summary>
+    /// A flue: what goes through it is air and smoke, driven by chimneys and fans (<see cref="NetworkNodeDef.Chimney"/>) and let in by fires (<see cref="NetworkNodeDef.Fire"/>).
+    /// It has a heat and a temperature and no content. <see cref="LeakRate"/> is then the cold air each torn end lets in at a good draught, in 1/1000 of a unit a step.
+    /// </summary>
+    public bool IsFlue { get; init; }
     /// <summary>An open tank: the liquid in it is under no pressure but that of its height.</summary>
     public bool OpenTop { get; init; }
     /// <summary>
@@ -236,6 +241,37 @@ public sealed record NetworkExpansionDef(int Steam, int Work, int Exhaust)
     public int Quality { get; init; } = 500;
     /// <summary>The pressure behind it, with nothing being 0 and ordinary air 100, below which it gains nothing more: a piston has no use for steam that thin, a turbine has.</summary>
     public int LeastBehind { get; init; } = 50;
+    /// <summary>
+    /// Over how many degrees the steam can fall in it, from boiling at the pressure before it to boiling at the one behind it; of what is beyond only half is of use. One cylinder that
+    /// goes from very hot to very cold in every stroke wets its own walls; two or three in a row share the fall. 0 for no limit, as in a turbine.
+    /// </summary>
+    public int Span { get; init; }
+    /// <summary>When it is to give less than it could, its steam is throttled, and so weaker: it needs more of it for the same work than an engine that lets in less at full pressure.</summary>
+    public bool Throttled { get; init; }
+}
+
+/// <summary>
+/// What makes a node a fire that needs air. It gets that through a flue; how much, as a share of what it needs, is <see cref="NetworkNode.Air"/>. With too little it smokes, burns low
+/// and wastes coal, and with none to speak of the smoke comes out at its door; with too much it heats the chimney. How far it is open is how strongly it burns and how much air it lets through.
+/// </summary>
+/// <param name="Heat">The output for what is heated. Its amount is all the heat there is in the fuel of a cycle; what gets there is less.</param>
+/// <param name="Flue">An output for heat as well, of kind flue: what goes up the chimney. Its amount means nothing.</param>
+/// <param name="Smoke">The output into the room that only smokes when the flue does not take it; -1 for none.</param>
+public sealed record NetworkFireDef(int Heat, int Flue, int Smoke = -1)
+{
+    /// <summary>The air it needs wide open and at full speed, in 1/1000 of a unit of volume a step.</summary>
+    public int Air { get; init; } = 3200;
+}
+
+/// <summary>What makes a node a chimney, or a fan in a flue: it draws on the flue at one of its ports, an input for heat, of which it takes nothing by itself. Its opening is the damper.</summary>
+public sealed record NetworkChimneyDef(int Flue)
+{
+    /// <summary>In metres: the higher and the hotter, the more it draws. 0: a fan, which helps the chimneys on its flue and does nothing without one.</summary>
+    public int Height { get; init; }
+    /// <summary>How wide it is: what goes up at a loss of 100, in 1/1000 of a unit a step. Twice that needs four times the draught.</summary>
+    public int Draws { get; init; }
+    /// <summary>What a fan adds to the draught at full speed, in tenths of a millimetre of water. It needs <see cref="NetworkNodeDef.Rises"/>.</summary>
+    public int Pulls { get; init; }
 }
 
 /// <summary>
@@ -326,6 +362,10 @@ public sealed record NetworkNodeDef
     public NetworkAirPumpDef? AirPump { get; init; }
     /// <summary>Set: an engine whose work depends on the pressure before and behind it.</summary>
     public NetworkExpansionDef? Expansion { get; init; }
+    /// <summary>Set: a fire that needs a flue.</summary>
+    public NetworkFireDef? Fire { get; init; }
+    /// <summary>Set: a chimney or a fan on a flue.</summary>
+    public NetworkChimneyDef? Chimney { get; init; }
 
     /// <summary>
     /// A customer: something that uses up to so many units of a medium in a step, and as many as its <see cref="NetworkNode.Throttle"/> says at the moment, which a game
@@ -348,7 +388,7 @@ public sealed record NetworkNodeDef
         return new NetworkNodeDef($"{Name}@{turns}", MaxCycles, ports)
         {
             Priority = Priority, NeedsHeat = NeedsHeat, HeatsTo = HeatsTo, HeatOffset = Turn(HeatOffset, turns),
-            Link = Link, Period = Period, Rises = Rises, Falls = Falls, UsesHeat = UsesHeat, Cools = Cools, OnDemand = OnDemand, Ram = Ram, AirPump = AirPump, Expansion = Expansion,
+            Link = Link, Period = Period, Rises = Rises, Falls = Falls, UsesHeat = UsesHeat, Cools = Cools, OnDemand = OnDemand, Ram = Ram, AirPump = AirPump, Expansion = Expansion, Fire = Fire, Chimney = Chimney,
         };
     }
 
@@ -386,6 +426,8 @@ public sealed class NetworkCatalog
     public bool AnyPhysical { get; private set; }
     /// <summary>Is there a kind that can be emptier than the air around it?</summary>
     internal bool AnyVacuum { get; private set; }
+    /// <summary>Is there a kind that draws air?</summary>
+    internal bool AnyFlue { get; private set; }
     /// <summary>Is there a kind that explosions harm?</summary>
     internal bool FeelsBlasts { get; private set; }
     /// <summary>Called when the first such kind is added.</summary>
@@ -436,6 +478,8 @@ public sealed class NetworkCatalog
         if (def.Substance != null && def.RatedSpeed > 0) throw new ArgumentException($"Network kind '{def.Name}' is a pipe or a shaft, not both");
         if (def.AirLeak is < 0 or > 1_000_000 || def.HoldsVacuum && (def.Substance == null || def.OpenTop) || def.AirLeak > 0 && !def.HoldsVacuum)
             throw new ArgumentException($"Network kind '{def.Name}': only a closed pipe with a substance holds a vacuum, and only such a one lets air in");
+        if (def.IsFlue && (def.Substance == null || def.HoldsVacuum || def.OpenTop || def.Shell < 1 || def.Stands > 0))
+            throw new ArgumentException($"Network kind '{def.Name}': a flue has a substance, for its temperature, and walls that are worth some heat, and it stands every pressure");
         ushort medium = MediumId(def.Medium);
         Substance? substance = null;
         if (def.Substance != null)
@@ -461,6 +505,7 @@ public sealed class NetworkCatalog
         _kindByName[def.Name] = id;
         FeelsBlasts |= def.StandsBlast > 0;
         AnyVacuum |= def.HoldsVacuum;
+        AnyFlue |= def.IsFlue;
         if (physical && !AnyPhysical)
         {
             AnyPhysical = true;
@@ -484,13 +529,21 @@ public sealed class NetworkCatalog
             || def.Ports[pump.In].Medium != def.Ports[pump.Out].Medium || def.Ports[pump.In].Amount != def.Ports[pump.Out].Amount))
             throw new ArgumentException($"Node definition '{def.Name}': an air pump has an input, and an output of as much of the same");
         if (def.Expansion is { } fall && (def.Ram != null || def.AirPump != null || Of(fall.Steam) != NetworkPortRole.Input || Of(fall.Work) != NetworkPortRole.Output || Of(fall.Exhaust) != NetworkPortRole.Output
-            || fall.Work == fall.Exhaust || def.Ports[fall.Steam].Medium != def.Ports[fall.Exhaust].Medium || def.UsesHeat < 1 || fall.Quality is < 1 or > 1000 || fall.LeastBehind is < 1 or > 100))
+            || fall.Work == fall.Exhaust || def.Ports[fall.Steam].Medium != def.Ports[fall.Exhaust].Medium || def.UsesHeat < 1 || fall.Quality is < 1 or > 1000 || fall.LeastBehind is < 1 or > 100 || fall.Span is < 0 or > 1000))
             throw new ArgumentException($"Node definition '{def.Name}': an engine has an input for steam, an output for it and another for work, and says what heat the work costs");
+        if (def.Fire is { } fire && (def.Ram != null || def.AirPump != null || def.Expansion != null || Of(fire.Heat) != NetworkPortRole.Output || Of(fire.Flue) != NetworkPortRole.Output || fire.Heat == fire.Flue
+            || def.Ports[fire.Heat].Medium != def.Ports[fire.Flue].Medium || !FlueAt(fire.Flue) || fire.Air is < 1 or > 1_000_000 || def.Rises < 1
+            || fire.Smoke != -1 && (Of(fire.Smoke) != NetworkPortRole.Output || !def.Ports[fire.Smoke].World)))
+            throw new ArgumentException($"Node definition '{def.Name}': a fire has an output for heat, another on a flue, perhaps one for smoke into the room, and takes time to burn up");
+        if (def.Chimney is { } chimney && (def.Fire != null || def.Ram != null || Of(chimney.Flue) != NetworkPortRole.Input || !FlueAt(chimney.Flue) || chimney.Height is < 0 or > 1000 || chimney.Draws is < 0 or > 100_000_000
+            || chimney.Pulls is < 0 or > 10_000 || (chimney.Height > 0) != (chimney.Draws > 0) || (chimney.Height > 0) == (chimney.Pulls > 0) || chimney.Pulls > 0 && (def.MaxCycles < 1 || def.Rises < 1)))
+            throw new ArgumentException($"Node definition '{def.Name}': a chimney has an input on a flue, a height and a width; a fan has instead what it pulls, runs, and takes time to get going");
         foreach (var p in def.Ports) MediumId(p.Medium);
         _nodes[def.Name] = def;
         return def;
 
         NetworkPortRole? Of(int port) => port >= 0 && port < def.Ports.Count ? def.Ports[port].Role : null;
+        bool FlueAt(int port) => def.Ports[port] is { World: false, Kind: { } name } && _kindByName.TryGetValue(name, out ushort kind) && _kinds[kind].IsFlue;
     }
 
     /// <summary>Id of a medium, adding a plain one under that name if it is unknown.</summary>

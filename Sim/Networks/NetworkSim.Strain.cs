@@ -423,6 +423,7 @@ public sealed partial class NetworkSim
             case NetworkQuantity.Temperature: return net.Fluid != null ? (int)Math.Floor(PhaseOf(net).Units / (double)World.TemperatureScale) : 0;
             case NetworkQuantity.Satisfied: return Stats(net).Satisfied;
             case NetworkQuantity.Flow: return (int)Math.Min(net.Delivered, int.MaxValue);
+            case NetworkQuantity.Draught: return DraughtOn(net);
         }
         TryGetState(net.Id, out var state);
         return quantity switch { NetworkQuantity.Speed => state.Speed, NetworkQuantity.Level => state.Level, _ => state.Strain };
@@ -486,7 +487,12 @@ public sealed partial class NetworkSim
             }
         }
         foreach (var control in _controls)
-            if (control.Enabled) control.Node.Opening = control.Opening(control.Gauge.Value);
+        {
+            if (!control.Enabled) continue;
+            int goal = control.Opening(control.Gauge.Value), now = control.Node.Opening;
+            // A flue answers to its damper at once, so that has to be turned slowly, or the two would chase each other.
+            control.Node.Opening = control.Node.Def.Chimney is { Height: > 0 } ? Math.Clamp(goal, now - DamperTurns, now + DamperTurns) : goal;
+        }
     }
 
     // ---- telling ----
