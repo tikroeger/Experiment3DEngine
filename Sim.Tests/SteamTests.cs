@@ -40,7 +40,7 @@ public class SteamTests(ITestOutputHelper output)
     public static TheoryData<string, int> Winners => new() { { "greedy", 4 }, { "thrifty", 4 }, { "cautious", 5 }, { "forgetful", 5 } };
 
     [Theory, MemberData(nameof(Winners))]
-    public void TheWashHouseCanBeWonInSeveralWays(string name, int lastDay)
+    public void TheYardCanBeWonInSeveralWays(string name, int lastDay)
     {
         var plan = new[] { SteamBot.Greedy, SteamBot.Thrifty, SteamBot.Cautious, SteamBot.Forgetful }.Single(p => p.Name == name);
         bool burst = false;
@@ -55,7 +55,7 @@ public class SteamTests(ITestOutputHelper output)
     public void GreedEarnsMoreAndThriftIsDoneSooner()
     {
         var (greedy, thrifty) = (Play(SteamBot.Greedy, 5), Play(SteamBot.Thrifty, 5));
-        long Income(SteamGame g) => g.Page.Sold.Sum(s => s.Cents) + g.Page.Spent.Where(s => s.What is Entry.Coal or Entry.Wages).Sum(s => s.Cents);
+        long Income(SteamGame g) => g.Page.Sold.Sum(s => s.Cents) + g.Page.Spent.Where(s => s.What is Entry.Coal or Entry.Wages or Entry.Rent).Sum(s => s.Cents);
         Assert.True(Income(greedy) > Income(thrifty) + 1000, $"{Income(greedy)} against {Income(thrifty)} cents on the last day");
         Assert.True(thrifty.Day <= greedy.Day);
     }
@@ -104,9 +104,9 @@ public class SteamTests(ITestOutputHelper output)
     [Fact]
     public void ThreeCustomersAreMoreThanOneFireCanDoAndThatShowsInTheShaft()
     {
-        var game = Play(SteamBot.Thrifty with { Buys = ["engine", "regulators"] }, 3);
+        var game = Play(SteamBot.Thrifty with { Buys = ["regulators"] }, 3);
         Assert.False(game.Done);
-        var joinery = game.Page.Sold.Single(s => s.Title == "Joinery");
+        var joinery = game.Page.Sold.Single(s => s.Title == "Printing-house");
         Assert.InRange(joinery.Share, 300, 940);
         Assert.DoesNotContain(game.Of("boiler"), b => b.Broken);
     }
@@ -118,12 +118,12 @@ public class SteamTests(ITestOutputHelper output)
     public void NobodyGetsByWithOneBareBoilerWheneverTheySign(double hour)
     {
         var game = new SteamGame();
-        var bot = new SteamBot(SteamBot.Thrifty with { Signs = [], Buys = ["engine", "regulators"] });
+        var bot = new SteamBot(SteamBot.Thrifty with { Signs = [], Buys = ["regulators"] });
         while (!(game.Phase == SteamPhase.Night && game.Day == 4))
         {
-            if ((game.Phase == SteamPhase.Night || game.Clock.TimeOfDay >= hour * 3600) && game.Of(SteamDefs.SmallEngine).Any())
-                foreach (var c in game.Customers.Where(c => c.Name != "baths" && game.IsOffered(c))) game.Accept(c);
-            if (game.Phase == SteamPhase.Night && game.Day > 1) Assert.InRange(game.Page.Sold.Single(s => s.Title == "Joinery").Share, 600, 930);
+            if (game.Phase == SteamPhase.Night || game.Clock.TimeOfDay >= hour * 3600)
+                foreach (var c in game.Customers.Where(c => c.Name != "fair" && game.IsOffered(c))) game.Accept(c);
+            if (game.Phase == SteamPhase.Night && game.Day > 1) Assert.InRange(game.Page.Sold.Single(s => s.Title == "Printing-house").Share, 600, 930);
             bot.Act(game);
             game.Step();
         }
@@ -136,7 +136,7 @@ public class SteamTests(ITestOutputHelper output)
         var game = new SteamGame();
         Seconds(game, 120);
         Assert.Equal("06:30", game.Clock.TimeText);
-        Assert.Equal(0, game.Customer("washhouse").Complaints);
+        Assert.Equal(0, game.Customer("joinery").Complaints);
         Assert.Equal(4000, game.Purse.Cents);
         game.SetOpening(game.Find("fire")!, 1000);
         game.Stoke(game.Find("fire")!);
@@ -152,37 +152,35 @@ public class SteamTests(ITestOutputHelper output)
         var game = new SteamGame();
         var bot = new SteamBot(SteamBot.Idle);
         Seconds(game, 120, bot);
-        var dyers = game.Customer("washhouse");
-        int mood = dyers.Mood;
+        var joiners = game.Customer("joinery");
+        int mood = joiners.Mood;
         game.SetOpening(game.Find("main")!, 0);
-        Seconds(game, 40);
-        Assert.Equal(1, dyers.Complaints);
-        Assert.Equal(Service.Badly, dyers.Service);
+        Seconds(game, 60); // the wheels run on for a while
+        Assert.Equal(1, joiners.Complaints);
+        Assert.Equal(Service.Badly, joiners.Service);
         Seconds(game, 60);
-        Assert.True(dyers.Away);
-        Assert.True(dyers.Mood < mood);
+        Assert.True(joiners.Away);
+        Assert.True(joiners.Mood < mood);
         while (game.Phase == SteamPhase.Day) game.Step();
         Assert.True(game.NextMorning());
-        Assert.False(dyers.Away);
-        Assert.Equal(0, dyers.Complaints);
+        Assert.False(joiners.Away);
+        Assert.Equal(0, joiners.Complaints);
     }
 
     [Fact]
     public void NothingIsBoughtOnCreditAndWhatIsLockedSaysSo()
     {
         var game = new SteamGame();
-        int cost = game.Things["small_engine"].Cost;
-        var engine = new BuildOrder(new BuildItem("small_engine", new(14, 1, 13), 0));
+        int cost = game.Things["slide_engine"].Cost;
+        var engine = new BuildOrder(new BuildItem("slide_engine", new(15, 1, 10), 3));
         Assert.Equal(BuildReason.NotUnlocked, game.Sim.Building.Build(engine).First);
-        Seconds(game, 120, new SteamBot(SteamBot.Idle));
-        Assert.True(game.IsUnlocked("small_engine"));
+        Seconds(game, 400, new SteamBot(SteamBot.Idle));
+        Assert.True(game.IsUnlocked("slide_engine"));
         if (game.Purse.Free < cost) Assert.False(game.Sim.Building.Build(engine).Ok);
         while (game.Purse.Free < cost) game.Step();
         long before = game.Purse.Cents;
         Assert.True(game.Sim.Building.Build(engine).Ok);
         Assert.Equal(before - 100 * cost, game.Purse.Cents);
-        Assert.Equal(SteamGame.NoMoney, game.BuyDrawing("exhaust_heater"));
-        Assert.False(game.IsUnlocked("exhaust_heater"));
         // What came with the works is not for sale.
         var boiler = game.Sim.Building.ThingOf(game.Of("boiler").First().Entity!);
         if (boiler != null) Assert.False(game.Sim.Building.TakeDown(new[] { boiler }).Ok);
@@ -193,25 +191,45 @@ public class SteamTests(ITestOutputHelper output)
     {
         var game = new SteamGame();
         var bot = new SteamBot(SteamBot.Thrifty with { Signs = [] });
-        var dyers = game.Customer("dyeworks");
+        var weavers = game.Customer("weavers");
         while (game.Phase == SteamPhase.Day)
         {
-            if (game.Clock.TimeOfDay >= 17 * 3600 && game.IsOffered(dyers)) Assert.True(game.Accept(dyers).IsNone);
+            if (game.Clock.TimeOfDay >= 17 * 3600 && game.IsOffered(weavers)) Assert.True(game.Accept(weavers).IsNone);
             bot.Act(game);
             game.Step();
         }
-        Assert.True(dyers.Late && dyers.GotToday * 1000 >= dyers.WantedToday * Customer.Enough, "it was served well for its hour");
-        Assert.False(dyers.GoodDay);
+        Assert.True(weavers.Late && weavers.GotToday * 1000 >= weavers.WantedToday * Customer.Enough, "it was served well for its hour");
+        Assert.False(weavers.GoodDay);
         var other = new SteamGame();
         other.Load(new MemoryStream(Saved(game)));
-        Assert.False(other.Customer("dyeworks").GoodDay);
+        Assert.False(other.Customer("weavers").GoodDay);
         // In the evening it is early for tomorrow.
-        var joinery = game.Customer("joinery");
-        Assert.True(game.Accept(joinery).IsNone);
-        Assert.False(joinery.Late);
-        Assert.DoesNotContain(game.Page.Sold, s => s.Title == joinery.Def.Title);
+        var printers = game.Customer("printers");
+        Assert.True(game.Accept(printers).IsNone);
+        Assert.False(printers.Late);
+        Assert.DoesNotContain(game.Page.Sold, s => s.Title == printers.Def.Title);
         game.NextMorning();
-        Assert.False(dyers.Late);
+        Assert.False(weavers.Late);
+    }
+
+    /// <summary>One can buy a thing that is joined to nothing, and it only stands there: this is about the places the fitter has chalked.</summary>
+    [Fact]
+    public void WhatIsBuiltWhereItIsChalkedWorks()
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(SteamBot.Greedy with { Buys = ["heater", "boiler", "engine", "regulators", "third_regulator"] });
+        game.Purse.Cents = 40_000;
+        for (int i = 0; i < 700 * 60; i++)
+        {
+            bot.Act(game);
+            game.Step();
+            if (i % 60 == 0 && game.IsBuilt(game.Set("engine"))) game.SetOpening(game.Of(SteamDefs.SmallEngine).First().Entity!, 500); // for the heater on top of it
+        }
+        Assert.All(game.Sets, s => Assert.True(game.IsBuilt(s), s.Name));
+        foreach (string thing in new[] { SteamDefs.SmallEngine, SteamDefs.NewEngine, SteamDefs.Heater }) Assert.All(game.Of(thing), m => Assert.True(m.Node!.TotalCycles > 1000, $"{thing}: {m.Node!.TotalCycles}"));
+        Assert.All(game.Of("firebox"), f => Assert.True(game.HolderOf(f) != null && f.Node!.TotalCycles > 20));
+        Assert.True(game.Peak() <= game.Makes);
+        Assert.All(game.Customers.Where(c => c.Signed && c.Open), c => Assert.True(c.Share >= Customer.Enough, $"{c.Name} {c.Share}"));
     }
 
     [Fact]

@@ -8,20 +8,20 @@
   "wage": 6,
   "rent": 4,
   "rush": [
-    { "day": 1, "customer": "joinery", "asks": "14:00", "from": "15:00", "to": "16:00", "extra": 2, "pays": 2, "why": "a ship in the harbour needs new hatches today. Half as much power again from 15:00 to 16:00, for double pay?" },
-    { "day": 2, "customer": "weavers", "asks": "08:30", "from": "09:30", "to": "11:00", "extra": 2, "pays": 2, "why": "the regiment wants its blankets a week early. Two thirds more from 9:30 to 11:00, for double pay?" },
-    { "day": 2, "customer": "printers", "asks": "14:45", "from": "15:45", "to": "17:00", "extra": 1, "pays": 2, "why": "the mayor has resigned, and that is a special edition. A third more from 15:45 to 17:00, for double pay?" },
+    { "day": 1, "customer": "joinery", "asks": "14:00", "from": "15:00", "to": "16:00", "extra": 2, "pays": 2, "why": "a ship in the harbour needs new hatches today. Half as much again from 15:00 to 16:00, for double pay?" },
+    { "day": 2, "customer": "weavers", "asks": "08:30", "from": "09:30", "to": "11:00", "extra": 2, "pays": 2, "why": "the regiment wants its blankets a week early. Half as much again from 9:30 to 11:00, for double pay?" },
+    { "day": 2, "customer": "printers", "asks": "14:45", "from": "15:45", "to": "17:00", "extra": 2, "pays": 2, "why": "the mayor has resigned, and that is a special edition. Half as much again from 15:45 to 17:00, for double pay?" },
     { "day": 2, "customer": "fair", "asks": "18:30", "from": "19:15", "to": "20:15", "extra": 3, "pays": 2, "why": "the football club has won and wants the big wheel. Half as much again from 19:15 to 20:15, for double pay?" },
-    { "day": 3, "customer": "printers", "asks": "08:15", "from": "09:15", "to": "10:30", "extra": 1, "pays": 2, "why": "posters for the election, forty thousand of them. A third more from 9:15 to 10:30, for double pay?" },
-    { "day": 3, "customer": "weavers", "asks": "08:15", "from": "09:15", "to": "10:30", "extra": 2, "pays": 2, "why": "the regatta is on Sunday, and half the sails are missing. Two thirds more from 9:15 to 10:30, for double pay?" },
-    { "day": 3, "customer": "joinery", "asks": "14:30", "from": "15:30", "to": "17:00", "extra": 2, "pays": 2, "why": "the storm has broken half the windows in town. Half as much power again from 15:30 to 17:00, for double pay?" },
+    { "day": 3, "customer": "printers", "asks": "08:15", "from": "09:15", "to": "10:30", "extra": 2, "pays": 2, "why": "posters for the election, forty thousand of them. Half as much again from 9:15 to 10:30, for double pay?" },
+    { "day": 3, "customer": "weavers", "asks": "08:15", "from": "09:15", "to": "10:30", "extra": 2, "pays": 2, "why": "the regatta is on Sunday, and half the sails are missing. Half as much again from 9:15 to 10:30, for double pay?" },
+    { "day": 3, "customer": "joinery", "asks": "14:30", "from": "15:30", "to": "17:00", "extra": 2, "pays": 2, "why": "the storm has broken half the windows in town. Half as much again from 15:30 to 17:00, for double pay?" },
     { "day": 3, "customer": "fair", "asks": "18:15", "from": "19:00", "to": "20:15", "extra": 3, "pays": 2, "why": "a school has come, with four hundred children. Half as much again from 19:00 to 20:15, for double pay?" }
   ],
   "customers": [
-    { "name": "joinery", "title": "Joinery", "type": "power_shaft", "at": "18,1,4", "wants": 4, "from": 150, "times": [ "06:30-12:00", "13:00-18:00" ], "price": 0.14, "per": 75, "sold": "power" },
-    { "name": "weavers", "title": "Weaving shed", "type": "power_shaft", "at": "18,1,7", "wants": 3, "from": 150, "times": [ "06:30-12:00", "13:00-18:00" ], "price": 0.14, "per": 75, "sold": "power" },
-    { "name": "printers", "title": "Printing-house", "type": "power_shaft", "at": "18,1,10", "wants": 3, "from": 150, "times": [ "08:00-18:00" ], "price": 0.2, "per": 75, "sold": "power" },
-    { "name": "fair", "title": "Fairground", "type": "power_shaft", "at": "18,1,13", "wants": 6, "from": 150, "times": [ "14:00-21:00" ], "price": 0.18, "per": 75, "sold": "power" }
+    { "name": "joinery", "title": "Joinery", "type": "power_shaft", "at": "18,1,4", "wants": 4, "from": 150, "times": [ "06:30-12:00", "13:00-18:00" ], "price": 0.13, "per": 75, "sold": "power" },
+    { "name": "weavers", "title": "Weaving shed", "type": "power_shaft", "at": "18,1,7", "wants": 4, "from": 150, "times": [ "06:30-12:00", "13:00-17:00" ], "price": 0.13, "per": 75, "sold": "power" },
+    { "name": "printers", "title": "Printing-house", "type": "power_shaft", "at": "18,1,10", "wants": 4, "from": 150, "times": [ "08:00-18:00" ], "price": 0.17, "per": 75, "sold": "power" },
+    { "name": "fair", "title": "Fairground", "type": "power_shaft", "at": "18,1,13", "wants": 6, "from": 150, "times": [ "14:00-21:00" ], "price": 0.16, "per": 75, "sold": "power" }
   ],
   "offers": [
     { "customer": "joinery", "signed": true },
@@ -46,7 +46,7 @@
       ]
     },
     {
-      "name": "boiler", "title": "Second boiler", "called": "a second boiler", "about": "Twice the steam, and up to twice the coal.",
+      "name": "boiler", "title": "Second boiler", "called": "a second boiler", "about": "Twice the steam, and up to twice the coal. The old engine cannot use all of it; a new one can.",
       "pieces": [
         { "thing": "firebox", "at": "6,3,7", "turn": 2, "name": "fire_2" },
         { "thing": "boiler", "at": "6,4,7" },
@@ -57,9 +57,9 @@
     {
       "name": "engine", "title": "New engine", "called": "a new engine", "about": "Two thirds more power from the same steam. With it the old one can rest.",
       "pieces": [
-        { "thing": "slide_engine", "at": "13,1,11", "name": "engine_2" },
+        { "thing": "slide_engine", "at": "15,1,10", "turn": 3, "name": "engine_2" },
         { "thing": "shaft", "at": "16,1,11" },
-        { "thing": "steam_pipe", "at": "12,1,8 12,1,11" }
+        { "thing": "steam_pipe", "at": "12,4,8 12,4,13 15,4,13 15,1,13" }
       ]
     },
     {
@@ -73,7 +73,7 @@
     {
       "heading": "Power",
       "things": [
-        { "name": "slide_engine", "cost": 70, "after": { "joinery": 300 } },
+        { "name": "slide_engine", "cost": 62, "after": { "joinery": 300 } },
         { "name": "shaft", "cost": 1, "after": { "joinery": 60 } }
       ]
     },

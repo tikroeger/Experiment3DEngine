@@ -14,10 +14,10 @@ public static class SteamDefs
     public const int Scuttle = 10;
 
     public const string SmallEngine = "small_engine", NewEngine = "slide_engine", TownMain = "town_main", SteamPump = "steam_pump", OldValve = "old_safety_valve", Heater = "exhaust_heater", Cock = "filling_cock";
-    /// <summary>Units of steam in a stroke of either engine, and what the old and the new one make of them.</summary>
-    public const int Stroke = 6, OldGives = 6, NewGives = 10;
-    /// <summary>What the heater wins for the water out of each unit of exhaust: two thirds of what it still holds.</summary>
-    public const int HeaterGives = 25;
+    /// <summary>The most an engine drinks in a step, in units of steam; the old one makes as much power of it, the new one five of three.</summary>
+    public const int OldDrinks = 14, NewDrinks = 18;
+    /// <summary>What the heater wins for the water out of each unit of exhaust: about a fifth more steam, from an engine that is busy.</summary>
+    public const int HeaterGives = 10;
     private const string Exhaust = "exhaust";
 
     public static EntityDefTable Entities()
@@ -60,15 +60,16 @@ public static class SteamDefs
         // Sits where the small engine puffs and warms the water in its own piece of pipe. What the engine under it gives it, the game says (SteamGame.WarmFeed):
         // no pipe carries it, and an engine that nobody listens to must not stop for that.
         sim.Networks.Catalog.AddMedium(new(Exhaust));
-        sim.Machines.Add(PlantMachines.Around(new NetworkNodeDef(Heater, 4 * Stroke,
-            NetworkPortDef.In(Exhaust, 1) with { Offset = new(0, -1, 0), Capacity = 8 * Stroke }, NetworkPortDef.Out(PlantKit.Heat, HeaterGives) with { UpTo = 95 }), Heater, new(1, 1, 1)) with
+        sim.Machines.Add(PlantMachines.Around(new NetworkNodeDef(Heater, OldDrinks + NewDrinks,
+            NetworkPortDef.In(Exhaust, 1) with { Offset = new(0, -1, 0), Capacity = 2 * (OldDrinks + NewDrinks) }, NetworkPortDef.Out(PlantKit.Heat, HeaterGives) with { UpTo = 95 }), Heater, new(1, 1, 1)) with
         {
             Connections = [new(PlantKit.WaterPipe.Name, default, NetworkSides.All) { Port = 1 }], HitPoints = 100,
         });
         sim.Machines.Add(new MachineDef("box") { Slots = 40 });
         // The old engine makes one of power out of one of steam, and one fire boils nine: so two customers are easy and three are too much, not even on a day that begins with a full boiler.
-        sim.Machines.Add(Engine(SmallEngine, new(2, 1, 1), OldGives, wheel: 1600));
-        sim.Machines.Add(Engine(NewEngine, new(3, 2, 1), NewGives, wheel: 4000));
+        sim.Machines.Add(Engine(SmallEngine, new(2, 1, 1), OldDrinks, 1, 1, wheel: 1600));
+        // The slide engine of the kit is for boilers five times as large; this is a small one of the same build, with its shaft at the side.
+        sim.Machines.Add(Engine(NewEngine, new(3, 2, 1), NewDrinks / 3, 3, 5, wheel: 2000));
         // Water from the street, at two bar: it fills no boiler that is under steam.
         sim.Machines.Add(PlantMachines.Around(new NetworkNodeDef(TownMain, 40, NetworkPortDef.Out(PlantKit.Water, 1) with { UpTo = 200 }), TownMain, new(1, 1, 1)));
         foreach (var kind in level.Customers.GroupBy(c => c.Type))
@@ -84,11 +85,11 @@ public static class SteamDefs
         PlantHands.AddTo(sim);
     }
 
-    /// <summary>An engine that puffs into the open: a stroke of steam at -X, turning at +X, the exhaust straight up. It wants half a bar at least and is at its best from two and a half.</summary>
-    private static MachineDef Engine(string name, Int3 size, int gives, int wheel) => PlantMachines.Around(new NetworkNodeDef(name, 2,
-        NetworkPortDef.In(PlantKit.Steam, Stroke) with { Offset = new(-1, 0, 0), From = 50, Full = 250 },
+    /// <summary>An engine that puffs into the open: a stroke of steam at -X, turning at +X, the exhaust straight up. It wants half a bar at least and is at its best from two on.</summary>
+    private static MachineDef Engine(string name, Int3 size, int strokes, int drinks, int gives, int wheel) => PlantMachines.Around(new NetworkNodeDef(name, strokes,
+        NetworkPortDef.In(PlantKit.Steam, drinks) with { Offset = new(-1, 0, 0), From = 50, Full = 180 },
         NetworkPortDef.Out(PlantKit.Rotation, gives) with { Offset = new(1, 0, 0), UpTo = 300, Flywheel = wheel },
-        NetworkPortDef.Outlet(PlantKit.Steam, Stroke) with { Offset = new(0, 1, 0) }) { UsesHeat = 2 * gives, Rises = 50, Falls = 100 }, name, size) with { HitPoints = 100 };
+        NetworkPortDef.Outlet(PlantKit.Steam, drinks) with { Offset = new(0, 1, 0) }) { UsesHeat = 2 * gives, Rises = 50, Falls = 100 }, name, size) with { HitPoints = 100 };
 
     /// <summary>
     /// What goes wrong in the yard, and how fast. A joint is strained when steam rushes into a cold pipe: then it can be heard after some five hours of the day and seen some

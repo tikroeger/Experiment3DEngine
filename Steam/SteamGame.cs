@@ -163,7 +163,7 @@ public sealed partial class SteamGame
     {
         foreach (var heater in Sim.Machines.All)
             if (heater.Entity is { Placement: EntityPlacement.Cells } e && e.Def.Name == SteamDefs.Heater && heater.Node is { } node && EngineUnder(e.Cell) is { Node: { LastCycles: > 0 } engine })
-                node.Add(0, engine.LastCycles * SteamDefs.Stroke);
+                node.Add(0, engine.LastCycles * engine.Def.Ports[2].Amount);
     }
 
     /// <summary>The engine whose exhaust comes out in this cell.</summary>
@@ -219,7 +219,7 @@ public sealed partial class SteamGame
         {
             if (got == 0) return;
             Clock.Paused = false;
-            Say($"{c.Def.Title}: there is steam! The day begins.", c.Def.Cell);
+            Say($"{c.Def.Title}: the shaft turns! The day begins.", c.Def.Cell);
         }
         bool rush = _rush == RushState.On && Rush!.Customer == c.Name;
         if (rush) (_rushWanted, _rushGot) = (_rushWanted + wanted, _rushGot + got);

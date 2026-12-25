@@ -54,7 +54,7 @@ public class SteamDayTests(ITestOutputHelper output)
         Until(game, reader, () => game.Clock.TimeOfDay >= 7 * Hour);
         Assert.Contains(news, n => n.Contains("cracks and spits"));
         Assert.True(Joint(game) >= 50);
-        Until(game, reader, () => reader.Shown[^1].Title == "Do you hear that?");
+        Until(game, reader, () => reader.Shown[^1].Title == "A hiss: do you hear it?");
         Assert.InRange(game.Clock.TimeOfDay, 10 * Hour, 12 * Hour + 1800);
         Assert.Contains("Listen! Something is not as it was.", news);
         Assert.InRange(Joint(game), 200, 499); // to be heard, and not to be seen yet
@@ -73,14 +73,14 @@ public class SteamDayTests(ITestOutputHelper output)
         var reader = new Reader(game);
         Until(game, reader, () => game.Day == 2);
         Assert.Equal(0, Joint(game));
-        Assert.DoesNotContain(reader.Shown, s => s.Title == "Do you hear that?");
+        Assert.DoesNotContain(reader.Shown, s => s.Title == "A hiss: do you hear it?");
     }
 
     [Fact]
     public void ALeakThatIsLeftAloneIsAlmostBearableOnTheFirstDay()
     {
         var game = new SteamGame();
-        var bot = new SteamBot(SteamBot.Thrifty with { Buys = [] });
+        var bot = new SteamBot(SteamBot.Thrifty with { Buys = [], Signs = ["weavers"] });
         while (game.Phase == SteamPhase.Day)
         {
             bot.Act(game);
@@ -230,7 +230,7 @@ public class SteamDayTests(ITestOutputHelper output)
         }
         var events = heard.Concat(reader.Shown.Select(s => (s.Tick, 0, s.Title))).OrderBy(e => e.Item1).ToList();
         var gaps = events.Zip(events.Skip(1), (a, b) => (Seconds: (b.Item1 - a.Item1) / 60, b)).OrderByDescending(g => g.Seconds).ToList();
-        output.WriteLine(string.Join("\n", gaps.Take(6).Select(g => $"{g.Seconds} s until day {g.b.Item2} {g.b.Item3}")));
+        output.WriteLine(string.Join("\n", gaps.Take(6).Select(g => $"{g.Seconds} s until second {g.b.Item1 / 60}, day {g.b.Item2} {g.b.Item3}")));
         Assert.True(gaps[0].Seconds <= 62, $"{gaps[0].Seconds} s in which nothing happens");
         Assert.Equal(0, alarms); // whoever follows it does not run into trouble by that
         int gone = reader.Shown.Zip(reader.Shown.Skip(1), (a, b) => b.Tick - a.Tick).Count(t => t < 60);

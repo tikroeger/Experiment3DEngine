@@ -48,8 +48,8 @@ object water_glass 8,4,9 facing=n name=glass
 object old_safety_valve 8,5,8 name=safety
 object steam_valve 10,4,7 name=main
 // Over people's heads to the old engine, and from there by shaft to the wall.
-object steam_pipe 11,4,7 facing=e length=2 sides=line
-object steam_pipe 12,1,7 up=3
+object steam_pipe 11,4,7 facing=e length=1 sides=line
+object steam_pipe 12,1,7 up=4
 object steam_trap 12,1,6 facing=n name=trap
 object small_engine 13,1,7 name=engine
 object shaft 15,1,7 facing=e length=2

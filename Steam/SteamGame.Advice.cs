@@ -159,7 +159,7 @@ public sealed partial class SteamGame
         if (shop.FirstOrDefault(s => CostOf(s) <= Purse.Free) is { } hasty)
             return new("Keep it steady", $"There is money for {hasty.Said}, but {due / 100.0:0} crowns of it are owed tonight.");
         if (shop.Count > 0) return new("Keep it steady", $"Next thing to save for: {shop[0].Title.ToLowerInvariant()}, {CostOf(shop[0])} crowns.");
-        return new("Keep it steady", Done ? "The wash-house is yours. Go on for as long as you like." : $"Serve any {Level.Goal} customers well for one whole day.");
+        return new("Keep it steady", Done ? "The yard is yours. Go on for as long as you like." : $"Serve any {Level.Goal} customers well for one whole day.");
     }
 
     /// <summary>What to think about for tomorrow, for the page of the day: what was short today, or what is new.</summary>
@@ -175,23 +175,21 @@ public sealed partial class SteamGame
     }
 
     /// <summary>Units of steam that one fire boils in a step.</summary>
-    private const int FireBoils = 9;
+    private const int FireBoils = 10;
 
-    /// <summary>About how much power the works can give all day, in the units that customers want. An engine gives twice a stroke at most.</summary>
+    /// <summary>About how much power the works can give all day, in the units that customers want.</summary>
     public int Makes
     {
         get
         {
-            int steam = 10 * FireBoils * Of("firebox").Count(m => !m.Broken), before = steam;
+            int steam = FireBoils * Of("firebox").Count(m => !m.Broken), power = 0;
             if (Of(SteamDefs.Heater).Any(m => !m.Broken)) steam = steam * 6 / 5;
-            int power = 0;
-            foreach (var (engine, gives) in new[] { (SteamDefs.NewEngine, SteamDefs.NewGives), (SteamDefs.SmallEngine, SteamDefs.OldGives) })
-                foreach (var _ in Of(engine).Where(m => !m.Broken))
-                {
-                    int drinks = Math.Min(steam, 20 * SteamDefs.Stroke);
-                    (steam, power) = (steam - drinks, power + drinks * gives / SteamDefs.Stroke);
-                }
-            return power / 10;
+            if (Of(SteamDefs.NewEngine).Any(m => !m.Broken))
+            {
+                int drinks = Math.Min(steam, SteamDefs.NewDrinks);
+                (steam, power) = (steam - drinks, drinks * 5 / 3);
+            }
+            return power + (Of(SteamDefs.SmallEngine).Any(m => !m.Broken) ? Math.Min(steam, SteamDefs.OldDrinks) : 0);
         }
     }
 
@@ -200,7 +198,7 @@ public sealed partial class SteamGame
     private bool HasRoom(Customer c) => Peak(c) <= Makes;
 
     /// <summary>An old engine that only drinks steam, because a new one can do it all alone.</summary>
-    private Entity? Rests() => Of(SteamDefs.NewEngine).Any(m => m is { Broken: false, Node.LastCycles: > 0 }) && Peak() <= 2 * SteamDefs.NewGives
+    private Entity? Rests() => Of(SteamDefs.NewEngine).Any(m => m is { Broken: false, Node.LastCycles: > 0 }) && Peak() <= SteamDefs.NewDrinks * 5 / 3
         ? Of(SteamDefs.SmallEngine).FirstOrDefault(m => m is { Broken: false, Node.Opening: > 0 })?.Entity : null;
 
     /// <summary>The first time a fault is to be heard it is taught: what to listen for, and where. Whoever has cured one is only told its name.</summary>
@@ -212,14 +210,14 @@ public sealed partial class SteamGame
             if (InCare(thing)) return new(fault.Name == Joint ? "Ada tightens the joint" : "Ada oils the bearing", "A moment.", thing.Cell);
             if (fault.Name == Bearing)
                 return SeesToBearings ? null
-                    : new(known ? "The bearing is dry again" : "Do you hear that?", (known ? "" : $"A chirp, once in every turn: a bearing of the {SteamDefs.Title(thing.Def.Name)} has run dry. Click the engine to put your ear to it. ") + (seen ? "It smokes already, and will seize. Oil it now." : "It wants oil, and can be oiled while it turns."),
+                    : new(known ? "The bearing is dry again" : "A chirp: do you hear it?", (known ? "" : $"A chirp, once in every turn: a bearing of the {SteamDefs.Title(thing.Def.Name)} has run dry. Click the engine to put your ear to it. ") + (seen ? "It smokes already, and will seize. Oil it now." : "It wants oil, and can be oiled while it turns."),
                         thing.Cell, () => Care(thing, Bearing), seen, Act: "Oil it");
             if (fault.Name != Joint) continue;
             bool idle = Quiet, bad = fault.Value > 800;
             string what = known ? "The joint behind the main valve leaks again." : "A thin hiss that does not stop: the joint behind the main valve leaks. It was strained by the cold start.";
             if (Sim.Machines.Of(thing)?.Node is { Opening: > 0 })
             {
-                if (!idle && !bad) { if (Knows(Joint)) continue; return new("Do you hear that?", what + " It costs a little steam, and more every hour. It can only be tightened with the valve shut and the pipe empty: a good job for the noon break.", thing.Cell, () => Listen(thing), Act: "Put an ear to it"); }
+                if (!idle && !bad) { if (Knows(Joint)) continue; return new("A hiss: do you hear it?", what + " It costs a little steam, and more every hour. It can only be tightened with the valve shut and the pipe empty: a good job for the noon break.", thing.Cell, () => Listen(thing), Act: "Put an ear to it"); }
                 return new("Tighten the joint", (known ? "" : what + " ") + (_customers.Any(c => c.Open && !c.Away) ? "Hardly anybody wants power just now. " : "Nobody wants power just now. ") + "Shut the main valve; the pipe is empty in a quarter of a minute.", thing.Cell, () => SetOpening(thing, 0), Act: "Shut the valve");
             }
             return WhyNotCare(thing, fault.Def) == NotEmpty ? new("The pipe empties", $"Still {Leaking(thing, fault.Def) / 100.0:0.0} bar in it. Under {(fault.Def.MendBelow + 10) / 100.0:0.0} the joint can be tightened.", thing.Cell)
