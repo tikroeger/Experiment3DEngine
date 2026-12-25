@@ -423,6 +423,7 @@ public sealed partial class NetworkSim
             case NetworkQuantity.Temperature: return net.Fluid != null ? (int)Math.Floor(PhaseOf(net).Units / (double)World.TemperatureScale) : 0;
             case NetworkQuantity.Satisfied: return Stats(net).Satisfied;
             case NetworkQuantity.Flow: return (int)Math.Min(net.Delivered, int.MaxValue);
+            case NetworkQuantity.Draught: return DraughtOn(net);
         }
         TryGetState(net.Id, out var state);
         return quantity switch { NetworkQuantity.Speed => state.Speed, NetworkQuantity.Level => state.Level, _ => state.Strain };

@@ -68,6 +68,47 @@ public static class PlantKit
     public static NetworkNodeDef ElectricHeater(string name = "electric_heater") =>
         new(name, 10, NetworkPortDef.In(Power, 1), NetworkPortDef.Out(Heat, 5) with { UpTo = 95 });
 
+    // ---- fires that need a flue; for AddDraughtTo ----
+
+    /// <summary>What <see cref="Flue"/> holds: hot gas, of which only the heat counts.</summary>
+    public static readonly SubstanceDef FlueGas = new("flue_gas", "flue_tar", "flue_gas");
+    /// <summary>A brick flue from a fire to its chimney. It takes half a minute to get warm, and until then it hardly draws.</summary>
+    public static readonly NetworkKindDef Flue = new("flue", "flue_gas") { Substance = "flue_gas", IsFlue = true, VolumePerCell = 100, Shell = 25, HeatLoss = 1, LeakRate = 1500, StandsBlast = 250 };
+
+    /// <summary>
+    /// A furnace: a <see cref="Firebox"/> that burns well only on a <see cref="Flue"/>, which leads off at the back. The coal has more heat than that of a firebox, of which
+    /// nearly three quarters get to the boiler if it has the right air, and as much as there. Its opening is its own damper; how hard the flue draws is a matter of the chimney.
+    /// </summary>
+    public static NetworkNodeDef Furnace(string name = "furnace", string fuel = "coal", string? ash = "ash", string? smoke = "smoke", int heatPerFuel = 5500)
+    {
+        var plain = Firebox(name, fuel, ash, smoke, heatPerFuel);
+        var ports = plain.Ports.Select(p => p.Medium == smoke && p.World ? p with { Offset = new(0, 1, -1) } : p)
+            .Append(NetworkPortDef.Out(Heat, 1) with { Kind = Flue.Name, Offset = new(0, 0, 1), Capacity = 4 * 2 * heatPerFuel, MaxRate = Math.Max(1, heatPerFuel / 10) }).ToArray();
+        return new(name, 1, ports) { Period = plain.Period, Rises = plain.Rises, Falls = plain.Falls, Fire = new(1, ports.Length - 1, smoke == null ? -1 : ports.Length - 2) };
+    }
+
+    /// <summary>A chimney at the end of a flue, which comes from the left. Its opening is the damper that all its fires share.</summary>
+    public static NetworkNodeDef Chimney(string name, int height, int draws) =>
+        new(name, 0, NetworkPortDef.In(Heat, 1) with { Kind = Flue.Name, Offset = new(-1, 0, 0) }) { Chimney = new(0) { Height = height, Draws = draws } };
+
+    /// <summary>A fan beside a flue, on its left: it helps the chimney, also a cold one. By a shaft or a wire in its cell.</summary>
+    public static NetworkNodeDef FlueFan(string name = "flue_fan", string drive = Rotation, int maxCycles = 2, int pulls = 150) =>
+        new(name, maxCycles, NetworkPortDef.In(drive, 1), NetworkPortDef.In(Heat, 1) with { Kind = Flue.Name, Offset = new(-1, 0, 0) }) { Rises = 30, Falls = 50, Chimney = new(1) { Pulls = pulls } };
+
+    /// <summary>A steam jet in the foot of the chimney: simple, strong, and hungry for steam, which comes from in front.</summary>
+    public static NetworkNodeDef SteamJet(string name = "steam_jet", int maxCycles = 1, int pulls = 150) =>
+        new(name, maxCycles, NetworkPortDef.In(Steam, 1) with { Offset = new(0, 0, -1), From = 50 }, NetworkPortDef.In(Heat, 1) with { Kind = Flue.Name, Offset = new(-1, 0, 0) }) { Rises = 10, Falls = 10, Chimney = new(1) { Pulls = pulls } };
+
+    /// <summary>
+    /// An economiser: iron tubes in the flue on its left that warm the feed water in the pipe on its right. Coal for nothing, but the chimney gets colder and draws less.
+    /// </summary>
+    public static NetworkNodeDef Economiser(string name = "economiser", int rate = 25) =>
+        new(name, 0, NetworkPortDef.Through(Heat, new(-1, 0, 0)) with { Kind = Flue.Name }, NetworkPortDef.Through(Heat, new(1, 0, 0)) with { Kind = WaterPipe.Name }) { Link = new(rate) { OneWay = true, Holds = 95 } };
+
+    /// <summary>A superheater: the same for the steam in the pipe on its right, so that it comes hot and dry to the engine.</summary>
+    public static NetworkNodeDef Superheater(string name = "superheater", int rate = 25) =>
+        new(name, 0, NetworkPortDef.Through(Heat, new(-1, 0, 0)) with { Kind = Flue.Name }, NetworkPortDef.Through(Heat, new(1, 0, 0)) with { Kind = SteamPipe.Name }) { Link = new(rate) { OneWay = true, Holds = 330 } };
+
     // ---- turning steam into work ----
 
     /// <summary>
@@ -238,6 +279,23 @@ public static class PlantKit
         foreach (var machine in CondensingMachines)
             if (!catalog.TryNode(machine.Name, out _)) catalog.AddNode(machine);
     }
+
+    /// <summary>Adds what a plant with real fires needs, on top of <see cref="AddTo"/>: the <see cref="Flue"/> and the <see cref="DraughtMachines"/>. By itself for the same reason.</summary>
+    public static void AddDraughtTo(NetworkCatalog catalog)
+    {
+        AddTo(catalog);
+        if (!catalog.HasSubstance(FlueGas.Name)) catalog.AddSubstance(FlueGas);
+        if (!catalog.TryKindId(Flue.Name, out _)) catalog.AddKind(Flue);
+        foreach (var machine in DraughtMachines)
+            if (!catalog.TryNode(machine.Name, out _)) catalog.AddNode(machine);
+    }
+
+    /// <summary>The machines <see cref="AddDraughtTo"/> adds. A short chimney serves one furnace, a chimney four to six, a tall one twenty.</summary>
+    public static readonly IReadOnlyList<NetworkNodeDef> DraughtMachines = new[]
+    {
+        Furnace(), Chimney("short_chimney", 4, 6_400), Chimney("chimney", 9, 16_000), Chimney("tall_chimney", 16, 40_000),
+        FlueFan(), FlueFan("electric_flue_fan", Power), SteamJet(), Economiser(), Superheater(),
+    };
 
     /// <summary>The machines <see cref="AddCondensingTo"/> adds.</summary>
     public static readonly IReadOnlyList<NetworkNodeDef> CondensingMachines = new[]
