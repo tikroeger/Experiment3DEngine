@@ -707,9 +707,15 @@ public sealed partial class NpcDirector
                     if (WithoutGone(noise) is not { } still) break;
                     noise = still;
                     (_sounding, _heardBy) = ((noise, stamp), i + 1);
-                    var ear = brain.Agent.Cell + Int3.Up;
-                    double loud = _sound.At(Sim.World, source, noise.Loudness, ear, SoundSettings);
-                    if (loud > brain.Senses.HearingThreshold) Deliver(brain, noise, loud, told && brain.Agent.Id == only![0]);
+                    // Told before the game was saved, and only to take note: how loud it was has been settled,
+                    // and the handler that saved may have moved it out of earshot.
+                    if (told && brain.Agent.Id == only![0]) Deliver(brain, noise, 0, told: true);
+                    else
+                    {
+                        var ear = brain.Agent.Cell + Int3.Up;
+                        double loud = _sound.At(Sim.World, source, noise.Loudness, ear, SoundSettings);
+                        if (loud > brain.Senses.HearingThreshold) Deliver(brain, noise, loud, told: false);
+                    }
                     if (world != _world) return; // a handler loaded a file
                 }
             }
