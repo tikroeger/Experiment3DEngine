@@ -166,6 +166,30 @@ public partial class TombMain
         Expect(_game.Party.All(w => w.Running), "the button does not make them run");
         await Press(Key.R);
         Expect(!_game.Party.Any(w => w.Running), "R does not make them walk again");
+        var day = _game;
+        await Press(Key.F8);
+        Expect(_game == day && !Covered, "F8 begins again without asking");
+        await Press(Key.F8);
+        Expect(_game != day && _hud.SheetShown, "F8 twice does not begin again");
+        await ClickButton("Begin");
+    }
+
+    /// <summary>The last page: it comes back after the help, tells of a save that cannot be loaded, and begins again at one key.</summary>
+    private async Task TryTheEnd()
+    {
+        Expect(_hud.EndShown, "nothing says that it is won");
+        await Press(Key.Escape);
+        await ClickButton("Help");
+        Expect(_hud.SheetShown && !_hud.EndShown, "no help at the end");
+        await ClickButton("Go on");
+        Expect(_hud.EndShown, "the last page did not come back after the help");
+        using (var file = Godot.FileAccess.Open(ScriptSave, Godot.FileAccess.ModeFlags.Write)) file.StoreString("not a save");
+        await ClickButton("Load the last save");
+        await Shot("bad-save");
+        Expect(_hud.EndShown && _hud.Says, "nobody sees why the save cannot be loaded");
+        var day = _game;
+        await Press(Key.F8);
+        Expect(_game != day && !_game.Over && _hud.SheetShown, "F8 at the end does not begin again");
     }
 
     private async Task LookAt(int x, int z, float zoom = 14)
@@ -343,5 +367,6 @@ public partial class TombMain
         await Frames(10);
         await Shot("won");
         Expect(_game.Result!.Won && _game.Wounds == 0, "the day did not go well");
+        await TryTheEnd();
     }
 }

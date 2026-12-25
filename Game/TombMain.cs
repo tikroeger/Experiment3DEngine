@@ -163,7 +163,7 @@ public partial class TombMain : Node3D
 
     private void StartAgain()
     {
-        _endShown = false;
+        _againUntil = 0;
         Begin();
         _hud.ShowIntro();
     }
@@ -234,16 +234,10 @@ public partial class TombMain : Node3D
         }
         UpdateHover();
         PointAtGoal();
-        if (_game.Over && !_hud.SheetShown && !_endShown)
-        {
-            _endShown = true;
-            _hud.ShowEnd(canLoad: Godot.FileAccess.FileExists(_savePath));
-        }
-        if (!_game.Over) _endShown = false;
+        // Also when the help was read in between: the last page comes back.
+        if (_game.Over && !_hud.SheetShown) _hud.ShowEnd(canLoad: Godot.FileAccess.FileExists(_savePath));
         RunAutomation();
     }
-
-    private bool _endShown;
 
     /// <summary>A golden arrow over what the advice is about, as long as advice is shown.</summary>
     private void PointAtGoal()

@@ -35,8 +35,12 @@ public sealed partial class TombHud : Control
     public event Action? Again, LoadAsked;
     /// <summary>The line said last, for scripts.</summary>
     public string LastSaid { get; private set; } = "";
+    /// <summary>Is a line on show that can be read?</summary>
+    public bool Says => _toast.Visible;
     /// <summary>A sheet lies over the game, which waits.</summary>
     public bool SheetShown => _sheet.Visible;
+    /// <summary>The sheet on show is the one for the end.</summary>
+    public bool EndShown { get; private set; }
 
     public static TombHud Create(TombGame game)
     {
@@ -67,10 +71,10 @@ public sealed partial class TombHud : Control
             _cards.Add(card);
         }
         AddChild(ActionBar.Create(Actions));
-        AddChild(_toast = Toast.Create(Ui.Margin + DayBar.Tall + Ui.Gap));
         (_hintBox, _hint) = Ui.TextBox(0, 9);
         AddChild(_hintBox);
         AddChild(_sheet = Sheet.Create());
+        AddChild(_toast = Toast.Create(Ui.Margin + DayBar.Tall + Ui.Gap));
     }
 
     public void Say(string text) => _toast.Say(LastSaid = text);
@@ -94,7 +98,11 @@ public sealed partial class TombHud : Control
 
     // ---- sheets ----
 
-    public void CloseSheet() => _sheet.Close();
+    public void CloseSheet()
+    {
+        EndShown = false;
+        _sheet.Close();
+    }
 
     private static string Strong(Color color, string text) => Ui.Tint(color, $"[b]{text}[/b]");
 
@@ -109,6 +117,7 @@ public sealed partial class TombHud : Control
 
     public void ShowHelp()
     {
+        EndShown = false;
         string Row(string key, string what) => $"[cell]{Ui.Key(key)}    [/cell][cell]{what}      [/cell]";
         _sheet.Show("Help",
             "[b]Click[/b] to walk, or to do what the words beside the mouse say. [b]Right click[/b] for everything that can be done there; on a person, to hand things over.\n\n"
@@ -146,13 +155,15 @@ public sealed partial class TombHud : Control
         var answers = new List<(string, string, Action)> { ("Play again", "rotate-ccw", () => Again?.Invoke()) };
         if (canLoad) answers.Add(("Load the last save", "folder-open", () => LoadAsked?.Invoke()));
         _sheet.Show(r.Won ? "Home before dark" : "The tomb keeps it", text, 620, answers.ToArray());
+        EndShown = true;
     }
 
     // ---- per frame ----
 
     public override void _Process(double delta)
     {
-        _toast.Muted = SheetShown;
+        // At the end there is still something to say about loading, and the page leaves room for it.
+        _toast.Muted = SheetShown && !EndShown;
         UpdateGoals();
         _day.QueueRedraw();
         foreach (var card in _cards) card.Tick(delta);

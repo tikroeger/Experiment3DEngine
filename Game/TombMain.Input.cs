@@ -9,6 +9,7 @@ using Tomb;
 public partial class TombMain
 {
     private Vector2 _mouse;
+    private ulong _againUntil;
 
     private Explorer? Leader => _selected.Count == 0 ? null : _game.Party[_selected.Min()];
     private IEnumerable<Explorer> Chosen => _game.Up.Where(w => _selected.Contains(w.Index));
@@ -175,18 +176,15 @@ public partial class TombMain
     private void KeyPressed(InputEventKey key)
     {
         if (_pause.KeyPressed(key.Keycode)) return;
-        switch (key.Keycode)
+        if (key.Keycode == Key.F9)
         {
-            case Key.F8 or Key.R when _game.Over || key.Keycode == Key.F8:
-                StartAgain();
-                return;
-            case Key.F9:
-                QuickLoad();
-                return;
+            QuickLoad();
+            return;
         }
-        if (_game.Over)
+        if (_hud.EndShown)
         {
-            if (key.Keycode == Key.Escape) _pause.Pause();
+            if (key.Keycode is Key.Enter or Key.KpEnter or Key.F8 or Key.R) StartAgain();
+            else if (key.Keycode is Key.Escape or Key.P) _pause.Pause();
             return;
         }
         if (_hud.SheetShown)
@@ -219,6 +217,14 @@ public partial class TombMain
                 break;
             case Key.F5:
                 QuickSave();
+                break;
+            // It lies between saving and loading: once more to be sure.
+            case Key.F8 when Time.GetTicksMsec() > _againUntil:
+                _againUntil = Time.GetTicksMsec() + 4000;
+                _hud.Say("Begin the day again? F8 once more.");
+                break;
+            case Key.F8:
+                StartAgain();
                 break;
             case Key.H or Key.F1:
                 _hud.ShowHelp();
