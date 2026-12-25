@@ -180,6 +180,62 @@ public class TempleTests(Xunit.Abstractions.ITestOutputHelper output)
         Until(game, () => game.Won, 20, "the end");
     }
 
+    /// <summary>One got out, the other was caught and lies behind the slab: with the gate open and with it shut there is a way back, and it is told.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Who_is_shut_in_alone_can_be_fetched_from_outside(bool gateOpen)
+    {
+        var game = New();
+        var sim = game.Sim;
+        var (ilka, oren) = (game.Party[0], game.Party[1]);
+        // As it stands once both have come that far: the hole is filled and the bridge is up.
+        sim.Teleport(ilka.Agent, new(20, 3, 9));
+        Assert.True(sim.OrderThrow(ilka.Agent, game.StoneOf(ilka)!, new Int3(18, 3, 10)));
+        Until(game, () => game.Find("boulder") == null, 30, "the hole filled");
+        sim.Teleport(ilka.Agent, new(28, 3, 17));
+        Use(game, 0, "bridge_lever", VerbNames.Toggle);
+        sim.Teleport(ilka.Agent, new(29, 3, 9));
+        sim.Teleport(oren.Agent, new(32, 3, 10));
+        if (!gateOpen)
+        {
+            Use(game, 1, "gate_lever", VerbNames.Toggle);
+            Go(game, 1, new(36, 3, 9));
+        }
+        Use(game, 0, "idol", VerbNames.Take);
+        Until(game, () => sim.Traps.Find("curse")!.Fired == 1, 2, "the spring");
+        if (gateOpen)
+        {
+            Use(game, 1, "gate_lever", VerbNames.Toggle);
+            Go(game, 1, new(36, 3, 9));
+        }
+        Go(game, 0, new(29, 3, 8)); // not in line with the gate, or the wall would only push Ilka out
+        Until(game, () => ilka.Down, 60, "the wall");
+        Until(game, () => !ilka.Down && !game.WallIsOut && sim.Traps.Find("curse")!.State != TrapState.Acting, 120, "Ilka up, the wall at home");
+        Step(game);
+        Assert.Equal(gateOpen, game.Find("east_gate")!.IsOpen);
+        if (!gateOpen) Assert.False(sim.OrderMove(ilka.Agent, new(27, 3, 12))); // with the gate open there would be the long way round
+        Assert.Contains(gateOpen ? "lever beside the doorway" : "round the temple", game.Advice());
+        if (gateOpen) Use(game, 1, "slab_lever", VerbNames.Toggle);
+        else
+        {
+            // Round the temple and through all of it once more.
+            Go(game, 1, new(3, 3, 5), 60);
+            Go(game, 1, new(15, 3, 5), 60);
+            PassSpikes(game, 1, new(29, 3, 18));
+            Until(game, () => sim.World.IsFullSolid(new(27, 6, 13)), 10, "the slab");
+            Go(game, 0, new(27, 3, 12));
+            Use(game, 0, "slab_lever", VerbNames.Toggle);
+        }
+        Until(game, () => sim.World.IsFullSolid(new(27, 6, 13)), 10, "the slab");
+        Go(game, 0, new(29, 3, 9));
+        if (game.Find("idol")!.Placement == EntityPlacement.Cells) Use(game, 0, "idol", VerbNames.Take);
+        if (!gateOpen) Use(game, 0, "gate_lever", VerbNames.Toggle);
+        Go(game, 0, new(36, 3, 9));
+        Go(game, 1, new(36, 3, 10), 60);
+        Until(game, () => game.Won, 20, "the end");
+    }
+
     [Fact]
     public void A_save_in_front_of_the_boulder_goes_on_the_same()
     {

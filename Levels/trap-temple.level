@@ -170,6 +170,7 @@ end
 
 box g 22,3,7..22,6,12
 object pedestal 27,3,9 name=pedestal holds=idol holds.1.name=idol
+marker pedestal 27,3,9
 object brazier 33,3,7
 object switch 33,3,11 face=e name=gate_lever
 object gate 34,3,9 face=w name=east_gate locked=true

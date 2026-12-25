@@ -155,6 +155,13 @@ public sealed class TempleGame
         foreach (var who in Party)
             if (who.Down && Sim.Tick >= who.Until) ComeRound(who);
         if (Sim.Tick % 30 != 0) return;
+        // The wall would push the pedestal into the open gate, and nobody would get through there ever again.
+        if (Find(Pedestal) is { } pedestal && WallIsOut && pedestal.Cell != World.Markers["pedestal"].Cell)
+        {
+            foreach (var inside in World.Entities.ContentsOf(pedestal).ToArray()) World.Entities.Unplace(inside);
+            World.Entities.Remove(pedestal);
+            Said?.Invoke("The pedestal breaks to pieces in front of the wall.");
+        }
         // Wherever it was lost, without it there would be no end.
         var middle = World.Markers["camp.5"].Cell;
         if (Find(Idol) is { Placement: EntityPlacement.None } idol && Sim.Flights.Of(idol) == null && !WallIsOut && Nav.IsStandable(World, middle, ignoreFill: true))
@@ -278,20 +285,35 @@ public sealed class TempleGame
         {
             bool gate = Find("east_gate")?.IsOpen == true;
             bool carried = Party.Any(w => World.Entities.HeldBy(w.Agent).Any(e => e.Def.Name == Idol));
-            if (last == Part.Out && !carried) return "Both are out, but the idol is not. Somebody has to go back for it.";
-            if (gate) return first == Part.Out && up.Length == 2 ? $"{up[0].Name} is still in there. Out through the gate!" : "The gate is open. Out with both of them, and with the idol!";
-            if (WallIsOut && first < Part.Idol) return "The wall has closed on the room of the idol. It goes back by itself: wait for it here.";
-            if (WallIsOut || Named("curse").State == TrapState.Acting) return "The wall is closing in! Pull the lever beside the gate in the east, then out.";
-            if (!carried) return "The wall has gone back. Fetch the idol, and pull the lever beside the gate. Stepping on the plate lifts the slab again.";
-            return "The lever beside the gate in the east opens the way out. Stepping on the plate lifts the slab again.";
+            if (last == Part.Out && up.Length == 2 && !carried) return "Both are out, but the idol is not. Somebody has to go back for it.";
+            var inRoom = up.Where(w => PartOf(w.Agent.Cell) == Part.Idol).ToArray();
+            if (WallIsOut || Named("curse").State == TrapState.Acting)
+            {
+                if (inRoom.Length == 0) return "The wall has closed on the room of the idol. It goes back by itself: wait until it has.";
+                return gate ? "The gate is open. Out, before the wall is there!" : "The wall is closing in! Pull the lever beside the gate in the east, then out.";
+            }
+            // The slab came down when the spring snapped: whoever is behind it needs somebody on the plate, or at the lever inside.
+            var shut = up.Where(w => PartOf(w.Agent.Cell) < Part.Idol).ToArray();
+            if (shut.Length > 0 && !IsOn("slab_lever"))
+            {
+                if (shut.Length == 2) return "The wall has gone back, but the slab is down again. One steps on the plate, the other goes under it and pulls the lever beside the doorway.";
+                string alone = shut[0].Name;
+                if (up.FirstOrDefault(w => w != shut[0]) is not { } other) return "The wall has gone back. In a moment there are two of them again.";
+                if (inRoom.Length > 0 || gate) return $"The stone slab came down in front of {alone}. {other.Name} can pull the lever beside the doorway in the room of the idol: that lifts it.";
+                return $"{other.Name} is outside, and the gate is shut. Once round the temple in the south and in again at the west: it takes two to get past the slab.";
+            }
+            if (!carried) return "The wall has gone back. Fetch the idol, then out through the gate; the lever beside it opens it.";
+            if (gate) return first == Part.Out && last < Part.Out ? $"{up[0].Name} is still in there. Out through the gate!" : "The gate is open. Out with both of them, and with the idol!";
+            return "The lever beside the gate in the east opens the way out.";
         }
         var (darts, boulder) = (Named("darts"), Named("boulder"));
         if (first > Part.Corridor && last <= Part.Corridor && Find(Boulder) != null)
-            return $"{up[0].Name} does not get over the hole in the corridor. The boulder at the top of the stairs would fill it: look for what sets it rolling (F).";
+            return $"{up[0].Name} does not get over the hole in the corridor. The boulder at the top of the stairs would fill it: "
+                + (Known(boulder) ? "a stone thrown at the wire sets it rolling (T)." : "look for what sets it rolling (F).");
         switch (first)
         {
             case Part.Before:
-                return "In between the two stone jackals: click on the ground inside, and Ilka walks there.";
+                return "The way in is between the two stone jackals. Click on the ground there, and Ilka walks to it.";
             case Part.Hall when OnMyWay(darts) && !Known(darts):
                 return "The hall looks too empty. Before anybody walks on: choose Ilka (1) and let her look for traps (F).";
             case Part.Hall when OnMyWay(darts) && up.Any(w => w.Agent.Cell.X <= 10):
@@ -305,7 +327,9 @@ public sealed class TempleGame
             case Part.Corridor when !Known(boulder):
                 return "A boulder at the top of the stairs, a hole at the bottom of the corridor. What would set it rolling? Look for traps (F).";
             case Part.Corridor when boulder.Fired == 0:
-                return "A stone can do what a foot should not: step into the niche beside the wire, then T, and click on the wire.";
+                return up.Count(w => PartOf(w.Agent.Cell) == Part.Corridor) > 1
+                    ? "The boulder will come down here, and the niche beside the wire holds only one. Send the other back to the spikes first."
+                    : "A stone can do what a foot should not: step into the niche beside the wire, then T, and click on the wire.";
             case Part.Corridor or Part.Pit:
                 return "The gap is too wide for Oren. Ilka can leap: choose Ilka (1) and click on the ground on the far side.";
             case Part.Behind when !IsOn("bridge_lever") && last < Part.Behind:
