@@ -48,6 +48,16 @@ public partial class IsoCamera : Camera3D
     {
         float dt = (float)delta;
 
+        if (!Scripted.Runs) FollowKeys(dt);
+        Size = Mathf.Lerp(Size, SizeGoal, 1f - Mathf.Exp(-14f * dt));
+        _targetSmooth = _targetSmooth.Lerp(Target, 1f - Mathf.Exp(-18f * dt));
+        if ((_measureIn -= delta) <= 0) MeasureScene();
+        UpdateTransform();
+    }
+
+    /// <summary>The keys that are held down; they are asked and do not come as events, so nobody can keep them from it.</summary>
+    private void FollowKeys(float dt)
+    {
         var move = Vector2.Zero;
         if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) move.Y -= 1;
         if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) move.Y += 1;
@@ -59,15 +69,11 @@ public partial class IsoCamera : Camera3D
         if (Input.IsKeyPressed(Key.E)) Yaw += 100f * dt;
         if (Input.IsKeyPressed(Key.Z)) Orbit(0, 50f * dt);
         if (Input.IsKeyPressed(Key.X)) Orbit(0, -50f * dt);
-
-        Size = Mathf.Lerp(Size, SizeGoal, 1f - Mathf.Exp(-14f * dt));
-        _targetSmooth = _targetSmooth.Lerp(Target, 1f - Mathf.Exp(-18f * dt));
-        if ((_measureIn -= delta) <= 0) MeasureScene();
-        UpdateTransform();
     }
 
     public override void _UnhandledInput(InputEvent e)
     {
+        if (Scripted.Foreign(e)) return;
         switch (e)
         {
             case InputEventMouseButton { Pressed: true } button:

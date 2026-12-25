@@ -446,7 +446,7 @@ public static class LevelReader
 
         private void ParseMaterial(List<Token> toks)
         {
-            const string usage = "material <name> [kind=solid|granular|liquid|gas] [color=<r>,<g>,<b>] [destructible=true|false] [repose=0..255] [wade=0..255] [conductivity=0..127] [drain=0..255]";
+            const string usage = "material <name> [kind=solid|granular|liquid|gas] [color=<r>,<g>,<b>] [destructible=true|false] [repose=0..255] [wade=0..255] [conductivity=0..127] [drain=0..255] [grated=true|false] [sifts=true|false]";
             if (toks.Count < 3) throw ErrorAtEnd($"expected '{usage}'");
             string name = toks[1].Text;
             if (name.Length == 0) throw Error(toks[1], "a material needs a name");
@@ -454,7 +454,7 @@ public static class LevelReader
             if (exists && id == MaterialTable.Air) throw Error(toks[1], "'air' cannot be changed");
             MaterialKind? kind = null;
             (float R, float G, float B)? color = null;
-            bool? destructible = null;
+            bool? destructible = null, grated = null, sifts = null;
             byte? repose = null, wade = null, conductivity = null, drain = null;
             int? insulation = null;
             foreach (var (key, value, t) in Pairs(null, toks, 2, usage))
@@ -478,8 +478,10 @@ public static class LevelReader
                         color = (c[0], c[1], c[2]);
                         break;
                     case "destructible":
-                        destructible = value switch { "true" => true, "false" => false, _ => throw Error(t, $"expected destructible=true or destructible=false, found '{value}'") };
+                        destructible = YesOrNo(t, value);
                         break;
+                    case "grated": grated = YesOrNo(t, value); break;
+                    case "sifts": sifts = YesOrNo(t, value); break;
                     case "repose": repose = ByteOf(t, value, 255); break;
                     case "wade": wade = ByteOf(t, value, 255); break;
                     case "drain": drain = ByteOf(t, value, 255); break;
@@ -489,7 +491,7 @@ public static class LevelReader
                             ? times : throw Error(t, $"expected insulation=<whole number from 1 to {ThermalSim.MaxInsulation}>, found '{value}'");
                         break;
                     default:
-                        throw Error(t, $"unknown material setting '{key}'; expected kind, color, destructible, repose, wade, conductivity, insulation or drain");
+                        throw Error(t, $"unknown material setting '{key}'; expected kind, color, destructible, repose, wade, conductivity, insulation, drain, grated or sifts");
                 }
             }
 
@@ -513,9 +515,14 @@ public static class LevelReader
             if (drain is { } dr) def = def with { Drain = dr };
             if (conductivity is { } cd) def = def with { Conductivity = cd };
             if (insulation is { } ins) def = def with { Insulation = ins };
+            if (grated is { } g) def = g && def.Kind != MaterialKind.Solid ? throw Error(toks[1], $"material '{name}' is no solid, so it cannot be grated") : def with { Grated = g };
+            if (sifts is { } sf) def = sf && def.Kind != MaterialKind.Granular ? throw Error(toks[1], $"material '{name}' is not granular, so it cannot sift") : def with { Sifts = sf };
             if (exists) _shared.Override(def);
             else _shared.Add(def);
         }
+
+        private bool YesOrNo(Token t, string value) =>
+            value switch { "true" => true, "false" => false, _ => throw Error(t, $"expected {t.Key}=true or {t.Key}=false, found '{value}'") };
 
         private byte ByteOf(Token t, string value, int max)
         {

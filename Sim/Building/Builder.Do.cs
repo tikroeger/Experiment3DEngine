@@ -234,6 +234,7 @@ public sealed partial class Builder
             return new BuildCheck(Array.Empty<BuildItem>(), Array.Empty<Reason>()) { First = BuildReason.NothingThere };
         var order = new BuildOrder(thing.Item with { Cell = cell, Rotation = rotation & 3 }) { Player = player, By = by };
         var check = Check(order, out _, entity);
+        if (check.Ok && entity.Def.Climb != null && _sim.AnybodyOn(entity)) check.First = BuildReason.AgentInTheWay;
         if (check.Ok && by != null && _sim.WhyNotPay(by, PointsFor(thing.Def)) is { IsNone: false } not) check.First = not;
         return check;
     }
@@ -297,7 +298,8 @@ public sealed partial class Builder
         if (!StillThere(thing)) return BuildReason.NothingThere;
         var k = _known[thing.Def.Name];
         if (by != null && !CellsOf(k, thing.Item).Exists(c => Math.Max(Math.Max(Math.Abs(c.X - by.Cell.X), Math.Abs(c.Z - by.Cell.Z)), Math.Abs(c.Y - by.Cell.Y)) <= Reach)) return Reason.OutOfReach;
-        return k.Def.IsPiece ? BuildReason.Of(_sim.Structure.CanRemove(PieceOf(k.Def.Form, thing.Item), asPlan ? BuildFlags.IgnoreAgents : BuildFlags.None)) : Reason.None;
+        return k.Def.IsPiece ? BuildReason.Of(_sim.Structure.CanRemove(PieceOf(k.Def.Form, thing.Item), asPlan ? BuildFlags.IgnoreAgents : BuildFlags.None))
+            : !asPlan && thing.Entity is { Def.Climb: not null } ladder && _sim.AnybodyOn(ladder) ? BuildReason.AgentInTheWay : Reason.None;
     }
 
     private bool StillThere(BuiltThing thing) =>
@@ -392,11 +394,23 @@ public sealed partial class Builder
         var again = steps.Where(d => d.Kind == DeedKind.TookDown && _known.ContainsKey(d.Item.Def)).ToList();
         var along = new Along();
         var free = new BuildOrder(Array.Empty<BuildItem>()) { Player = player };
-        foreach (int i in Sequence(again.Select(d => d.Item).ToArray()))
+        var left = Sequence(again.Select(d => d.Item).ToArray()).ToList();
+        while (left.Count > 0)
         {
-            var k = _known[again[i].Item.Def];
-            if (WhyNot(k, again[i].Item, free, along) is { IsNone: false } why) return why;
-            Put(k, again[i].Item, along);
+            // A piece of a ladder may hang on one that comes after it: those that nothing holds yet are looked at once more.
+            int before = left.Count;
+            Reason not = Reason.None, unheld = Reason.None;
+            left.RemoveAll(i =>
+            {
+                var k = _known[again[i].Item.Def];
+                var why = WhyNot(k, again[i].Item, free, along);
+                if (why.IsNone) Put(k, again[i].Item, along);
+                else if (k.Entity?.Climb != null && why == BuildReason.Unsupported) unheld = why;
+                else if (not.IsNone) not = why;
+                return why.IsNone;
+            });
+            if (!not.IsNone) return not;
+            if (left.Count == before) return unheld;
         }
         if (_sim.Structure.Enabled)
             foreach (var d in again)

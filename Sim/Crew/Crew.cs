@@ -404,6 +404,11 @@ public sealed partial class Crew
         }
         count = Math.Min(count, there);
         if (count <= 0) return false;
+        if ((_world.Climbs != null || agent.Crawl != null) && (count = _sim.MostOnTheWay(agent, def, count, SpotsAt(from, JobNames.Unload), site != null ? SpotsAt(site) : SpotsAt(haul!.To, JobNames.Load))) == 0)
+        {
+            look.TooHeavy = true;
+            return false;
+        }
         (w.Task, w.TaskId, w.Good, w.Count, w.Source) = (haul != null ? CrewTask.Haul : CrewTask.Supply, haul?.Id ?? site!.Id, good, count, from);
         return true;
 
@@ -415,6 +420,20 @@ public sealed partial class Crew
                 foreach (var o in _workers) if (o != w && o.Task != CrewTask.None && !o.Delivers && o.Good == good && o.Source == place) left -= o.Count;
             return left;
         }
+    }
+
+    /// <summary>Where one stands to take something from a place or bring it there.</summary>
+    private List<Int3> SpotsAt(HaulPlace place, string job)
+    {
+        if (place.Cell is { } cell) return _sim.SpotsBeside(cell);
+        return _world.Entities.Get(place.EntityId) is { } e ? _sim.InteractionSpots(e, job) : new();
+    }
+
+    private List<Int3> SpotsAt(BuildSite site)
+    {
+        var spots = new List<Int3>();
+        _sim.Building.SpotsAt(site, spots);
+        return spots;
     }
 
     private List<Machine> Holding(Look look, int good)

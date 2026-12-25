@@ -202,6 +202,11 @@ public sealed record NetworkLinkDef(int Rate)
     /// (<see cref="NetworkNode.Slips"/>): the shaft behind it falls back, and what the speeds then differ by is lost.
     /// </summary>
     public bool Slips { get; init; }
+    /// <summary>
+    /// The open end of a pipe for gas, with its second port in the world: what machines push into the pipe goes straight out there, up to <see cref="Rate"/>, however little the pipe holds.
+    /// Without it a machine can push no more a step than fits into the pipe, and a very short one chokes it.
+    /// </summary>
+    public bool OpenEnd { get; init; }
 }
 
 /// <summary>

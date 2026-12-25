@@ -12,7 +12,7 @@ using Sim;
 public partial class BrigadeMain
 {
     /// <summary>Marks the events a script makes, to tell them from the real mouse.</summary>
-    private const int ScriptDevice = 77;
+    private const int ScriptDevice = Scripted.Device;
 
     private bool _scripted;
     private int _speed = 1, _frames, _shotFrame = 30;
@@ -95,12 +95,13 @@ public partial class BrigadeMain
     private void RunAutomation()
     {
         if (_shotPath == null || ++_frames != _shotFrame) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 
     private async Task Run(string play)
     {
+        Scripted.Begin();
         int code = 1;
         try
         {
@@ -320,7 +321,6 @@ public partial class BrigadeMain
         if (check) NothingOverlaps(name);
         if (_shots == null) return;
         Directory.CreateDirectory(_shots);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"brigade-{name}.png"));
+        GetViewport().Picture().SavePng(Path.Combine(_shots, $"brigade-{name}.png"));
     }
 }

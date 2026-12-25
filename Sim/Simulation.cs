@@ -160,6 +160,8 @@ public sealed class Agent
         Next = path == null ? 0 : next;
         ThinksAgain = false;
         if (InLeap is { } leap && (path == null || path[next] != leap.To)) InLeap = null;
+        // (Turned round in the middle of a ladder it is on it all the same.)
+        if (InClimb is { } climb) InClimb = path == null ? null : path[next] == climb.To ? climb : path[next] == climb.From ? new(climb.To, climb.From) : null;
         StepCosts = path == null ? null : costs;
         SentTo = null;
     }
@@ -182,6 +184,19 @@ public sealed class Agent
     public LeapRules? Leap { get; set; }
     /// <summary>The leap it is in the middle of, if it is.</summary>
     public LeapInProgress? InLeap { get; internal set; }
+    /// <summary>Does it use ladders and steep stairs (<see cref="EntityDef.Climb"/>)? Everybody does unless the game says otherwise: a dog, somebody hurt. Saved.</summary>
+    public bool CanClimb { get; set; } = true;
+    /// <summary>
+    /// How it gets through places only one cell high (<see cref="Nav.IsCrawlway"/>), on hands and knees: what a cell costs, and the most it may have with it. Null, the default: not at all, they
+    /// are walls to it. Saved. <see cref="ClimbRules.Crawling"/> is a good one for people. Nobody goes there to stand about, but one works there.
+    /// </summary>
+    public ClimbRules? Crawl { get; set; }
+    /// <summary>The step on a ladder or steep stairs it is in the middle of, if it is. For a view: which way it faces the ladder is <see cref="Facing"/>.</summary>
+    public ClimbInProgress? InClimb { get; internal set; }
+
+    /// <summary>What it is taken to carry besides, while a way is looked for that it could take with that.</summary>
+    internal (EntityDef Good, int Count)? Burden;
+
     /// <summary>Its next step is a leap that has not begun, and has not been paid for: it can still think better of it.</summary>
     internal bool Poised => Leap != null && InLeap == null && StepCosts == null && Path is { } path && Nav.IsLeap(Cell, path[Next]);
 
@@ -283,6 +298,8 @@ public sealed partial class Simulation
         AttachWays();
         AttachLooks();
         AttachLeaps();
+        AttachClimbs();
+        AttachCrawls();
         WatchBlocksThatReferToEachOther();
         WatchOnDemandSystems();
         // An order that names an entity dies with the entity, as part of the same change; its agent's
@@ -767,6 +784,7 @@ public sealed partial class Simulation
         if (World.LoadCount != loads) return;
         PassOn();
         if (World.LoadCount != loads) return; // see World.LoadCount; so at every turn below
+        if (_climbsGone.Count > 0 && !LetGoOfClimbs()) return;
         Tick++;
         bool turnBased = Mode == TimeMode.TurnBased;
         bool acting = turnBased && ActionInProgress;
@@ -969,7 +987,7 @@ public sealed partial class Simulation
                 continue;
             }
             // Doors on the way are opened as the agent sets out through them.
-            if (World.Blockers != null && agent.Cell != target && agent.Spirit is not { Body.Things: true } && (agent.Cell.X != target.X || agent.Cell.Z != target.Z))
+            if (World.Blockers != null && agent.Cell != target && agent.Spirit is not { Body.Things: true } && (agent.Cell.X != target.X || agent.Cell.Z != target.Z || World.Climbs != null))
             {
                 var path = agent.Path;
                 int next = agent.Next, loads = World.LoadCount;
@@ -992,9 +1010,8 @@ public sealed partial class Simulation
             double tx = target.X + 0.5, ty = Nav.FeetHeight(World, target), tz = target.Z + 0.5;
             double dx = tx - agent.X, dy = ty - agent.Y, dz = tz - agent.Z;
             double dist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-            double speed = agent.Speed / Nav.MoveCost(World, target, agent);
-
             if (dx * dx + dz * dz > 1e-8) agent.Facing = Math.Atan2(dx, dz);
+            double speed = agent.Speed / (World.Climbs == null && agent.Crawl == null ? Nav.MoveCost(World, target, agent) : Nav.StepCost(World, NoteClimb(agent, target), target, agent));
 
             if (dist > speed * budget)
             {
@@ -1008,6 +1025,7 @@ public sealed partial class Simulation
             if (dist > 0) idle = 0;
             agent.X = tx; agent.Y = ty; agent.Z = tz;
             agent.Cell = target;
+            agent.InClimb = null;
             Advance(agent);
         }
     }

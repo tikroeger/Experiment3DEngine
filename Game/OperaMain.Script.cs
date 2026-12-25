@@ -10,7 +10,7 @@ using Sim;
 // Runs without a hand on the mouse: single pictures, the bot, and whole seasons played by clicks and keys that are sent through the engine.
 public partial class OperaMain
 {
-    private const int ScriptDevice = 77;
+    private const int ScriptDevice = Scripted.Device;
     private bool _scripted;
     private int _speed = 1, _frames, _shotFrame = 30;
     private string _play = "";
@@ -123,7 +123,7 @@ public partial class OperaMain
             MeasureEnd();
         }
         if (_shotPath == null || ++_frames != _shotFrame) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 
@@ -131,6 +131,7 @@ public partial class OperaMain
 
     private async Task Run(string play)
     {
+        Scripted.Begin();
         int code = 1;
         // Without a window the screen is a stamp of 64 by 64; the clicks need room.
         if (DisplayServer.GetName() == "headless") GetWindow().Size = new Vector2I(1600, 1000);
@@ -419,7 +420,6 @@ public partial class OperaMain
         if (_shots == null || DisplayServer.GetName() == "headless") return;
         Directory.CreateDirectory(_shots);
         await Frames(14);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"opera-{name}.png"));
+        GetViewport().Picture().SavePng(Path.Combine(_shots, $"opera-{name}.png"));
     }
 }

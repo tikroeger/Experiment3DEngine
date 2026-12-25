@@ -330,17 +330,20 @@ public sealed partial class NpcDirector
         var world = Sim.World;
         int wade = mover.WadeBonus;
         bool walkIn = Nav.IsStandable(world, target, ignoreFill: true, mover: mover);
+        bool onLadder = walkIn && world.Climbs != null && Nav.IsPerch(world, target); // then it is approached on that, too
         Int3? best = null;
         double bestD = double.MaxValue;
         for (int dz = -1; dz <= 1; dz++)
         for (int dx = -1; dx <= 1; dx++)
         {
-            if (dx == 0 && dz == 0) continue;
+            if (dx == 0 && dz == 0 && !onLadder) continue;
             for (int dy = -1; dy <= 1; dy++)
             {
+                if (dx == 0 && dz == 0 && dy == 0) continue;
                 var c = new Int3(target.X + dx, target.Y + dy, target.Z + dz);
                 if ((rejected & SideBit(target, c)) != 0) continue;
                 if (!Nav.IsStandable(world, c, ignoreFill: c == mover.Cell, wade, mover)) continue;
+                if (!onLadder && world.Climbs != null && Nav.IsPerch(world, c)) continue;
                 if (walkIn)
                 {
                     if (!Nav.CanStep(world, c, target, ignoreFill: true, mover: mover) || !Nav.Unobstructed(world, c, target)) continue;

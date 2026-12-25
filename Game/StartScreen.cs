@@ -134,7 +134,7 @@ public sealed partial class StartScreen : Control
     public override void _Process(double delta)
     {
         if (_picture == null || ++_frames != 30) return;
-        GetViewport().GetTexture().GetImage().SavePng(_picture);
+        GetViewport().Picture().SavePng(_picture);
         GetTree().Quit();
     }
 }

@@ -11,7 +11,7 @@ using Tomb;
 public partial class TombMain
 {
     /// <summary>Marks the events a script makes, to tell them from the real mouse.</summary>
-    private const int ScriptDevice = 77;
+    private const int ScriptDevice = Scripted.Device;
 
     private bool _scripted, _scriptLooks;
     private int _speed = 1;
@@ -54,6 +54,7 @@ public partial class TombMain
 
     private async Task Run(string play)
     {
+        Scripted.Begin();
         int code = 1;
         _scriptLooks = true;
         try
@@ -244,8 +245,7 @@ public partial class TombMain
         _longest = 0;
         if (_shots == null || DisplayServer.GetName() == "headless") return;
         Directory.CreateDirectory(_shots);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"tomb-{name}.png"));
+        GetViewport().Picture().SavePng(Path.Combine(_shots, $"tomb-{name}.png"));
     }
 
     private static void Expect(bool what, string otherwise)

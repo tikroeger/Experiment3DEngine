@@ -27,6 +27,9 @@ public readonly record struct EntityUnseatedEvent(Entity Entity, UnseatOutcome O
 //    one of its faces, by a surface or an edge. For doors and windows what lies under their
 //    lower edge does not count, so a door does not stay standing on its sill when the walls
 //    have gone.
+//  - A ladder on a wall also hangs on the piece above or below it that hangs or stands itself, and on the
+//    side of a machine. Free standing it stands on the piece below; a piece of steep stairs leans on the floor
+//    beside its head or its foot, or on the next piece there.
 //  - An entity in cells (a chest, a machine, an item lying about) needs something under at
 //    least one of its lowest cells: a full block, a half block or thin floor in the cell,
 //    or another entity that blocks movement. Snow, sand and rubble do not carry it: debris
@@ -159,6 +162,12 @@ public sealed partial class StructureSim
             {
                 if (Held(e)) continue;
                 var from = e.Cell;
+                if (e.Def.Climb != null)
+                {
+                    int listed = work.Count;
+                    store.ClimbsAround(e.Def, from, work); // what held on to it
+                    for (int k = listed; k < work.Count; k++) if (work[k] != e) seen.Remove(work[k].Id);
+                }
                 if (e.Def.Carriable && store.PlaceInCells(e, Before(e)))
                 {
                     var to = Fall(e, work, seen);
@@ -201,7 +210,10 @@ public sealed partial class StructureSim
         piece.Part == PiecePart.FaceY ? piece.Cell.Y <= bottom : piece.Cell.Y < bottom;
 
     /// <summary>Does anything hold an entity that is mounted on a face?</summary>
-    private bool Held(Entity e) => WouldHold(_world.Entities.FacesOf(e), e.Side, e.Cell.Y, null);
+    private bool Held(Entity e) => WouldHold(_world.Entities.FacesOf(e), e.Side, Under(e.Def, e.Cell.Y), null) || e.Def.Climb != null && _world.Entities.ClimbHangs(_world.Entities.FacesOf(e), e.Side, e, faces => WouldHold(faces, e.Side, e.Cell.Y, null));
+
+    /// <summary>The level below which nothing holds something in an opening: a door hangs in its frame. But a railing stands on the floor.</summary>
+    internal static int Under(EntityDef def, int cellY) => def.ReachOver ? int.MinValue : cellY;
 
     /// <summary>Would something hold a thing mounted on these faces? <paramref name="along"/>: pieces to be placed along with it.</summary>
     internal bool WouldHold(List<FaceRef> faces, FaceSide side, int bottom, Dictionary<Piece, (ushort Mat, bool Full)>? along)
@@ -234,17 +246,17 @@ public sealed partial class StructureSim
     private bool Carried(Entity e, Int3 origin, List<Int3> cells)
     {
         cells.Clear();
-        EntityStore.Footprint(e.Def, origin, e.Rotation, cells);
+        EntityStore.Feet(e.Def, origin, e.Rotation, cells);
         foreach (var c in cells)
         {
-            if (c.Y != origin.Y) continue;
             if (_world.HasFloorIn(c)) return true;
             var below = c + Int3.Down;
             if (_world.IsFullSolid(below)) return true;
+            if (_world.EntityDefs.AnyCarries && _world.Entities.CarriesOver(c)) return true;
             foreach (var other in _world.Entities.At(below))
                 if (other != e && other.Def.BlocksMovement && !other.Def.FaceMounted) return true;
         }
-        return false;
+        return e.Def.Climb != null && _world.Entities.ClimbHolds(e.Def, origin, e.Rotation, e);
     }
 
     /// <summary>
@@ -266,6 +278,12 @@ public sealed partial class StructureSim
             at = next;
         }
         if (!lost && at == from) return from;
+        if (e.Def.Climb != null)
+        {
+            int listed = work.Count;
+            store.ClimbsAround(e.Def, from, work); // what held on to it
+            for (int i = listed; i < work.Count; i++) if (work[i] != e) seen.Remove(work[i].Id);
+        }
 
         // What stood on it comes after it.
         cells.Clear();
@@ -273,7 +291,7 @@ public sealed partial class StructureSim
         int top = from.Y + e.Size.Y - 1;
         foreach (var c in cells)
         {
-            if (c.Y != top) continue;
+            if (e.Def.Shape == null ? c.Y != top : cells.Contains(c + Int3.Up)) continue;
             foreach (var above in store.At(c + Int3.Up))
                 if (above != e)
                 {
@@ -298,6 +316,6 @@ public sealed partial class StructureSim
         if (!piece.IsFace) return store.At(piece.Cell).Count > 0;
         foreach (var e in store.OnFace(piece.Cell, piece.Axis))
             if (e.Side == FaceSide.Both) return true;
-        return false;
+        return store.RunsThroughShape(new FaceRef(piece.Cell, piece.Axis));
     }
 }

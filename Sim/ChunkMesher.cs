@@ -57,6 +57,8 @@ public static class ChunkMesher
     /// <summary>Half the visual thickness of a thin wall, and the full thickness of a thin floor.</summary>
     public const float WallHalf = 0.12f;
     public const float FloorThickness = 0.12f;
+    /// <summary>How far the beams under a grating (<see cref="MaterialDef.Grated"/>) reach down.</summary>
+    public const float GratingBeams = 0.18f;
     /// <summary>Height of a wall that has been lowered so it does not hide what is behind it.</summary>
     public const float LowWallHeight = 0.3f;
 
@@ -190,7 +192,7 @@ public static class ChunkMesher
         {
             if (!fill.AnyNear(baseY + ly)) continue;
             fill.BeginLayer(baseY + ly);
-            bool inside = ly < Chunk.Mask && cut.Area == null && baseY + ly + 1 < end;
+            bool inside = ly < Chunk.Mask && cut.Area == null && cut.Front == null && baseY + ly + 1 < end;
             for (int lz = 0; lz < Chunk.Size; lz++)
             {
                 int row = Chunk.Index(0, ly, lz);
@@ -310,7 +312,7 @@ public static class ChunkMesher
     /// </summary>
     internal static bool SlicedBeside(World w, in Cutaway cut, Int3 p)
     {
-        if (cut.Area == null || p.Y < cut.Y) return false;
+        if (cut.Front == null && (cut.Area == null || p.Y < cut.Y)) return false;
         foreach (int f in SideFaces)
             if (cut.IsHidden(p + Dirs[f]) && w.IsFullSolid(p + Dirs[f])) return true;
         return false;
@@ -595,11 +597,24 @@ public static class ChunkMesher
             float x0 = p.X - WallHalf, x1 = p.X + WallHalf, z0 = p.Z - WallHalf, z1 = p.Z + WallHalf;
             float top = p.Y + height;
 
+            if (cut.Front is { } front)
+            {
+                // Where a wall runs on through an upright cut, its end is a slice like all the others.
+                Vector3 Side(Int3 q, Axis axis, float shown) => new Vector3(mat.R, mat.G, mat.B) * (shown == 0f && front.Across != axis && HasWall(q, axis) ? CutCapShade : 1f);
+                if (za < height) Face(PosX, Side(p, Axis.Z, za));
+                if (zb < height) Face(NegX, Side(west, Axis.Z, zb));
+                if (xa < height) Face(PosZ, Side(p, Axis.X, xa));
+                if (xb < height) Face(NegZ, Side(north, Axis.X, xb));
+                void Face(int f, Vector3 c) => BoxFace(f, x0, p.Y, z0, x1, top, z1, c.X, c.Y, c.Z);
+            }
+            else
+            {
             // A side is hidden where a wall segment of the same height runs off in that direction.
             if (za < height) BoxFace(PosX, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
             if (zb < height) BoxFace(NegX, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
             if (xa < height) BoxFace(PosZ, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
             if (xb < height) BoxFace(NegZ, x0, p.Y, z0, x1, top, z1, mat.R, mat.G, mat.B);
+            }
 
             bool low = height < 1f;
             Int3 up = p + Int3.Up, westUp = west + Int3.Up, northUp = north + Int3.Up;
@@ -618,15 +633,39 @@ public static class ChunkMesher
         /// <summary>Thin floor hanging just below the bottom plane of the cell, so its top is level with y.</summary>
         public void EmitFloor(Int3 p, MaterialDef mat)
         {
+            if (mat.Grated)
+            {
+                EmitGrating(p, mat);
+                return;
+            }
             float y0 = p.Y - FloorThickness, y1 = p.Y;
             BoxFace(PosY, p.X, y0, p.Z, p.X + 1, y1, p.Z + 1, mat.R, mat.G, mat.B);
             if (Occludes(p + Int3.Down)) return; // on a block: its sides are where those of the block are
             foreach (int f in SideFaces)
             {
-                bool continues = world.GetFace(p + Dirs[f], Axis.Y) != MaterialTable.Air;
+                bool continues = world.Materials.Closes(world.GetFace(p + Dirs[f], Axis.Y));
                 if (continues && Visible(p + Dirs[f])) continue;
                 float k = continues ? CutCapShade : 0.8f;
                 BoxFace(f, p.X, y0, p.Z, p.X + 1, y1, p.Z + 1, mat.R * k, mat.G * k, mat.B * k);
+            }
+        }
+
+        /// <summary>Flat bars with a thin one across every quarter of a metre, on two beams per cell.</summary>
+        private void EmitGrating(Int3 p, MaterialDef mat)
+        {
+            const float bar = 0.018f, high = 0.05f;
+            for (int i = 0; i < 10; i++) Bar(p.X, p.Z + (i + 0.5f) / 10 - bar / 2, p.X + 1, p.Z + (i + 0.5f) / 10 + bar / 2, high, false);
+            for (int i = 0; i < 4; i++) Bar(p.X + (i + 0.5f) / 4 - bar / 2, p.Z, p.X + (i + 0.5f) / 4 + bar / 2, p.Z + 1, 0.02f, true);
+            Bar(p.X, p.Z, p.X + 0.05f, p.Z + 1, GratingBeams, true);
+            Bar(p.X + 0.95f, p.Z, p.X + 1, p.Z + 1, GratingBeams, true);
+
+            void Bar(float x0, float z0, float x1, float z1, float deep, bool alongZ)
+            {
+                float y0 = p.Y - deep, y1 = p.Y;
+                BoxFace(PosY, x0, y0, z0, x1, y1, z1, mat.R, mat.G, mat.B);
+                foreach (int f in SideFaces)
+                    if (Dirs[f].X != 0 == alongZ) BoxFace(f, x0, y0, z0, x1, y1, z1, mat.R * 0.8f, mat.G * 0.8f, mat.B * 0.8f);
+                BoxFace(NegY, x0, y0, z0, x1, y1, z1, mat.R * 0.6f, mat.G * 0.6f, mat.B * 0.6f);
             }
         }
 

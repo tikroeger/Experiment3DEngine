@@ -260,7 +260,7 @@ public sealed partial class SteamSheet : Node3D
         if (_game != null) ShowLevel(delta);
         if (_measures) Measure();
         if (_shot == null || ++_frames < _shotAt) return;
-        var picture = GetViewport().GetTexture().GetImage();
+        var picture = GetViewport().Picture();
         // On a busy machine the graphics card is not ready for a second or so after the start, and all is black until then.
         var small = (Image)picture.Duplicate();
         small.Resize(16, 9, Image.Interpolation.Nearest);

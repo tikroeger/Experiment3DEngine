@@ -11,7 +11,7 @@ using Tide;
 public partial class TideMain
 {
     /// <summary>Marks the events a script makes, to tell them from the real mouse.</summary>
-    private const int ScriptDevice = 77;
+    private const int ScriptDevice = Scripted.Device;
 
     private bool _scripted;
     private int _speed = 1, _frames, _shotFrame = 30;
@@ -88,12 +88,13 @@ public partial class TideMain
             MeasureEnd();
         }
         if (_shotPath == null || ++_frames != _shotFrame) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 
     private async Task Run(string play)
     {
+        Scripted.Begin();
         int code = 1;
         // Without a window the screen is a stamp of 64 by 64; the clicks need room.
         if (DisplayServer.GetName() == "headless") GetWindow().Size = new Vector2I(1600, 1000);
@@ -263,8 +264,7 @@ public partial class TideMain
         if (_shots == null || DisplayServer.GetName() == "headless") return;
         Directory.CreateDirectory(_shots);
         await Frames(14);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"tide-{name}.png"));
+        GetViewport().Picture().SavePng(Path.Combine(_shots, $"tide-{name}.png"));
     }
 
     private bool Idle() => !Turns && _game.Able.All(m => m.Agent is { Moving: false, InteractTarget: null, Job: null });

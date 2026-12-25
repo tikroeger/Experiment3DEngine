@@ -252,7 +252,7 @@ public sealed partial class MoverView : Node3D
     private Cutaway CutFor(Body body)
     {
         var cut = _view.Cut;
-        if (cut.Area is not { } area) return cut;
+        if (cut.Area is not { } area || cut.Front != null) return cut;
         var (min, max) = Box(body.Mover, body.At);
         return area.MinX > max.X || area.MaxX + 1 < min.X || area.MinZ > max.Z || area.MaxZ + 1 < min.Z ? Cutaway.None : cut;
     }

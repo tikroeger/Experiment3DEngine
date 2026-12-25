@@ -30,7 +30,7 @@ public sealed partial class ListenMain
         else if (page.StartsWith("lesson", StringComparison.Ordinal)) ShowLesson(int.Parse(page["lesson".Length..], CultureInfo.InvariantCulture));
         else if (page == "round") StartTest();
         await Frames(20);
-        GetViewport().GetTexture().GetImage().SavePng(path);
+        GetViewport().Picture().SavePng(path);
         GetTree().Quit();
     }
 
@@ -65,7 +65,7 @@ public sealed partial class ListenMain
     {
         if (_shots == null) return;
         await Frames(3);
-        GetViewport().GetTexture().GetImage().SavePng($"{_shots}/{name}.png");
+        GetViewport().Picture().SavePng($"{_shots}/{name}.png");
     }
 
     private async Task Click(string text)

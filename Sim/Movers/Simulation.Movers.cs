@@ -61,7 +61,7 @@ public sealed partial class Simulation
         _movers?.Riding(agent) is { } y ? new Vec3d(agent.Cell.X + 0.5, y, agent.Cell.Z + 0.5) : new Vec3d(agent.X, agent.Y, agent.Z);
 
     /// <summary>The eyes that go with <see cref="FeetOf"/>.</summary>
-    public Vec3d EyesOf(Agent agent) => FeetOf(agent) is var f ? new Vec3d(f.X, f.Y + Perception.EyeHeight, f.Z) : default;
+    public Vec3d EyesOf(Agent agent) => FeetOf(agent) is var f ? new Vec3d(f.X, f.Y + (IsCrawling(agent) ? LowEyes : Perception.EyeHeight), f.Z) : default;
 
     /// <summary>An agent that is there: not gone, and not taken out for the time being.</summary>
     internal Agent? MoverAgent(int id) => AgentById(id) is { TakenOut: false } a ? a : null;

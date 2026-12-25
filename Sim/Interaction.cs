@@ -83,15 +83,14 @@ public sealed partial class Simulation
         if (e.Placement == EntityPlacement.Cells)
         {
             var cells = new List<Int3>();
-            EntityStore.Footprint(e.Def, e.Cell, e.Rotation, cells);
-            cells.RemoveAll(c => c.Y != e.Cell.Y); // worked on from floor level
+            EntityStore.Feet(e.Def, e.Cell, e.Rotation, cells); // worked on from floor level
             if (!(e.Def.BlocksMovement && !e.Def.FaceMounted)) spots.AddRange(cells);
             foreach (var c in cells)
             foreach (var (dx, dz) in Around)
             {
                 var beside = new Int3(c.X + dx, c.Y, c.Z + dz);
-                if (cells.Contains(beside)) continue;
-                if (World.WallBetween(beside, c) || store.FaceBlocksMovement(FaceRef.Between(beside, c))) continue;
+                if (cells.Contains(beside) || e.Def.Shape != null && store.At(beside).Contains(e)) continue;
+                if (World.WallBetween(beside, c) || store.FaceShuts(FaceRef.Between(beside, c))) continue;
                 for (int dy = -1; dy <= 1; dy++)
                 {
                     var spot = new Int3(beside.X, c.Y + dy, beside.Z);
@@ -207,7 +206,7 @@ public sealed partial class Simulation
         if (!target.Alive || target.Def.Verb(verb) == null) return InteractResult.UnknownVerb;
         if (InTurns(agent) && agent != ActiveAgent) return InteractResult.NotYourTurn;
         if (!agent.CanWork || !agent.Present) return InteractResult.CannotWork;
-        return CanReach(agent, target) ? null : InteractResult.OutOfReach;
+        return CanReach(agent, target, verb) ? null : InteractResult.OutOfReach;
     }
 
     /// <summary>
@@ -258,7 +257,7 @@ public sealed partial class Simulation
     {
         if (!item.Alive || !agent.Present || World.Entities.CarrierOf(item) != agent.Id) return false;
         if (!PayForHandling(agent)) return false;
-        Int3 where = agent.Cell;
+        Int3 where = LetGoAt(agent);
         if (item.Def.BlocksMovement && !item.Def.FaceMounted)
         {
             if (BulkySpot(agent, item) is not { } beside) return false;
@@ -279,7 +278,7 @@ public sealed partial class Simulation
         {
             var spot = new Int3(agent.Cell.X + dx, agent.Cell.Y, agent.Cell.Z + dz);
             // Somewhere the agent could have stepped, so that the thing ends up within reach.
-            if (!Nav.CanStep(World, agent.Cell, spot, ignoreFill: true) || !Nav.Unobstructed(World, agent.Cell, spot)) continue;
+            if (!Nav.CanStep(World, agent.Cell, spot, ignoreFill: true) || !Nav.Unobstructed(World, agent.Cell, spot) || Nav.IsPerch(World, spot)) continue;
             if (!store.CanPlaceInCells(item.Def, spot, 0, item)) continue;
             cells.Clear();
             EntityStore.Footprint(item.Def, spot, 0, cells);

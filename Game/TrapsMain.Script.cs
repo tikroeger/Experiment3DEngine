@@ -11,7 +11,7 @@ using Temple;
 public partial class TrapsMain
 {
     /// <summary>Marks the events a script makes, to tell them from the real mouse.</summary>
-    private const int ScriptDevice = 77;
+    private const int ScriptDevice = Scripted.Device;
 
     private bool _scripted, _scriptLooks;
     private int _speed = 1, _frames, _shotFrame = 30;
@@ -55,12 +55,13 @@ public partial class TrapsMain
     {
         _longest = Math.Max(_longest, GetProcessDeltaTime());
         if (_shotPath == null || ++_frames != _shotFrame) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 
     private async Task Run(string play)
     {
+        Scripted.Begin();
         int code = 1;
         _scriptLooks = true;
         try
@@ -199,8 +200,7 @@ public partial class TrapsMain
         _longest = 0;
         if (_shots == null) return;
         Directory.CreateDirectory(_shots);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"temple-{name}.png"));
+        GetViewport().Picture().SavePng(Path.Combine(_shots, $"temple-{name}.png"));
     }
 
     /// <summary>Waits until the spikes have just gone back.</summary>

@@ -11,7 +11,7 @@ using Sim;
 public partial class HauntMain
 {
     /// <summary>Marks the events a script makes, to tell them from the real mouse.</summary>
-    private const int ScriptDevice = 77;
+    private const int ScriptDevice = Scripted.Device;
 
     private bool _scripted;
     private int _speed = 1, _frames, _shotFrame = 30;
@@ -71,7 +71,7 @@ public partial class HauntMain
     private void RunAutomation()
     {
         if (_shotPath == null || ++_frames != _shotFrame) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 
@@ -80,6 +80,7 @@ public partial class HauntMain
 
     private async Task Run(string play)
     {
+        Scripted.Begin();
         int code = 1;
         try
         {
@@ -221,8 +222,7 @@ public partial class HauntMain
         if (_shots == null) return;
         Directory.CreateDirectory(_shots);
         await Frames(12);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"haunt-{name}.png"));
+        GetViewport().Picture().SavePng(Path.Combine(_shots, $"haunt-{name}.png"));
     }
 
     /// <summary>No panel lies on another or runs out of the picture.</summary>
