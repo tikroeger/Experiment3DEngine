@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Sim;
 using Sim.Levels;
 
@@ -192,13 +191,13 @@ public class LevelReviewTests
         var w = NewWorld();
         w.Zones.Set(new Zone("map", new[] { Box(0, 0, 0, side - 1, 255, side - 1) }));
         long before = GC.GetAllocatedBytesForCurrentThread();
-        var clock = Stopwatch.StartNew();
+        var clock = WorkTime.StartNew();
         var found = new List<Zone>();
         w.Zones.At(new(1, 1, 1), found);
         long megabytes = (GC.GetAllocatedBytesForCurrentThread() - before) >> 20;
         Assert.Single(found);
         Assert.True(megabytes < 64, $"the first lookup took {megabytes} MB");
-        Assert.True(clock.ElapsedMilliseconds < 3000, $"the first lookup took {clock.ElapsedMilliseconds} ms");
+        Assert.True(clock.Milliseconds < 3000, $"the first lookup took {clock.Milliseconds} ms");
     }
 
     [Fact]
