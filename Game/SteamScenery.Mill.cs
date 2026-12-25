@@ -311,8 +311,14 @@ public static partial class SteamScenery
             b.Add(Flat(stone, new(4.5f, 0.16f, 0.12f)), new(tower, 0.5f + k * storey, 0.63f));
             if (!works) continue;
             Put(root, SteamProps.MarkSign(k + 1, 3.0f), middle + signed * bay, front + 0.2f, 0, ground + y);
-            Put(root, SteamProps.MarkSign(k + 1, 3.0f), middle + tower, front + 0.75f, 0, ground + y);
+            Put(root, SteamProps.MarkSign(k + 1, 3.0f), middle + tower, front + 0.75f, 0, ground + y + 0.62f); // over the door
         }
+        // The door by which the hands come and go.
+        b.Add(Flat(stone, new(1.9f, 2.42f, 0.14f)), new(tower, 1.21f, 0.62f));
+        b.Add(Flat(Stuff.Enamel(SteamProps.Bottle, 0.4f), new(1.5f, 2.16f, 0.06f)), new(tower, 1.08f, 0.68f));
+        b.Add(Flat(dark, new(1.34f, 0.44f, 0.03f)), new(tower, 1.86f, 0.70f));
+        b.Add(Flat(frame, new(0.04f, 2.16f, 0.03f)), new(tower, 1.08f, 0.71f));
+        foreach (int s in new[] { -1, 1 }) b.Add(Flat(Brass, new(0.05f, 0.28f, 0.05f)), new(tower + s * 0.12f, 1.0f, 0.73f));
         // The stair tower with the tank for the sprinklers, as every mill had one after enough of them had burnt.
         b.Add(Flat(wall, new(4.4f, high + 4.2f, 4.4f)), new(tower, (high + 4.2f) / 2, -1.6f));
         b.Add(Flat(stone, new(4.9f, 0.4f, 4.9f)), new(tower, high + 4.2f, -1.6f));

@@ -50,6 +50,7 @@ public sealed partial class SteamSheet
         if (!_plain && _tried.Count == 0) _stage.AddChild(SteamScenery.Worn(_game));
         if (!_plain && _tried.Count == 0) _stage.AddChild(SteamScenery.EngineYard()); // what is tried out stands where the street would be
         if (!_plain && _tried.Count == 0) _stage.AddChild(SteamGoods.Create(_game, SteamScenery.GoodsBeside()));
+        if (!_plain && _tried.Count == 0) _stage.AddChild(SteamScenery.YardLife(() => hour ?? _game!.Clock.TimeOfDay / 3600f, () => 1));
         foreach (var engine in _tried.Where(e => e.Def.Name is "condensing_engine" or "condensing_turbine"))
         {
             var wall = SteamProps.ShaftOut();

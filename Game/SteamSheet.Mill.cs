@@ -55,6 +55,7 @@ public sealed partial class SteamSheet
         Put(SteamProps.MillBoiler(1), 8.6f, 1, 13.6f);
         Put(SteamProps.UprightEngine(), 5.5f, 1, 11.5f);
         Put(SteamProps.SlideEngine(), 9, 5, 8);
+        _stage.AddChild(SteamScenery.MillLife(() => hour, () => 1));
         Put(CharacterModel.Create(SteamCrew.Ada), 9, 1, 15.4f, 180);
         Put(CharacterModel.Create(SteamCrew.Emil), 16.5f, 5, 9.2f, 200);
     }
