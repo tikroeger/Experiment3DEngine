@@ -52,10 +52,15 @@ public partial class PlantMain : Node3D
         AddChild(_layer);
         _menu = new ChoiceMenu();
         AddChild(_menu);
-        Begin(OS.GetCmdlineUserArgs().Contains("--finished") ? PlantSite.Finished() : PlantSite.Empty());
+        bool finished = OS.GetCmdlineUserArgs().Contains("--finished");
+        Begin(finished ? PlantSite.Finished() : PlantSite.Empty());
+        if (finished) LookAtPlant();
         ReadArguments();
-        if (!_scripted) _hud.Say("Choose something from the list and click where it should stand");
+        if (!_scripted) _hud.Say(finished ? "Click on a machine to read about it, right click for what can be done with it" : "Choose something from the list and click where it should stand");
     }
+
+    /// <summary>The whole of the small plant, beside the list.</summary>
+    private void LookAtPlant() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = (215, new Vector3(16.2f, 1, 19.2f), 17, 17);
 
     /// <summary>Shows a yard in place of the one there was.</summary>
     private void Begin(PlantSite site)
@@ -94,7 +99,7 @@ public partial class PlantMain : Node3D
         _cursor.TitleOf = PlantSite.Title;
         _stage.AddChild(_cursor);
 
-        _tags = new TagLayer();
+        _tags = new TagLayer { Left = PlantHud.ListWidth };
         _layer.AddChild(_tags);
         _hud = PlantHud.Create(_sim);
         _hud.Chosen += name =>

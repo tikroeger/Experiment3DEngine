@@ -185,7 +185,7 @@ public sealed partial class MachineView : Node3D
         if (p.Glow != null)
         {
             float lit = m.Def?.Regulates == true ? (m.Control != null ? 0.25f + 0.75f * p.Opening : 0)
-                : node != null && node.Def.MaxCycles > 0 ? node.LastCycles > 0 ? 0.35f + 0.65f * node.LastCycles / node.Def.MaxCycles : 0 : m.Runs ? 1 : 0;
+                : !m.Runs ? 0 : p.Light != null && node != null ? 0.45f + 0.55f * node.Opening / 1000f : 1; // (a fire has a cycle only now and then)
             p.Lit = Mathf.MoveToward(p.Lit, lit, dt * 1.5f);
             float flicker = p.Light != null ? 0.86f + 0.10f * Mathf.Sin((float)_time * 9.1f + m.Id) + 0.07f * Mathf.Sin((float)_time * 23.7f) : 1;
             ((StandardMaterial3D)p.Glow.Mesh.SurfaceGetMaterial(0)).EmissionEnergyMultiplier = 2.2f * p.Lit * flicker;
@@ -221,7 +221,7 @@ public sealed partial class MachineView : Node3D
             return;
         }
         if (m.Node is not { } node) return;
-        switch (node.Def.Name)
+        switch (e.Def.Name)
         {
             case "safety_valve" when node.Blowing:
             case "whistle" when node.Flow(0) != 0:
@@ -232,9 +232,13 @@ public sealed partial class MachineView : Node3D
                 p.NextPuff = _time + 0.3; // one for each stroke
                 _puffs.Add(At(-0.5f, 1.5f, 0), Steam, 0.42f, 1.2f, 1.3f);
                 break;
-            case "cooling_tower" when node.LastCycles > 0:
-                p.NextPuff = _time + 0.22;
-                _puffs.Add(At(0, 2.0f, 0) + new Vector3(0.25f * Mathf.Sin((float)_time * 5), 0, 0.25f * Mathf.Cos((float)_time * 7)), new Color(Steam, 0.42f), 0.75f, 1.5f, 2.8f);
+            case "cooling_tower" when m.Runs:
+                p.NextPuff = _time + 0.2;
+                _puffs.Add(At(0, 2.0f, 0) + new Vector3(0.25f * Mathf.Sin((float)_time * 5), 0, 0.25f * Mathf.Cos((float)_time * 7)), new Color(Steam, 0.5f), 0.8f, 1.7f, 3f);
+                break;
+            case "firebox" when m.Runs:
+                p.NextPuff = _time + 0.4;
+                _puffs.Add(At(-0.5f, 0.5f, 1.15f), new Color(Smoke, 0.4f), 0.45f, 1.9f, 2.6f);
                 break;
         }
     }
@@ -275,6 +279,7 @@ public sealed partial class MachineView : Node3D
         MachineStatus.Waits when m.Def?.Reads != null => "nothing to read",
         MachineStatus.Waits when m.Def?.Regulates == true => m.For == "gauge" ? "point it at a gauge" : m.For == "machine" ? "point it at a machine" : "no target",
         MachineStatus.Waits => m.For == "" ? "waits" : $"needs {m.For.Replace('_', ' ')}",
+        MachineStatus.Blocked when m.Def?.Recipes.Count > 0 && m.For != "" => $"{m.For.Replace('_', ' ')} to be taken away",
         MachineStatus.Blocked => m.For == "" ? "blocked" : $"no way out for {m.For.Replace('_', ' ')}",
         MachineStatus.Off => "off",
         _ => "",
@@ -296,13 +301,13 @@ public sealed partial class MachineView : Node3D
             }
             if (m.Control is { } control)
             {
-                yield return new(top, $"holds {Words(control.Gauge.Quantity, control.Target)}", new(0.66f, 0.94f, 0.70f), 0);
+                yield return new(top, $"holds {Words(control.Gauge.Quantity, control.Target)}", new(0.66f, 0.94f, 0.70f));
                 continue;
             }
             string trouble = Trouble(m);
             // A pump or well that has nothing to do at the moment is no trouble; near by it is told all the same.
             if (trouble != "") yield return new(top, trouble, m.Broken ? new(1f, 0.40f, 0.32f) : new(1f, 0.80f, 0.36f), m.Broken ? 2 : m.Def?.Recipes.Count > 0 || m.Def?.Regulates == true || m.Def?.Reads != null ? 1 : 0);
-            else if (m.Def is { Slots: > 0, Recipes.Count: 0, Intake: null, Outlet: null } && e.Get(InstrumentKeys.Name) is { Kind: EntityValueKind.Text } name) yield return new(top, name.AsText, new(0.86f, 0.88f, 0.92f), 0);
+            else if (m.Def is { Slots: > 0, Recipes.Count: 0, Intake: null, Outlet: null } && e.Get(InstrumentKeys.Name) is { Kind: EntityValueKind.Text } name) yield return new(top, name.AsText, new(0.86f, 0.88f, 0.92f));
         }
         foreach (var net in _sim.Networks.Networks)
             if (_sim.Networks.TryGetState(net.Id, out var state) && (state.Creaking || state.Dry || state.Blocked))

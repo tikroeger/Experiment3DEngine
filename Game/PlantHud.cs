@@ -7,7 +7,7 @@ using Sim;
 /// <summary>Everything written on the screen of the plant sandbox: the fund, the list of what can be built, words beside the mouse, what happened, the keys.</summary>
 public sealed partial class PlantHud : Control
 {
-    private static readonly Color Ink = new(0.06f, 0.07f, 0.10f, 0.86f), Paper = new(0.93f, 0.92f, 0.87f), Dim = new(0.62f, 0.65f, 0.72f), Gold = new(1f, 0.83f, 0.40f);
+    private static readonly Color Ink = new(0.06f, 0.07f, 0.10f, 0.93f), Paper = new(0.93f, 0.92f, 0.87f), Dim = new(0.62f, 0.65f, 0.72f), Gold = new(1f, 0.83f, 0.40f);
 
     private Label _fund = null!, _message = null!, _keys = null!, _clock = null!;
     private RichTextLabel _hint = null!, _sheet = null!;
@@ -15,6 +15,9 @@ public sealed partial class PlantHud : Control
     private readonly Dictionary<string, Button> _buttons = new();
     private double _messageLeft;
     private string _hintText = "", _chosen = "";
+
+    /// <summary>How much of the left side the list takes.</summary>
+    public const float ListWidth = 250;
 
     /// <summary>A line of the list was clicked: the name of what to build, or "" for taking down.</summary>
     public event Action<string>? Chosen;
@@ -94,7 +97,7 @@ public sealed partial class PlantHud : Control
         AddChild(_message);
 
         _keys = Line(13, new Color(0.88f, 0.90f, 0.94f));
-        _keys.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.8f));
+        _keys.AddThemeStyleboxOverride("normal", Box(Ink, 8));
         _keys.SetAnchorsPreset(LayoutPreset.BottomRight);
         (_keys.GrowHorizontal, _keys.GrowVertical) = (GrowDirection.Begin, GrowDirection.Begin);
         (_keys.OffsetRight, _keys.OffsetBottom) = (-14, -10);

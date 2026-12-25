@@ -8,7 +8,9 @@ public sealed partial class TagLayer : Control
     /// <summary>Lines from one place to another: what a regulator goes by and sets, where goods are brought.</summary>
     public readonly List<(Vector3 From, Vector3 To, Color Color)> Lines = new();
     /// <summary>Metres from the top to the bottom of the picture beyond which words of weight 0 and 1 are left out.</summary>
-    public Vector2 Far { get; set; } = new(20, 40);
+    public Vector2 Far { get; set; } = new(14, 40);
+    /// <summary>So many pixels on the left belong to a panel; no words are written there.</summary>
+    public float Left { get; set; }
 
     private static readonly Color Back = new(0.05f, 0.06f, 0.10f, 0.78f);
 
@@ -41,7 +43,7 @@ public sealed partial class TagLayer : Control
             if (tag.Weight == 0 && camera.Size > Far.X || tag.Weight == 1 && camera.Size > Far.Y) continue;
             float wide = font.GetStringSize(tag.Text, fontSize: size).X;
             var box = new Rect2((camera.UnprojectPosition(tag.At) - new Vector2(wide / 2 + 7, 22)).Round(), new Vector2(wide + 14, 21));
-            if (!room.Intersects(box)) continue;
+            if (!room.Intersects(box) || box.Position.X < Left) continue;
             // One above the other where they would cover each other.
             for (int n = 0; n < 6; n++)
                 if (taken.FindIndex(t => t.Intersects(box)) is >= 0 and var i) box.Position = new(box.Position.X, taken[i].Position.Y - 22);

@@ -122,6 +122,8 @@ public static class PlantModels
         var brick = b.Paint(Brick, 0.9f);
         var iron = b.Paint(Iron, 0.5f);
         b.Add(ModelKit.Box(brick, new(1.94f, 0.94f, 1.90f), 0.04f), new(0, 0.47f, 0.02f));
+        // It stands on a plate, on which the coal of its first cell may spread.
+        b.Add(ModelKit.Box(b.Paint(Iron.Lightened(0.12f), 0.7f), new(2.62f, 0.07f, 2.62f), 0.03f), new(-0.35f, 0.035f, -0.35f));
         for (int i = 0; i < 4; i++) b.Add(ModelKit.Box(b.Paint(Brick.Darkened(0.25f), 0.95f), new(1.955f, 0.02f, 1.915f), 0.04f, 0.005f), new(0, 0.18f + i * 0.2f, 0.02f));
         b.Add(ModelKit.Box(iron, new(1.98f, 0.08f, 1.98f), 0.03f), new(0, 0.95f, 0));
         // The front over its first cell, with the hole where one sees the fire, and the grate below it.
