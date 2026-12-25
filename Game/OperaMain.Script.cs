@@ -84,7 +84,12 @@ public partial class OperaMain
         if (save != "") _savePath = save;
         if (page == "intro") _hud.ShowIntro();
         else if (page == "help") _hud.ShowHelp();
-        else if (page == "load") QuickLoad();
+        else if (page == "load")
+        {
+            _hud.Heard += GD.Print;
+            QuickLoad();
+            GD.Print($"at {Clock()}, £{_game.Money}, guests {_game.Guests.Count}, things {_world.Entities.All.Count()}");
+        }
         else if (_game.Phase == Phase.Bill) _hud.ShowBill();
         else if (_shotPath != null && _game.EveningIndex > 0 && page == "") _hud.CloseSheet();
         if (_play != "") _ = Run(_play);

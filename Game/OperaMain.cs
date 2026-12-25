@@ -366,7 +366,7 @@ public partial class OperaMain : Node3D
         if (_whyLeft <= 0) _why = null;
         _shade.Visible = (_shadeLeft -= delta) > 0;
         _marks.QueueRedraw();
-        _hud.State = new(_act, _chosen, _paused, _held);
+        _hud.State = new(_act, _chosen, _paused, _held, Reading);
         if (_game.Over && !_endShown)
         {
             _endShown = true;

@@ -17,7 +17,7 @@ public partial class OperaHud : Control
     public static readonly Color Blue = new(0.52f, 0.60f, 1f), Violet = new(0.80f, 0.55f, 1f), Pale = new(0.70f, 0.95f, 1f);
 
     /// <summary>What the scene knows and the rules do not.</summary>
-    public readonly record struct View(int Act, int? Chosen, bool Paused, string? Held);
+    public readonly record struct View(int Act, int? Chosen, bool Paused, string? Held, bool Covered);
     public View State;
     /// <summary>How many see a cell at this moment.</summary>
     public Func<Int3, int> EyesOn { get; set; } = _ => 0;
@@ -217,18 +217,19 @@ public partial class OperaHud : Control
     /// <summary>Words beside the mouse: what a click there does, or more about a panel it is on. Empty for none. Bbcode.</summary>
     public void Hint(string text, Vector2 mouse)
     {
-        bool list = _list.GetGlobalRect().HasPoint(mouse);
+        bool list = _list.GetGlobalRect().HasPoint(mouse), money = _rightBox.GetGlobalRect().HasPoint(mouse);
         if (State.Held == null && !list)
         {
-            if (_rightBox.GetGlobalRect().HasPoint(mouse)) text = _game.Phase == Phase.Building ? MoneyInFull() : NameInFull();
+            if (money) text = _game.Phase == Phase.Building ? MoneyInFull() : NameInFull();
             else if (_leftBox.GetGlobalRect().HasPoint(mouse)) text = Found();
         }
-        _hintBox.Visible = text.Length > 0 && !SheetShown && mouse != Vector2.Zero;
+        _hintBox.Visible = text.Length > 0 && !State.Covered && mouse != Vector2.Zero;
         if (!_hintBox.Visible) return;
         if (Put(_hint, text)) _hintBox.ResetSize();
         var room = GetViewportRect().Size;
-        // Beside the list, not over its other lines.
-        var at = list ? new Vector2(_leftBox.GetGlobalRect().End.X + Ui.Gap, mouse.Y - 20) : mouse + new Vector2(20, 18);
+        // Beside the list and under the money, not over their other lines.
+        var at = money ? new Vector2(room.X - Ui.Margin - _hintBox.Size.X, _rightBox.GetGlobalRect().End.Y + Ui.Gap)
+            : list ? new Vector2(_leftBox.GetGlobalRect().End.X + Ui.Gap, mouse.Y - 20) : mouse + new Vector2(20, 18);
         if (at.X + _hintBox.Size.X > room.X - 8) at.X = mouse.X - _hintBox.Size.X - 14;
         if (at.Y + _hintBox.Size.Y > room.Y - Below) at.Y = mouse.Y - _hintBox.Size.Y - 14;
         _hintBox.Position = at;
@@ -271,7 +272,7 @@ public partial class OperaHud : Control
 
         // The size of these goes by their words. What was said stands under the house, where it covers no sign.
         var room = GetViewportRect().Size;
-        _toast.Muted = SheetShown;
+        _toast.Muted = State.Covered;
         _toast.Position = new Vector2((room.X - _toast.Size.X) / 2, room.Y - Below - _toast.Size.Y);
         _guideBox.Position = new Vector2((room.X - _guideBox.Size.X) / 2, Ui.Margin);
         _rightBox.Position = new Vector2(room.X - Ui.Margin - _rightBox.Size.X, Ui.Margin);
