@@ -1,0 +1,86 @@
+using Sim;
+
+namespace Steam;
+
+/// <summary>How a customer has been served, for the colour of their sign.</summary>
+public enum Service { NotSigned, Closed, Well, Short, Badly, CutOff, Away }
+
+/// <summary>Somebody who has signed or may sign: what they got today, what they owe for it, and what they think.</summary>
+public sealed class Customer(CustomerDef def, OfferDef offer)
+{
+    /// <summary>From here on, in thousandths of what they want, all is well; below the other nothing is paid.</summary>
+    public const int Enough = 950, Half = 500;
+    /// <summary>Seconds of bad service before they complain, and how many complaints in a day are too many.</summary>
+    public const int Patience = 20, TooMany = 3;
+    /// <summary>Seconds after they have signed in which they do not complain yet: an engine has to be brought up to speed first.</summary>
+    public const int Grace = 60;
+
+    public CustomerDef Def => def;
+    public OfferDef Offer => offer;
+    public string Name => def.Name;
+
+    public bool Signed { get; internal set; }
+    /// <summary>The player has shut them off. They pay nothing and grumble, but take nothing either.</summary>
+    public bool CutOff { get; internal set; }
+    /// <summary>They have had enough for today.</summary>
+    public bool Away { get; internal set; }
+    public int Complaints { get; internal set; }
+    /// <summary>0 to 100.</summary>
+    public int Mood { get; internal set; } = 50;
+    /// <summary>Seconds they were served well, ever.</summary>
+    public int Served { get; internal set; }
+    /// <summary>Units wanted and got today.</summary>
+    public long WantedToday { get; internal set; }
+    public long GotToday { get; internal set; }
+    public long CentsToday { get; internal set; }
+    public bool Open { get; internal set; }
+    /// <summary>What they got in the last second of what they wanted, 0 to 1000.</summary>
+    public int Share { get; internal set; } = 1000;
+
+    internal long Wanted, Got, Unpaid;
+    internal int BadFor, MoodFor;
+    /// <summary>Seconds of grace that are left.</summary>
+    internal int Waits;
+    internal Entity? Thing;
+    internal NetworkNode? Node;
+
+    /// <summary>They signed today after they had opened: the day does not count for the goal, which wants a whole one.</summary>
+    public bool Late { get; internal set; }
+
+    /// <summary>Has the day so far been a good one for them, and a whole one?</summary>
+    public bool GoodDay => Signed && !Late && !Away && WantedToday > 0 && GotToday * 1000 >= WantedToday * Enough;
+
+    public Service Service => !Signed ? Service.NotSigned : Away ? Service.Away : CutOff ? Service.CutOff : !Open ? Service.Closed : Share >= Enough ? Service.Well : Share >= Half ? Service.Short : Service.Badly;
+
+    /// <summary>What a second of service at its best brings, in cents.</summary>
+    public double CentsASecond => def.Wants * 10 * def.Price * 100 / def.Per;
+
+    internal void NewDay()
+    {
+        Away = Open = Late = false;
+        Complaints = BadFor = 0;
+        WantedToday = GotToday = CentsToday = 0;
+        Share = 1000;
+    }
+
+    internal void Write(BinaryWriter w)
+    {
+        w.Write((byte)((Signed ? 1 : 0) | (CutOff ? 2 : 0) | (Away ? 4 : 0) | (Open ? 8 : 0) | (Late ? 16 : 0)));
+        foreach (int n in new[] { Complaints, Mood, Served, Share, BadFor, MoodFor, Waits }) w.Write(n);
+        foreach (long n in new[] { WantedToday, GotToday, CentsToday, Wanted, Got, Unpaid }) w.Write(n);
+    }
+
+    internal static (int Flags, int[] Ints, long[] Longs) Read(BinaryReader r)
+    {
+        var read = (Flags: (int)r.ReadByte(), Ints: Enumerable.Range(0, 7).Select(_ => r.ReadInt32()).ToArray(), Longs: Enumerable.Range(0, 6).Select(_ => r.ReadInt64()).ToArray());
+        if (read.Flags > 31 || read.Ints.Any(n => n < 0) || read.Longs.Any(n => n < 0) || read.Ints[1] > 100 || read.Ints[3] > 1000) throw new InvalidDataException("The save is damaged: a customer");
+        return read;
+    }
+
+    internal void Restore((int Flags, int[] Ints, long[] Longs) from)
+    {
+        (Late, Signed, CutOff, Away, Open) = ((from.Flags & 16) != 0, (from.Flags & 1) != 0, (from.Flags & 2) != 0, (from.Flags & 4) != 0, (from.Flags & 8) != 0);
+        (Complaints, Mood, Served, Share, BadFor, MoodFor, Waits) = (from.Ints[0], from.Ints[1], from.Ints[2], from.Ints[3], from.Ints[4], from.Ints[5], from.Ints[6]);
+        (WantedToday, GotToday, CentsToday, Wanted, Got, Unpaid) = (from.Longs[0], from.Longs[1], from.Longs[2], from.Longs[3], from.Longs[4], from.Longs[5]);
+    }
+}
