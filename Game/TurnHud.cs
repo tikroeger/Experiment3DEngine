@@ -118,11 +118,10 @@ public partial class TurnHud : Control
             DrawCircle(middle, dot, first ? Colors.White : color, antialiased: true);
             string name = first && hiddenActive ? "?" : NameOf?.Invoke(agent) ?? agent.Name;
             string initial = name.Length > 0 ? name[..1] : "?";
-            var letter = ThemeDB.FallbackFont.GetStringSize(initial, fontSize: (int)(dot * 1.4f));
+            var letter = Ui.Regular.GetStringSize(initial, fontSize: (int)(dot * 1.4f));
             Write(middle + new Vector2(-letter.X / 2, dot * 0.5f), initial, (int)(dot * 1.4f), first ? color.Darkened(0.4f) : new Color(0.08f, 0.08f, 0.1f));
             float textX = middle.X + dot + 6;
-            if (Ui.Regular.GetStringSize(name, fontSize: first ? 18 : 15).X > box.End.X - textX - 4) name = name.Split(' ')[0];
-            Write(new Vector2(textX, box.Position.Y + box.Size.Y / 2 + 5), name, first ? 18 : 15, Colors.White, box.End.X - textX - 4);
+            Write(new Vector2(textX, box.Position.Y + box.Size.Y / 2 + 5), Short(name, first ? 18 : 15, box.End.X - textX - 4), first ? 18 : 15, Colors.White);
             x += size.X + Gap;
         }
         if (more > 0) Write(new Vector2(x + 4, corner.Y + ActiveHeight / 2 + 5), $"+{more}", 15, new Color(1, 1, 1, 0.7f));
@@ -137,7 +136,7 @@ public partial class TurnHud : Control
         string text = spend > 0 ? $"{left} {Unit}  → {left - spend}" : $"{left} {Unit}";
         const float pip = 11, step = 15;
         bool pips = most <= 24;
-        float textWidth = ThemeDB.FallbackFont.GetStringSize(text, fontSize: 15).X;
+        float textWidth = Ui.Regular.GetStringSize(text, fontSize: 15).X;
         float width = textWidth + (pips ? most * step + 12 : 0) + 24;
         var corner = new Vector2(middle.X - width / 2, middle.Y - 12);
         Panel(new Rect2(corner, new Vector2(width, 26)), Ink, 9);
@@ -155,7 +154,7 @@ public partial class TurnHud : Control
         if (_turns.Waiting is not { } agent) return; // under way: the points are being spent, the strip shows it
         int left = agent.ActionPoints;
         string text = route.Cost <= left ? $"{route.Cost} {Unit}" : $"{route.Cost} / {left} {Unit}";
-        var size = ThemeDB.FallbackFont.GetStringSize(text, fontSize: 16);
+        var size = Ui.Regular.GetStringSize(text, fontSize: 16);
         var box = new Rect2(_priceAt + new Vector2(22, -40), new Vector2(size.X + 18, 26));
         var color = route.Complete ? Spending : TooMuch;
         Panel(box, Ink, 8, color with { A = 0.9f });
@@ -182,6 +181,16 @@ public partial class TurnHud : Control
         DrawStyleBox(style, box);
     }
 
-    private void Write(Vector2 at, string text, int size, Color color, float width = -1) =>
-        DrawString(ThemeDB.FallbackFont, at, text, width: width, fontSize: size, modulate: color);
+    private void Write(Vector2 at, string text, int size, Color color) => Ui.Write(this, at, text, size, color);
+
+    /// <summary>What of a name fits: all of it, else its first word, else the beginning of that.</summary>
+    private static string Short(string name, int size, float width)
+    {
+        bool Fits(string text) => Ui.Regular.GetStringSize(text, fontSize: size).X <= width;
+        if (Fits(name)) return name;
+        name = name.Split(' ')[0];
+        if (Fits(name)) return name;
+        while (name.Length > 1 && !Fits(name + "…")) name = name[..^1];
+        return name + "…";
+    }
 }

@@ -151,6 +151,7 @@ public partial class TideMain : Node3D
         _strip = TurnHud.Create(_turns);
         _strip.Room = () => _hud.FreeBelow;
         _strip.ColorOf = a => TideProps.ColorOf(_game, a);
+        _strip.NameOf = a => _game.MemberOf(a) == null ? "Drowned" : a.Name;
         _strip.Conceals = a => _game.MemberOf(a) is { Able: false };
         _layer.AddChild(_strip);
         _layer.MoveChild(_strip, 1);
