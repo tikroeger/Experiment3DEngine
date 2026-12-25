@@ -152,6 +152,8 @@ public sealed partial class OperaGame
     public IEnumerable<Entity> Seats() => World.Entities.All.Where(e => e.Def.Name == OperaDefs.Seat);
     public IEnumerable<Entity> Posts() => World.Entities.All.Where(e => e.Def.Name == OperaDefs.Post);
     public int LampCount => World.Entities.All.Count(e => e.Def.Name == OperaDefs.Lamp);
+    /// <summary>The places where a piece of wall comes out, by the face it stands in.</summary>
+    public IReadOnlyList<(Int3 Cell, Axis Axis)> Gaps => _gaps;
     /// <summary>Pieces of wall that are out. The house looks shabby for it.</summary>
     public int OpenGaps => _gaps.Count - World.Entities.All.Count(e => e.Def.Name == OperaDefs.Panel);
 

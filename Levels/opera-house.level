@@ -97,7 +97,7 @@ wall none 27,1,22..28,2,22 s
 zone hall 8,1,13..23,1,22 label="the hall"
 zone box 5,1,14..7,1,16 label="the patron's box"
 zone stage 9,1,8..22,1,12 label="the stage"
-zone trap 9,1,7..22,1,7 label="behind the cloth"
+zone trap 9,1,7..22,1,7 label="the dark behind the cloth"
 zone west_wing 2,1,7..8,1,12 label="the west wing"
 zone east_wing 23,1,7..29,1,12 label="the east wing"
 zone backstage 2,1,5..29,1,6 label="the corridor behind the stage"
@@ -118,27 +118,28 @@ marker it 16,1,8
 marker hall_light 15,3,17
 marker stage_light 15,3,11
 
+// (On objects the engine turns n and s the other way round than on markers: facing=n shows its front to the south.)
 // ---- what it can lay hands on ----
-object music_desk 15,1,13 facing=n thing=desk from=1
+object music_desk 15,1,13 facing=s thing=desk from=1
 object lime_light 6,1,9 facing=e thing=lime from=1
-object gas_cock 13,1,2 facing=s thing=gas from=1
-object trap_lever 14,1,7 facing=n thing=trap from=1
+object gas_cock 13,1,2 facing=n thing=gas from=1
+object trap_lever 14,1,7 facing=s thing=trap from=1
 object hoist 3,1,8 facing=e thing=hoist from=1
 object box_bell 4,1,15 facing=w thing=bell from=2
 object stove 28,1,21 facing=w thing=stove from=2
-object portrait 17,1,25 facing=n thing=portrait from=2
+object portrait 17,1,25 facing=s thing=portrait from=2
 object winch 27,1,8 facing=w thing=winch from=3
 object anchor 28,1,17 facing=w thing=anchor from=3
-object counterweight 26,1,2 facing=s thing=weight from=3
-object dressing_glass 3,1,2 facing=s thing=glass from=3
-object call_board 17,1,5 facing=s thing=board from=3
+object counterweight 26,1,2 facing=n thing=weight from=3
+object dressing_glass 3,1,2 facing=n thing=glass from=3
+object call_board 17,1,5 facing=n thing=board from=3
 
 // ---- what it may be bound to: all of them to be seen from the hall ----
-object harp 9,1,13 facing=s relic=harp
-object cello 12,1,13 facing=s relic=cello
-object old_throne 21,1,13 facing=n relic=throne
-object painted_moon 10,1,9 facing=s relic=moon
-object painted_castle 21,1,9 facing=s relic=castle
+object harp 9,1,13 facing=n relic=harp
+object cello 12,1,13 facing=n relic=cello
+object old_throne 21,1,13 facing=s relic=throne
+object painted_moon 10,1,9 facing=n relic=moon
+object painted_castle 21,1,9 facing=n relic=castle
 
 // ---- the gas lamps the house has ----
 object gas_lamp 8,1,2 old=true

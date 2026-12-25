@@ -111,16 +111,26 @@ public sealed class Forecast : IDisposable
     private byte[] Look(Eye eye)
     {
         var view = new byte[OperaGame.FloorCells];
+        var mirrors = _game.Mirrors();
         for (int i = 0; i < view.Length; i++)
         {
             var cell = OperaGame.FloorCell(i);
             if (!_game.IsInside(cell)) continue;
             if (Looking.Reaches(_game.World, eye, cell, out bool near)) view[i] = near ? Near : ByLight;
-            for (int m = 0; m < _mirrors.Count && (view[i] & Mirrored) == 0; m++)
-                if (Looking.Reflects(_game.World, eye, _mirrors[m], cell)) view[i] |= Mirrored;
+            for (int m = 0; m < mirrors.Count && (view[i] & Mirrored) == 0; m++)
+                if (Looking.Reflects(_game.World, eye, mirrors[m], cell)) view[i] |= Mirrored;
         }
         return view;
     }
+
+    /// <summary>For <see cref="LiveSight"/>: what lies before somebody's eyes, if it has been worked out before.</summary>
+    internal byte[]? KnownView(Int3 cell, double facing, bool staff) => _views.GetValueOrDefault((cell, facing, staff));
+    internal byte[] ViewFrom(Int3 cell, double facing, bool staff)
+    {
+        if (_views.Count > 6000) _views.Clear();
+        return ViewOf(new(Eye.In(_game.World, cell, facing, staff ? OperaGame.StaffEyes : OperaGame.GuestEyes), cell, staff ? 0 : 1, 0));
+    }
+    internal static bool Shows(byte view, int light, int needed) => GlanceOf(view, light, needed) >= Glance.Seen;
 
     private static Glance GlanceOf(byte view, int light, int needed) =>
         (view & Near) != 0 || (view & ByLight) != 0 && light >= needed ? Glance.Seen
@@ -155,13 +165,58 @@ public sealed class Forecast : IDisposable
 
     public IEnumerable<int> WhoSees(int act, Int3 cell) => Enumerable.Range(0, _watchers.Count).Where(w => Sees(w, act, cell) >= Glance.Seen);
 
-    /// <summary>What one more usher would see, without the house being changed: for pointing about with a post in the hand.</summary>
-    public List<Int3> SeenByUsher(int act, Int3 cell, double facing)
+    /// <summary>
+    /// What nobody will see in an act as the house is, and somebody would with one more thing in it: for pointing about with it in the hand.
+    /// Changes nothing. Taking a panel out is not among them: that has to be tried.
+    /// </summary>
+    public List<Int3> Adds(int act, string building, Int3 cell, int rotation)
     {
-        var view = ViewOf(new(Eye.In(_game.World, cell, facing, OperaGame.StaffEyes), cell, 0, 0));
-        var seen = new List<Int3>();
+        var added = new List<Int3>();
+        if (!_game.IsInside(cell)) return added;
+        byte[]? view = null;
+        SenseConfig with = OperaGame.GuestEyes;
+        switch (building)
+        {
+            case OperaDefs.Post:
+                with = OperaGame.StaffEyes;
+                view = ViewOf(new(Eye.In(_game.World, cell, OperaGame.FacingOf(rotation), with), cell, 0, 0));
+                break;
+            case OperaDefs.Seat:
+                view = ViewOf(new(Eye.In(_game.World, cell, OperaGame.ToStage(cell), with), cell, OperaGame.RowOf(cell), 0));
+                break;
+            case OperaDefs.Mirror:
+                AddMirror(act, Glass.On(cell, rotation), added);
+                return added;
+            case OperaDefs.Lamp:
+                int light = _lamps.AddLight(cell, OperaDefs.LampRadius, OperaDefs.LampLight);
+                for (int i = 0; i < OperaGame.FloorCells; i++)
+                {
+                    var c = OperaGame.FloorCell(i);
+                    if (!_game.IsInside(c) || CountAt(act, c) > 0) continue;
+                    int lit = Math.Min(255, _acts[act].LightAt(c) + _lamps.LightAt(c));
+                    for (int w = 0; w < _watchers.Count; w++)
+                        if (GlanceOf(_seen[w][i], lit, _watchers[w].Eye.With.MinLight) >= Glance.Seen) { added.Add(c); break; }
+                }
+                _lamps.RemoveLight(light);
+                return added;
+        }
+        if (view == null) return added;
         for (int i = 0; i < view.Length; i++)
-            if (GlanceOf(view[i], _light[act][i], OperaGame.StaffEyes.MinLight) >= Glance.Seen) seen.Add(OperaGame.FloorCell(i));
-        return seen;
+        {
+            var c = OperaGame.FloorCell(i);
+            if (GlanceOf(view[i], _light[act][i], with.MinLight) >= Glance.Seen && CountAt(act, c) == 0) added.Add(c);
+        }
+        return added;
+    }
+
+    private void AddMirror(int act, Glass glass, List<Int3> added)
+    {
+        for (int i = 0; i < OperaGame.FloorCells; i++)
+        {
+            var c = OperaGame.FloorCell(i);
+            if (!_game.IsInside(c) || _light[act][i] < OperaGame.StaffEyes.MinLight || CountAt(act, c) > 0) continue;
+            foreach (var w in _watchers)
+                if (_light[act][i] >= w.Eye.With.MinLight && Looking.Reflects(_game.World, w.Eye, glass, c)) { added.Add(c); break; }
+        }
     }
 }

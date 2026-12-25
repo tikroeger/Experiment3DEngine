@@ -8,6 +8,8 @@ public sealed record OperaOptions
 {
     /// <summary>What It is out for each evening, what it is bound to, and every chance after that.</summary>
     public ulong Seed { get; init; } = 7;
+    /// <summary>False: It never leaves what it is bound to. For looking at the house alone.</summary>
+    public bool Haunted { get; init; } = true;
 }
 
 public enum Phase : byte
@@ -47,11 +49,13 @@ public sealed partial class OperaGame
     /// <summary>Where the patron's party sits.</summary>
     public static readonly IReadOnlyList<Int3> BoxSeats = [new(7, 1, 14), new(7, 1, 15), new(7, 1, 16)];
 
+    private readonly bool _haunted;
     private readonly bool[] _inside = new bool[FloorCells];
 
     public OperaGame(OperaOptions? options = null)
     {
         options ??= new();
+        _haunted = options.Haunted;
         var level = LevelReader.Read(Resource("opera-house.level"), new LevelReadOptions
         {
             SourceName = "opera-house.level",
@@ -127,8 +131,8 @@ public sealed partial class OperaGame
     public static readonly (double X, double Z) Focus = (16, 10);
     internal static double Heading(double fromX, double fromZ, double toX, double toZ) => Math.Atan2(toX - fromX, toZ - fromZ);
     public static double ToStage(Int3 cell) => Heading(cell.X + 0.5, cell.Z + 0.5, Focus.X, Focus.Z);
-    /// <summary>The way somebody at a post looks, from the quarter turns of the post.</summary>
-    public static double FacingOf(int rotation) => Facing.ToRadians(rotation * 90);
+    /// <summary>The way somebody at a post looks, from the quarter turns of the post: 0 south, 1 east, 2 north, 3 west, as a model of it is turned.</summary>
+    public static double FacingOf(int rotation) => Facing.ToRadians((540 - 90 * (rotation & 3)) % 360);
     public static int RowOf(Int3 seat) => seat.Z - 14;
 
     private static bool IsHere(Agent a) => !a.TakenOut && !a.Gone;
@@ -205,7 +209,8 @@ public sealed partial class OperaGame
     {
         get
         {
-            if (!_stale) return _forecast;
+            // During the show it stays what it was when the doors opened.
+            if (!_stale || Phase == Phase.Show && _forecast.Version > 0) return _forecast;
             _mirrors = null;
             _stale = false;
             _forecast.Refresh(HouseLight, Expected(), PatronHere, Posts().Select(p => (p.Cell, FacingOf(p.Rotation))));

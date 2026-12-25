@@ -35,6 +35,19 @@ public readonly record struct Glass(Axis Axis, int Plane, int Side, int From, in
         return new(e.Axis, x ? e.Cell.X : e.Cell.Z, e.Side == FaceSide.Negative ? -1 : 1, along, along + e.Def.Size.X, e.Cell.Y, e.Cell.Y + e.Def.Size.Y);
     }
 
+    /// <summary>The glass of a mirror that would be hung on the side of a cell that quarter turns say: 0 north, 1 east, 2 south, 3 west.</summary>
+    public static Glass On(Int3 cell, int rotation)
+    {
+        int wide = 3, high = 2;
+        return (rotation & 3) switch
+        {
+            0 => new(Axis.Z, cell.Z, 1, cell.X, cell.X + wide, cell.Y, cell.Y + high),
+            1 => new(Axis.X, cell.X + 1, -1, cell.Z, cell.Z + wide, cell.Y, cell.Y + high),
+            2 => new(Axis.Z, cell.Z + 1, -1, cell.X, cell.X + wide, cell.Y, cell.Y + high),
+            _ => new(Axis.X, cell.X, 1, cell.Z, cell.Z + wide, cell.Y, cell.Y + high),
+        };
+    }
+
     /// <summary>Where a look at a point through this glass meets it, a hair before it, or null.</summary>
     public Vec3d? Meets(Vec3d eye, Vec3d point)
     {

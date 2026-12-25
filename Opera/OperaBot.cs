@@ -180,7 +180,7 @@ public sealed class OperaBot(BotStyle style)
             int near = things.Length == 0 ? 99 : things.Min(t => Math.Abs(t.X - cell.X) + Math.Abs(t.Z - cell.Z));
             if (near <= 3 && (cell.X + cell.Z) % 2 == 0) yield return new(OperaDefs.Lamp, cell);
             if (ushers && near <= 8 && (cell.X + 2 * cell.Z) % 5 == 0)
-                for (int r = 0; r < 4; r++) yield return new(OperaDefs.Post, cell, r);
+                foreach (int r in new[] { 2, 1, 0, 3 }) yield return new(OperaDefs.Post, cell, r);
             // From a seat at the side one sees into the wing across.
             if (Style != BotStyle.Ushers && game.Seats().Count() < game.Demand && cell.Z >= OperaGame.FirstRow && cell.X is 8 or 9 or 10 or 21 or 22 or 23) yield return new(OperaDefs.Seat, cell);
             if (mirrors && near <= 6 && (cell.X + cell.Z) % 2 == 0)

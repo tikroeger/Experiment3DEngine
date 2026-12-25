@@ -195,7 +195,7 @@ public sealed partial class OperaGame
         switch (s.Doing)
         {
             case Doing.Home:
-                if (!DriftTo(s, RelicOf(Heart.Key).Cell) || _sated) break;
+                if (!DriftTo(s, RelicOf(Heart.Key).Cell) || _sated || !_haunted) break;
                 if (--s.Timer <= 0) Choose(s);
                 break;
             case Doing.Wait:
