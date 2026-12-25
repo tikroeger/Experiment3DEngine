@@ -325,7 +325,7 @@ public sealed partial class MoverSim
                 }
                 if (t.Again > 0 && --t.Again > 0 && t.Waited % HeldUpWait != 0) return true;
                 bool toWork = t.Job != null;
-                var path = PlaceOnDeck(m, agent, out bool full);
+                var path = PlaceOnDeck(m, agent, m.Points[t.To].Cell, t.Goal, out bool full);
                 // As at any door: what the game's terms have done with the agent holds, and if it is to get on here all the same, so does the answer.
                 if (!agent.Present || agent.Path != null || (agent.Work is { Away: true }) != toWork || (agent.Work != null && !toWork) || agent.Cell != t.Landing || Get(t.Mover) != m) return true;
                 if (!_trips.TryGetValue(agent.Id, out var now) || (now.Goal, now.Mover, now.From, now.To, now.Landing) != (t.Goal, t.Mover, t.From, t.To, t.Landing)) return true;
@@ -447,7 +447,7 @@ public sealed partial class MoverSim
     /// The way onto the deck, to the place farthest in that nobody has taken, and none the agent knows to be dangerous if there is another. Null
     /// if it is full, or if there is room but no way to it, or only where the agent never goes.
     /// </summary>
-    private List<Int3>? PlaceOnDeck(Mover m, Agent agent, out bool full)
+    private List<Int3>? PlaceOnDeck(Mover m, Agent agent, Int3 arrives, Int3 goal, out bool full)
     {
         var o = m.Origin;
         var free = new List<(float Danger, int Far, Int3 Cell)>();
@@ -460,7 +460,7 @@ public sealed partial class MoverSim
             foreach (var a in _sim.Agents)
                 taken |= a != agent && a.InTheWay && (a.Cell == c || (a.Path is { } p && p[^1] == c));
             float danger = 0;
-            if (World.WayCost is { } ways && !Ways.Enters(ways, agent, agent.Cell, c, isGoal: false, ref danger)) shunned = true;
+            if (World.WayCost is { } ways && !Suits(ways, agent, agent.Cell, c, arrives + k, goal, ref danger)) shunned = true;
             else if (taken) occupied = true;
             else free.Add((danger, Math.Abs(c.X - agent.Cell.X) + Math.Abs(c.Z - agent.Cell.Z) + 4 * Math.Abs(c.Y - agent.Cell.Y), c));
         }
@@ -478,4 +478,8 @@ public sealed partial class MoverSim
                 return path;
         return null;
     }
+
+    /// <summary>May an agent take a place on a deck, for what is dangerous there and where the place will be when it gets off? The route (<see cref="MoverRoutes"/>) asks the same of the cells it steps over.</summary>
+    private static bool Suits(Func<Agent, Int3, float> ways, Agent agent, Int3 landing, Int3 here, Int3 there, Int3 goal, ref float danger) =>
+        Ways.Enters(ways, agent, landing, here, isGoal: false, ref danger) && (there == here || Ways.Enters(ways, agent, landing, there, there == goal, ref danger));
 }
