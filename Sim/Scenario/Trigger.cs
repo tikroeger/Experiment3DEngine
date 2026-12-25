@@ -83,7 +83,7 @@ public enum ActionKind : byte
 {
     Set, Add, StartTimer, StopTimer, PauseTimer, ResumeTimer, Raise, Enable, Disable,
     Objective, Progress, NextStage, GoToStage, Tag, Untag, Call, Win, Lose,
-    SetEntity, ToggleEntity, Trap, MoveEntity, PlayLights,
+    SetEntity, ToggleEntity, Trap, MoveEntity, PlayLights, MoveLevel,
 }
 
 /// <summary>
@@ -105,6 +105,8 @@ public sealed class TriggerAction
     public string? Text { get; private init; }
     /// <summary>For <see cref="ActionKind.Set"/>: which kind of state the target is.</summary>
     public StateKind SetKind { get; private init; }
+    /// <summary>For <see cref="ActionKind.MoveLevel"/>: how long it takes, in ticks.</summary>
+    public long Over { get; private init; }
     /// <summary>For the entity actions: the state value acted on.</summary>
     public string? Key { get; private init; }
 
@@ -149,6 +151,11 @@ public sealed class TriggerAction
     /// </summary>
     public static TriggerAction PlayLights(string lamps, string play, string? from = null, long apart = 0) =>
         new(ActionKind.PlayLights, lamps) { Text = play, Key = from, Value = apart };
+    /// <summary>
+    /// Lets a liquid source (<see cref="LiquidSources"/>) rise or sink to a height, in centimetres above the bottom of the cells with Y = 0,
+    /// within so many ticks; 0 is at once. Nothing happens if there is no source of that name.
+    /// </summary>
+    public static TriggerAction MoveLevel(string source, long centimetres, long ticks = 0) => new(ActionKind.MoveLevel, source) { Value = centimetres, Over = ticks };
     public static TriggerAction Win(string reason = "") => new(ActionKind.Win) { Text = reason };
     public static TriggerAction Lose(string reason = "") => new(ActionKind.Lose) { Text = reason };
 
@@ -185,6 +192,7 @@ public sealed class TriggerAction
             case ActionKind.PlayLights:
                 s.Sim.LightPlays.PlayRow(Target, Text!, Key != null && s.Sim.World.Markers.TryGet(Key, out var from) ? from.Cell : null, Value);
                 break;
+            case ActionKind.MoveLevel: s.Sim.LiquidsIfAny?.Find(Target)?.MoveTo(Value / 100.0, Over / 60.0); break;
             case ActionKind.Win: s.Resolve(ScenarioOutcome.Won, Text ?? ""); break;
             case ActionKind.Lose: s.Resolve(ScenarioOutcome.Lost, Text ?? ""); break;
         }
@@ -221,6 +229,10 @@ public sealed class TriggerAction
                 return Target.Length == 0 ? "the lamps need a name"
                     : Key != null && !names.Has(NameKind.Marker, Key) ? $"unknown marker '{Key}'"
                     : Value is < 0 or > ScenarioClock.MaxDuration ? "'apart' must be a length of time" : null;
+            case ActionKind.MoveLevel:
+                return Target.Length == 0 ? "a liquid source needs a name"
+                    : Math.Abs((decimal)Value) > LiquidSource.MaxHeight * 100 ? $"a level is at most {LiquidSource.MaxHeight * 100} cm from 0"
+                    : Over is < 0 or > LiquidSource.MaxTicks ? "a level moves for a year at most" : null;
             case ActionKind.Tag: case ActionKind.Untag:
                 return Target.Length == 0 ? "a tag needs a name" : Scenario.BuiltInTagProblem(Target);
             default: return null;
