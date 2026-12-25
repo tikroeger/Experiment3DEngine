@@ -41,7 +41,7 @@ public sealed class SteamSigns
 
     /// <summary>The big end of the connecting rod has play: the engine jerks at each end of its stroke.</summary>
     public float Knock => Seen("loose_big_end");
-    /// <summary>How far beyond its proper speed it is, 0 to 1: then belts flutter, steam comes past the packing and the exhaust blows thick, so that one need not look at the governor.</summary>
+    /// <summary>How far beyond its proper speed it is, 0 to 1: then belts ripple and the exhaust blows thick, so that one need not look at the governor.</summary>
     public float Racing => Mathf.Clamp((Speed - 0.80f) / 0.20f, 0, 1);
     /// <summary>
     /// How far the cylinder of an engine is jerked along its axis at this moment, in metres. Only what sits on the frame trembles: a foundation and
@@ -101,7 +101,7 @@ public sealed partial class SteamModel : Node3D
     {
         _time += dt;
         foreach (var move in _moves) move(signs, _time);
-        float leak = Mathf.Max(signs.Seen("leaking_gland"), 0.7f * signs.Racing * signs.Racing);
+        float leak = signs.Seen("leaking_gland"); // and nothing else: steam at the rod always means the packing
         if (puffs != null && leak > 0 && _last != signs.Turn)
             foreach (var (at, phase) in _glands)
                 for (int half = 0; half < 2; half++)

@@ -101,6 +101,14 @@ public static partial class SteamProps
                 b.Add(Hoop(Iron, radius + 0.013f, radius - 0.02f, 0.08f, 44), new(0, y - 0.05f, z), AlongZ);
                 foreach (int s in new[] { -1, 1 }) Studs(b, Steel, new(0, y - 0.05f, z + s * 0.022f), Vector3.Back, radius + 0.010f, 40, 0.011f);
             }
+            // At each side of both cells a flange, for a pipe or shut with a plate.
+            foreach (int sx in new[] { -1, 1 })
+                foreach (float z in new[] { -0.5f, 0.5f })
+                {
+                    b.Rod(Rust, new(sx * 0.50f, 0.5f, z), new(sx * 0.95f, 0.5f, z), 0.10f, 18);
+                    b.Rod(Iron, new(sx * 0.93f, 0.5f, z), new(sx * 0.995f, 0.5f, z), 0.155f, 20);
+                    Studs(b, Steel, new(sx * 0.93f, 0.5f, z), Vector3.Right, 0.125f, 8, 0.012f);
+                }
             // A patch, for which nobody had the right colour.
             var patch = new Basis(Vector3.Back, -0.75f);
             b.Place(ModelKit.Box(Stuff.Enamel(new(0.17f, 0.075f, 0.050f), 0.6f, 0.8f), new(0.30f, 0.03f, 0.36f), 0.012f), new(patch, new Vector3(0, y - 0.05f, 0) + patch * new Vector3(0, radius + 0.004f, 0)));
@@ -302,9 +310,9 @@ public static partial class SteamProps
     /// <summary>
     /// A small steam pump on one cell, 1.3 high: steam in the cylinder at the top, water in the one at the bottom, and between them, in the open, the rod
     /// that both share. "stroke" moves it; with "runs_empty" it races without water, shakes and spits. Water runs along X at half a metre, from -X to +X; steam comes in from
-    /// behind at half a metre too, and goes up out of a short pipe, a puff for each stroke.
+    /// behind at half a metre too, or, if it <paramref name="feeds"/> the boiler that drives it, at +X above the water; it goes up out of a short pipe, a puff for each stroke.
     /// </summary>
-    public static SteamModel SteamPump()
+    public static SteamModel SteamPump(bool feeds = false)
     {
         const float travel = 0.13f, rodAt = 0.74f;
         var model = new SteamModel { Name = "SteamPump" };
@@ -340,7 +348,8 @@ public static partial class SteamProps
             Turned(b, Steel, new(0, 1.235f, 0), default, 32, (0.21f, 0), (0.21f, 0.04f), (0.13f, 0.055f), (0.05f, 0.085f), (0, 0.085f));
             Studs(b, Brass, new(0, 1.28f, 0), Vector3.Up, 0.175f, 10, 0.013f);
             b.Add(ModelKit.Box(Green, new(0.17f, 0.24f, 0.12f), 0.015f), new(0, 1.10f, -0.22f));
-            Pipe(b, Copper, 0.045f, new(0, 1.10f, -0.27f), new(0, 1.10f, -0.38f), new(0, 0.5f, -0.38f), new(0, 0.5f, -0.5f));
+            if (feeds) Pipe(b, Copper, 0.045f, new(0, 1.10f, -0.27f), new(0, 1.10f, -0.36f), new(0.36f, 1.10f, -0.36f), new(0.36f, 0.74f, -0.36f), new(0.5f, 0.74f, -0.36f));
+            else Pipe(b, Copper, 0.045f, new(0, 1.10f, -0.27f), new(0, 1.10f, -0.38f), new(0, 0.5f, -0.38f), new(0, 0.5f, -0.5f));
             b.Rod(Copper, new(0.10f, 1.20f, -0.22f), new(0.10f, 1.40f, -0.22f), 0.030f, 12); // the spent steam
             b.Rod(Brass, new(0.10f, 1.38f, -0.22f), new(0.10f, 1.41f, -0.22f), 0.042f, 14);
             Oiler(b, new(-0.10f, 1.31f, 0));
@@ -381,6 +390,17 @@ public static partial class SteamProps
         }), (n, s, _) => (n.Position, n.Rotation) = (new(0, 1.04f + 0.09f * s["opening"], 0), new(0, 3.25f * Mathf.Pi * s["opening"], 0)));
         return model.Joint("leaking_joint", new(0.24f, 0.67f, 0.06f), 0.26f);
     }
+
+    /// <summary>Two feet under a <see cref="StopValve"/> that has no pipe to hang in.</summary>
+    public static Node3D ValveStand() => Part("ValveStand", b =>
+    {
+        Steps(b, Stone, default, new(1.0f, 0.10f, 0.42f), 2, 0.03f);
+        foreach (int s in new[] { -1, 1 })
+        {
+            b.Add(ModelKit.Box(Iron, new(0.07f, 0.30f, 0.22f), 0.015f, taper: 0.6f), new(s * 0.36f, 0.25f, 0));
+            b.Add(Hoop(Iron, 0.125f, 0.09f, 0.07f, 24), new(s * 0.36f, 0.5f, 0), AlongX);
+        }
+    });
 
     // ---- the way of the smoke ----
 
