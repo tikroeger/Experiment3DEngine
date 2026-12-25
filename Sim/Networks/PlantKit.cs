@@ -103,11 +103,12 @@ public static class PlantKit
     public static NetworkNodeDef FiredBoiler(NetworkKindDef shell, int fires)
     {
         var one = Furnace(shell.Name);
+        var fire = one.Fire!;
         var ports = one.Ports.Select((p, i) => p with
         {
-            Capacity = p.Capacity * fires, MaxRate = p.MaxRate * fires, Kind = i == one.Fire!.Heat ? shell.Name : p.Kind, Offset = i == one.Fire.Heat ? default : p.Offset,
+            Capacity = p.Capacity * fires, MaxRate = p.MaxRate * fires, Kind = i == fire.Heat ? shell.Name : p.Kind, Offset = i == fire.Heat ? default : p.Offset,
         }).ToArray();
-        return new(shell.Name, fires, ports) { Period = one.Period, Rises = one.Rises, Falls = one.Falls, Fire = one.Fire with { Air = one.Fire.Air * fires } };
+        return new(shell.Name, fires, ports) { Period = one.Period, Rises = one.Rises, Falls = one.Falls, Fire = fire with { Air = fire.Air * fires } };
     }
 
     /// <summary>What the steam can fall in one cylinder and still be of full use, in °C: from 4 bar to the open air, or from 14 bar to 3.</summary>
