@@ -44,7 +44,9 @@ public sealed partial class SteamGame
     /// <summary>A glass under this is an emergency; a damper at this keeps the fire alive and no more.</summary>
     private const int Dry = 120, Embers = 100;
     /// <summary>Under the first the engines get slow; from the second on there is little to say.</summary>
-    private const int SinkingNeedle = 150, GoodNeedle = 180;
+    private const int SinkingNeedle = 150;
+    /// <summary>Under this the card calls the needle low, and the gauge is not green.</summary>
+    public const int GoodNeedle = 180;
     /// <summary>So far below zero, in cents, the advice would let an evening end.</summary>
     private const int Overdraft = 1000;
 
@@ -244,7 +246,7 @@ public sealed partial class SteamGame
         int wants = _customers.Where(c => c.Open && !c.Away && !c.CutOff).Sum(WantsNow);
         return wants > Makes
             ? new(title, bar + $"They want {wants} of power, and the works make about {Makes}. The needle will go on falling until somebody shuts, or is cut off.", Find("boiler")?.Cell, Holds: Low)
-            : new(title, bar + $"All is open that helps. Now it needs time: spare the boiler cold water{(_workers.Count == 1 ? $", and {Stoker} errands" : "")}.", Find("boiler")?.Cell, Holds: Low);
+            : new(title, bar + $"The damper is open and the works can do it: now it needs time.{(_workers.Count == 1 ? $" Send {Stoker} nowhere else until the needle climbs." : "")}", Find("boiler")?.Cell, Holds: Low);
     }
 
     /// <summary>One pair of hands for everything.</summary>

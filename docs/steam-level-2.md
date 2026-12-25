@@ -41,6 +41,8 @@ Found on the way: the stoker went for coal only when one bucket was left, so the
 
 **Candidates for a round of their own, one at a time:**
 
+- *A mood that matters.* Moods rise and fall and nothing follows from them, so their bar was taken off the cards. They could pay a little more when content, or start an hour earlier.
+
 
 - *Coal that weighs what it says.* A scuttle is 1 kg in `SteamDefs`, though it stands for 25. So the limits for steep stairs (20 kg) and ladders (10 kg) do not stop coal, and "short ways for people, long ones for coal" is not true yet. Needs a steep stair as the short way, else nothing changes.
 - *A tall engine* that stands in the cellar and is oiled from the engine floor (FOUNDATION builds it: 3 by 2 cells, 6 high, x 4 to 6, z 11 to 12).
