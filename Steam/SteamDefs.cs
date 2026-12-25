@@ -13,7 +13,7 @@ public static class SteamDefs
     /// <summary>Of the simulation's units of coal in a scuttle: 25 kg.</summary>
     public const int Scuttle = 10;
 
-    public const string SmallEngine = "small_engine", NewEngine = "slide_engine", TownMain = "town_main", SteamPump = "steam_pump", OldValve = "old_safety_valve", Heater = "exhaust_heater", Cock = "filling_cock";
+    public const string SmallEngine = "small_engine", NewEngine = "slide_engine", TownMain = "town_main", SteamPump = "steam_pump", OldValve = "old_safety_valve", Heater = "exhaust_heater", CoalStore = "coal_store", Cock = "filling_cock";
     /// <summary>The most an engine drinks in a step, in units of steam; the old one makes as much power of it, the new one five of three.</summary>
     public const int OldDrinks = 14, NewDrinks = 18;
     /// <summary>What the heater wins for the water out of each unit of exhaust: about a fifth more steam, from an engine that is busy.</summary>
@@ -29,6 +29,7 @@ public static class SteamDefs
         defs.Add(new EntityDef("box") { BlocksMovement = true, Verbs = box });
         defs.Add(new EntityDef(SmallEngine) { Size = new(2, 1, 1), BlocksMovement = true, Verbs = new VerbDef[] { new(PlantHands.OpenMore, 1, 1), new(PlantHands.OpenLess, 1, 1) } });
         defs.Add(new EntityDef(NewEngine) { Size = new(3, 2, 1), BlocksMovement = true, Verbs = new VerbDef[] { new(PlantHands.OpenMore, 1, 1), new(PlantHands.OpenLess, 1, 1) } });
+        defs.Add(new EntityDef(CoalStore) { Size = new(5, 2, 2), BlocksMovement = true });
         defs.Add(new EntityDef(TownMain) { BlocksMovement = true });
         defs.Add(new EntityDef(SteamPump) { Verbs = new VerbDef[] { new(PlantHands.OpenMore, 1, 1), new(PlantHands.OpenLess, 1, 1) } });
         defs.Add(new EntityDef(Cock) { Verbs = new VerbDef[] { new(PlantHands.OpenMore, 1, 1), new(PlantHands.OpenLess, 1, 1) } });
@@ -66,6 +67,7 @@ public static class SteamDefs
             Connections = [new(PlantKit.WaterPipe.Name, default, NetworkSides.All) { Port = 1 }], HitPoints = 100,
         });
         sim.Machines.Add(new MachineDef("box") { Slots = 40 });
+        sim.Machines.Add(new MachineDef(CoalStore) { HitPoints = 100 });
         // The old engine makes one of power out of one of steam, and one fire boils nine: so two customers are easy and three are too much, not even on a day that begins with a full boiler.
         sim.Machines.Add(Engine(SmallEngine, new(2, 1, 1), OldDrinks, 1, 1, wheel: 1600));
         // The slide engine of the kit is for boilers five times as large; this is a small one of the same build, with its shaft at the side.
@@ -82,6 +84,7 @@ public static class SteamDefs
         PlantMachines.AddTo(sim, build: d => price(d.Name) is { } cost ? d with { Cost = [new(Crowns, cost)], Refund = level.Refund } : null);
         if (price(NewEngine) is { } engine) sim.Building.Add(new BuildDef(NewEngine, BuildForm.Stands, NewEngine) { Cost = [new(Crowns, engine)], Refund = level.Refund, Keeps = [InstrumentKeys.Name] });
         if (price(Heater) is { } heater) sim.Building.Add(new BuildDef(Heater, BuildForm.Stands, Heater) { Cost = [new(Crowns, heater)], Refund = level.Refund, Floats = true, Keeps = [InstrumentKeys.Name] });
+        if (price(CoalStore) is { } store) sim.Building.Add(new BuildDef(CoalStore, BuildForm.Stands, CoalStore) { Cost = [new(Crowns, store)], Refund = level.Refund });
         PlantHands.AddTo(sim);
     }
 
@@ -111,5 +114,5 @@ public static class SteamDefs
     }
 
     /// <summary>A name for people: "steam_valve" is a steam valve.</summary>
-    public static string Title(string name) => name switch { "wrapped_steam_pipe" => "wrapped pipe", "pump" => "shaft pump", SmallEngine => "old engine", NewEngine => "new engine", _ => name.Replace('_', ' ') };
+    public static string Title(string name) => name switch { "wrapped_steam_pipe" => "wrapped pipe", "pump" => "shaft pump", SmallEngine => "old engine", CoalStore => "coal store", NewEngine => "new engine", _ => name.Replace('_', ' ') };
 }

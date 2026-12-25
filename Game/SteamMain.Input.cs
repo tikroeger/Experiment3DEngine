@@ -55,7 +55,7 @@ public partial class SteamMain
     /// <summary>What a thing is called: those of the works by what they are to the player.</summary>
     private string TitleOf(Entity e) => CustomerAt(e) is { } c ? c.Def.Title : e.Get(InstrumentKeys.Name).AsText switch
     {
-        "main" => "main valve", "coal" => "coal box", "ashes" => "ash heap", "safety" => "old safety valve", "pump" => "steam pump", _ => SteamDefs.Title(e.Def.Name),
+        "main" => "main valve", "main_2" => "upper main valve", "coal" => "coal box", "ashes" => "ash heap", "safety" => "old safety valve", "pump" => "steam pump", _ => SteamDefs.Title(e.Def.Name),
     };
 
     private string HintOf(Entity? e)

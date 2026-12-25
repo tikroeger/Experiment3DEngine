@@ -83,6 +83,16 @@ public static partial class SteamProps
         return model.Marked(new(0, 1.50f, 0), 1.2f);
     }
 
+    /// <summary>The sign of a customer alone, for a wall that faces +Z, about half a metre wide times <paramref name="size"/>.</summary>
+    public static SteamModel MarkSign(int mark, float size)
+    {
+        var model = new SteamModel { Name = "MarkSign" }.Marked(default, size);
+        var signs = new SteamSigns();
+        signs["mark"] = mark;
+        model.Show(signs, 0);
+        return model;
+    }
+
     /// <summary>
     /// Two globes of opal glass by which one sees from afar how a customer is served: bright and steady while they get what they want, a dull ember that flickers
     /// while they get too little, dark while they want nothing. "wanted" and "served" as for <see cref="TwoHands"/>.

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Godot;
 
@@ -27,13 +28,16 @@ public static partial class SteamScenery
     /// <param name="outletHigh">The height at which the outlets begin. Above the floor they rest on a corbel of brick.</param>
     /// <param name="stairs">Get a handrail on their open side.</param>
     /// <param name="line">A shaft along the back wall over people's heads, from X to X, with the Y and Z of its middle: it gets brackets from the wall.</param>
+    /// <param name="floors">How many floors of the mill take power, from below, each with the sign of its customer.</param>
+    /// <param name="served">How much a floor gets of what it wants, 0 to 1, with 0 while it does not work: so many of its windows are lit. All, if nothing is said.</param>
     public static Node3D MillHouse(float west, float east, float north, float south, IReadOnlyList<Storey> storeys, IReadOnlyList<float> outlets,
-        float? outletHigh = null, IReadOnlyList<Stair>? stairs = null, (float From, float To, float Y, float Z)? line = null)
+        float? outletHigh = null, IReadOnlyList<Stair>? stairs = null, (float From, float To, float Y, float Z)? line = null,
+        int floors = 4, Func<int, float>? served = null)
     {
-        stairs ??= System.Array.Empty<Stair>();
+        stairs ??= Array.Empty<Stair>();
         var root = new Node3D { Name = "MillHouse" };
         float ground = storeys[0].Y, wide = east - west, middle = (west + east) / 2;
-        root.AddChild(Ground(new(middle, ground + 0.006f, (north + south) / 2), 24, 50, new(west, north - 0.4f, east, south)));
+        root.AddChild(Ground(new(middle, ground + 0.006f, (north + south) / 2), 24, 50, new(west, north, east, south)));
         Put(root, Kerb(wide + 0.26f), middle, south, 0, ground);
         foreach (float side in new[] { west, east }) Put(root, Kerb(south - storeys[1].Edge), side, (south + storeys[1].Edge) / 2, 90, ground);
 
@@ -63,8 +67,15 @@ public static partial class SteamScenery
             float back = i + 1 < storeys.Count ? storeys[i + 1].Edge : north;
             foreach (float x in new[] { west + 0.12f, east - 0.12f }) root.AddChild(SteamIron.Railing(new(x, y, back + 0.12f), new(x, y, edge - 0.10f)));
         }
+        // The sides, where the ground of the map would show how it is laid.
+        for (int i = 1; i < storeys.Count; i++)
+            foreach (int s in new[] { -1, 1 }) Put(root, Side(storeys[i].Edge - north, storeys[i].Y - storeys[i - 1].Y), s < 0 ? west : east, (north + storeys[i].Edge) / 2, s * 90, storeys[i - 1].Y);
         BackWall(root, west, east, north, storeys[^1].Y, outlets);
-        foreach (var s in stairs) root.AddChild(SteamIron.Railing(new(s.FromX, s.FromY, s.Side - 0.07f), new(s.ToX, s.ToY, s.Side - 0.07f)));
+        foreach (var s in stairs)
+        {
+            root.AddChild(SteamIron.Handrail(new(s.FromX, s.FromY, s.Side - 0.07f), new(s.ToX, s.ToY, s.Side - 0.07f)));
+            root.AddChild(Treads(s));
+        }
         if (outletHigh is { } rests && rests > storeys[^1].Y + 0.5f)
             foreach (float x in outlets) Put(root, Corbel(), x, north, 0, rests);
         if (line is { } l)
@@ -75,7 +86,7 @@ public static partial class SteamScenery
             for (float x = outlets[^1] + 1.5f; x < l.To - 0.3f; x += 3) at.Add(x);
             foreach (float x in at) Put(root, Bracket(l.Z - north), x, north, 0, l.Y);
         }
-        Mill(root, middle, north - 1.2f, ground, storeys[^1].Y);
+        Mill(root, middle, north - 1.2f, ground, Mathf.Min(floors, 4), served);
 
         // The street: what comes in as coal and goes out as cloth.
         Put(root, Wagon(), west + 4.2f, south + 3.4f, 5, ground);
@@ -134,6 +145,33 @@ public static partial class SteamScenery
         for (float x = -wide / 2 + 0.3f; x < wide / 2; x += 0.6f) b.Add(ModelKit.Disc(Brass, 0.045f, 0.02f, 0.006f, 10), new(x, high - band / 2 - 0.03f, 0.165f), new(90, 0, 0));
         b.Add(ModelKit.Box(stone, new(wide + 0.06f, 0.13f, 0.40f), 0.025f), new(0, high - 0.058f, 0.05f)); // the edge of the floor
         return b.Build("Arches");
+    }
+
+    /// <summary>The side of a storey, facing +Z before it is turned: brick with the same stone band as the front. The origin is the middle of its foot.</summary>
+    private static Node3D Side(float wide, float high)
+    {
+        var b = new ModelBuilder();
+        var brick = Stuff.Of(Laid.Brick, new(0.33f, 0.140f, 0.095f), Joint, 0.7f);
+        var stone = Stuff.Of(Laid.Plaster, new(0.40f, 0.32f, 0.23f), Joint, 0.5f);
+        b.Add(Flat(brick, new(wide, high - 0.5f, 0.06f)), new(0, (high - 0.5f) / 2, 0.03f));
+        b.Add(Flat(stone, new(wide, 0.50f, 0.10f)), new(0, high - 0.25f, 0.05f));
+        b.Add(Flat(Iron, new(wide, 0.08f, 0.13f)), new(0, high - 0.52f, 0.065f));
+        b.Add(Flat(stone, new(wide, 0.30f, 0.09f)), new(0, 0.15f, 0.045f));
+        return b.Build("Side");
+    }
+
+    /// <summary>Edges of pale stone on the steps of a stair and a band along its open side, so that one sees from afar that it is one.</summary>
+    private static Node3D Treads(Stair s)
+    {
+        var b = new ModelBuilder();
+        var stone = Stuff.Of(Laid.Plaster, new(0.52f, 0.43f, 0.31f), Joint, 0.4f);
+        int steps = Mathf.RoundToInt(Mathf.Abs(s.ToX - s.FromX)) * Sim.ChunkMesher.Treads;
+        float run = (s.ToX - s.FromX) / steps, rise = (s.ToY - s.FromY) / steps;
+        for (int i = 0; i < steps; i++)
+            b.Add(Flat(stone, new(0.09f, 0.045f, 0.98f)), new(s.FromX + run * i + 0.035f * Mathf.Sign(run), s.FromY + rise * (i + 1) - 0.012f, s.Side - 0.48f));
+        var (along, up) = (s.ToX - s.FromX, s.ToY - s.FromY);
+        b.Add(Flat(stone, new(Mathf.Sqrt(along * along + up * up), 0.14f, 0.05f)), new(s.FromX + along / 2, s.FromY + up / 2 - 0.10f, s.Side + 0.02f), new(0, 0, Mathf.RadToDeg(Mathf.Atan(up / along))));
+        return b.Build("Treads");
     }
 
     /// <summary>The wall between the engine house and the mill: brick with a dado of green tiles, pilasters, and between them tall windows.</summary>
@@ -208,40 +246,59 @@ public static partial class SteamScenery
         return b.Build("Bracket");
     }
 
-    /// <summary>The mill itself, seen over the wall: brick, many equal windows with looms behind them, a stair tower with its water tank, the chimney.</summary>
-    private static void Mill(Node3D root, float middle, float front, float ground, float floor)
+    /// <summary>
+    /// The mill itself, seen over the wall: brick, many equal windows with looms behind them, a stair tower with its water tank, the chimney. The lowest row belongs to
+    /// the stores and stays dark; each row over it is a floor that takes power, and its windows show how it is served.
+    /// </summary>
+    private static void Mill(Node3D root, float middle, float front, float ground, int floors, Func<int, float>? served)
     {
         const float wide = 46, storey = 3.7f, deep = 9, bay = 2.3f;
-        const int storeys = 5;
+        const int storeys = 5, signed = 5; // the bay, counted from the middle, that has signs in place of windows
         float high = storeys * storey + 0.8f;
         var b = new ModelBuilder();
         var wall = Stuff.Of(Laid.Brick, BrickBrown, Joint, 0.8f);
         var stone = Stuff.Of(Laid.Plaster, Trim, Joint, 0.6f);
-        var glow = b.Paint(new(0.86f, 0.50f, 0.22f), 0.6f, 0.34f);
+        var dark = b.Paint(new(0.055f, 0.068f, 0.078f), 0.35f);
         var frame = b.Paint(new(0.10f, 0.09f, 0.08f), 0.7f);
+        var windows = new MillWindows { Name = "MillWindows", Served = served };
         b.Add(Flat(wall, new(wide, high, deep)), new(0, high / 2, -deep / 2));
         for (int i = 0; i <= storeys; i++) b.Add(Flat(stone, new(wide + 0.1f, i == storeys ? 0.5f : 0.16f, i == storeys ? 0.5f : 0.16f)), new(0, i == storeys ? high - 0.2f : 0.5f + i * storey, 0.03f));
-        int bays = Mathf.FloorToInt((wide - 1) / bay);
-        for (int i = 0; i <= bays; i++) b.Add(Flat(wall, new(0.42f, high - 0.4f, 0.14f)), new((i - bays / 2f) * bay, high / 2 - 0.2f, 0.05f));
+        int half = Mathf.FloorToInt((wide - 1) / bay / 2 - 0.5f);
+        for (int i = -half; i <= half + 1; i++) b.Add(Flat(wall, new(0.42f, high - 0.4f, 0.14f)), new((i - 0.5f) * bay, high / 2 - 0.2f, 0.05f));
+        const float tower = -15.5f;
         for (int k = 0; k < storeys; k++)
-            for (int i = 0; i < bays; i++)
+        {
+            float y = 0.5f + k * storey + 1.85f;
+            bool works = k >= 1 && k <= floors;
+            var glass = works ? windows.Row(k - 1, bay) : dark;
+            for (int i = -half; i <= half; i++)
             {
-                float x = (i + 0.5f - bays / 2f) * bay, y = 0.5f + k * storey + 1.85f;
-                b.Add(Flat(glow, new(1.45f, 2.1f, 0.04f)), new(x, y, 0.01f));
+                float x = i * bay;
+                if (works && i == signed) continue;
+                b.Add(Flat(glass, new(1.45f, 2.1f, 0.04f)), new(x, y, 0.01f));
                 for (int n = -1; n <= 1; n++) b.Add(Flat(frame, new(0.05f, 2.1f, 0.04f)), new(x + n * 0.36f, y, 0.035f));
                 foreach (float n in new[] { -0.5f, 0.05f, 0.6f }) b.Add(Flat(frame, new(1.45f, 0.05f, 0.04f)), new(x, y + n, 0.035f));
                 b.Add(Flat(stone, new(1.7f, 0.12f, 0.2f)), new(x, y - 1.12f, 0.06f));
             }
+            // The tower has narrow windows, one over the other, and the sign of each floor.
+            foreach (float x in new[] { -1.55f, 1.55f })
+            {
+                b.Add(Flat(dark, new(0.55f, 1.9f, 0.04f)), new(tower + x, y, 0.61f));
+                b.Add(Flat(frame, new(0.05f, 1.9f, 0.04f)), new(tower + x, y, 0.635f));
+                b.Add(Flat(stone, new(0.8f, 0.12f, 0.16f)), new(tower + x, y - 1.02f, 0.66f));
+            }
+            b.Add(Flat(stone, new(4.5f, 0.16f, 0.12f)), new(tower, 0.5f + k * storey, 0.63f));
+            if (!works) continue;
+            Put(root, SteamProps.MarkSign(k, 3.0f), middle + signed * bay, front + 0.2f, 0, ground + y);
+            Put(root, SteamProps.MarkSign(k, 3.0f), middle + tower, front + 0.75f, 0, ground + y);
+        }
         // The stair tower with the tank for the sprinklers, as every mill had one after enough of them had burnt.
-        const float tower = -15.5f;
         b.Add(Flat(wall, new(4.4f, high + 4.2f, 4.4f)), new(tower, (high + 4.2f) / 2, -1.6f));
         b.Add(Flat(stone, new(4.9f, 0.4f, 4.9f)), new(tower, high + 4.2f, -1.6f));
         b.Add(ModelKit.Box(Stuff.Enamel(SteamProps.Bottle, 0.5f), new(3.6f, 1.9f, 3.6f), 0.04f), new(tower, high + 5.3f, -1.6f));
         b.Add(ModelKit.Box(Stuff.Of(Laid.Tile, Slate, Slate.Darkened(0.5f), 0.4f), new(4.2f, 1.2f, 4.2f), 0.02f, taper: 0.1f), new(tower, high + 6.8f, -1.6f));
         var mill = b.Build("Mill");
-        var lamp = Lamplight.Of(null, glow);
-        (lamp.Lit, lamp.Out, lamp.Unlit) = (16.8f, 7.6f, new Color(0.10f, 0.125f, 0.14f));
-        mill.AddChild(lamp);
+        mill.AddChild(windows);
         mill.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         Put(root, mill, middle, front, 0, ground);
         Put(root, SteamProps.Chimney(16, 3), middle + 14, front - 13, 0, ground);

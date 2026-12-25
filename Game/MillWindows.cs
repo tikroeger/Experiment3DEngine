@@ -1,0 +1,69 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+
+/// <summary>
+/// The windows of a mill as a score: of each floor so many are lit as it gets of the power that it wants. They come on one after the other, and where the power is not
+/// enough for all, some flicker.
+/// </summary>
+public sealed partial class MillWindows : Node3D
+{
+    /// <summary>What part of a floor's windows is lit, 0 to 1; all of them, if this is not set.</summary>
+    public Func<int, float>? Served { get; init; }
+
+    /// <summary>From this on a customer is content, and then the whole floor is lit.</summary>
+    private const float Enough = 0.95f;
+
+    private readonly List<(ShaderMaterial Glass, float Share)> _rows = new();
+    private static Shader? _shader;
+
+    /// <summary>The glass of the next floor. Windows stand every <paramref name="bay"/> metres, one of them at 0.</summary>
+    public Material Row(int number, float bay)
+    {
+        var glass = new ShaderMaterial { Shader = _shader ??= new Shader { Code = Code } };
+        glass.SetShaderParameter("bay", bay);
+        glass.SetShaderParameter("row", number);
+        _rows.Add((glass, Goal(number)));
+        glass.SetShaderParameter("share", Goal(number));
+        return glass;
+    }
+
+    private float Goal(int row) => Served?.Invoke(row) is not { } share ? 1 : share >= Enough ? 1 : share;
+
+    public override void _Process(double delta)
+    {
+        for (int i = 0; i < _rows.Count; i++)
+        {
+            var (glass, share) = _rows[i];
+            float next = Mathf.MoveToward(share, Goal(i), 0.45f * (float)delta);
+            if (next == share) continue;
+            glass.SetShaderParameter("share", next);
+            _rows[i] = (glass, next);
+        }
+    }
+
+    private const string Code = """
+        shader_type spatial;
+        uniform float share = 1.0;
+        uniform float bay = 2.3;
+        uniform float row = 0.0;
+        uniform vec3 glass : source_color = vec3(0.055, 0.068, 0.078);
+        uniform vec3 light : source_color = vec3(0.92, 0.56, 0.25);
+        varying vec3 at;
+        void vertex() { at = VERTEX; }
+        void fragment() {
+            float n = floor(at.x / bay + 0.5);
+            // Every window has its place in the order in which they are lit, spread evenly over the floor.
+            float turn = 0.02 + 0.96 * fract(n * 0.61803 + row * 0.37 + 10.0);
+            float on = smoothstep(turn - 0.015, turn + 0.015, share);
+            // The last ones that still get something struggle.
+            float weak = (1.0 - step(0.99, share)) * (1.0 - smoothstep(0.02, 0.16, share - turn));
+            on *= 1.0 - weak * (0.35 + 0.35 * sin(TIME * 13.0 + n * 5.0) * sin(TIME * 3.1 + n * 2.0));
+            // Behind the glass belts and looms go to and fro.
+            on *= 0.95 + 0.05 * sin(TIME * 7.0 + n * 2.4 + at.x * 3.0);
+            ALBEDO = mix(glass, light * 0.6, on);
+            EMISSION = light * on * 0.34;
+            ROUGHNESS = mix(0.35, 0.7, on);
+        }
+        """;
+}

@@ -152,6 +152,7 @@ public partial class SteamMain : Node3D
         _stage.AddChild(_things);
         var models = EntityModels.CreateDefault(Furnishing.Boiler);
         PlantModels.Register(models);
+        SteamCoalStore.Register(models);
         SteamProps.Register(models, pumpFeeds: true); // it takes its steam from the boiler that it feeds
         _things.Init(game.World, view, models, id => _people.FirstOrDefault(v => v.Agent.Id == id)?.Hand);
         _pointer = new Pointer(game.World, view) { People = _people, Things = _things };
@@ -162,7 +163,8 @@ public partial class SteamMain : Node3D
         _stage.AddChild(_machines = MachineView.Create(_sim, _things, _pipes, puffs));
         _machines.FullAt["box"] = SteamGame.CoalAtDawn;
         _stage.AddChild(IsHouse ? SteamScenery.MillHouse(2, 21, 1, 16, [new(1, 16), new(5, 10, (10, 11)), new(9, 5, (20, 21))], game.Customers.Select(c => c.Def.Cell.X + 0.5f).ToArray(),
-            outletHigh: 11, stairs: [new(3, 11, 1, 5, 11), new(13, 21, 5, 9, 6)], line: (5, 18, 11.5f, 2.5f)) : SteamScenery.EngineYard(2, 19, 3, 16));
+            outletHigh: 11, stairs: [new(3, 11, 1, 5, 11), new(13, 21, 5, 9, 6)], line: (5, 18, 11.5f, 2.5f),
+            floors: game.Customers.Count, served: i => game.Customers[i] is { Signed: true, Open: true, Away: false } c ? c.Share / 1000f : 0) : SteamScenery.EngineYard(2, 19, 3, 16));
         if (!IsHouse) _stage.AddChild(SteamGoods.Create(game, SteamScenery.GoodsBeside()));
         _stage.AddChild(SteamScenery.Worn(game));
         foreach (var at in IsHouse ? [] : Lamps)
@@ -481,6 +483,7 @@ public partial class SteamMain : Node3D
             _machineTags.Clear();
             // The main valve's own hangs over the cock behind it, as the camera sees it. The boiler's number stands on the gauge at the bottom, whose needle is slower: two that differ are one too many.
             _machineTags.AddRange(_machines.Tags().Where(t => t.Text != "main valve").Select(t => t.Text.StartsWith("boiler ") && t.Text.EndsWith(" bar") ? t with { Text = "boiler" } : t));
+            if (_game.Find("main_2") is { } upper && _machineTags.FindIndex(t => t.Text == "steam valve" && (t.At - Middle(upper)).Length() < 1.6f) is >= 0 and var tag) _machineTags[tag] = _machineTags[tag] with { Text = "upper main valve" };
             if (_game.Find("main") is { } main) _machineTags.Add(new(Middle(main) + new Vector3(0.9f, 0.45f, 0), "main valve", Ui.Colours.Text, 1)); // right beside its red wheel, away from the brass one: the steam pump stands in front of it
             if (_game.Find("pump") is { } pump) _machineTags.Add(new(Middle(pump) + Vector3.Down * 0.65f, "steam pump", Ui.Colours.Text, 1));
             if (_game.Find("cock") is { } cock) _machineTags.Add(new(Middle(cock) + new Vector3(-0.2f, 0.95f, 0), "filling cock", Ui.Colours.Text, 1));
