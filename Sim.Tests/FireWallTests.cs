@@ -164,6 +164,28 @@ public class FireWallTests
         }
     }
 
+    /// <summary>Whoever shovels snow beside a burning door does not have all lights gathered anew for each cell: only the door itself moves its light.</summary>
+    [Fact]
+    public void WhatLiesBesideTheDoorDoesNotMoveItsLight()
+    {
+        var sim = Flat(out var door);
+        sim.Fire.Ignite(FireTarget.Of(door), Inside);
+        ushort sand = sim.World.Materials.Id("sand");
+        long before = sim.Fire.Version;
+        foreach (var c in new[] { Inside, Stairs, Inside + new Int3(0, 0, 1), Stairs + new Int3(0, 0, -1) })
+            for (int amount = 10; amount <= 40; amount += 10) sim.World.SetFill(c, sand, (byte)amount);
+        Assert.Equal(before, sim.Fire.Version);
+        Open(door, true);
+        long open = sim.Fire.Version;
+        Assert.True(open > before);
+        sim.World.SetFill(Inside, sand, 50);
+        Assert.Equal(open, sim.Fire.Version);
+        Open(door, false);
+        Assert.True(sim.Fire.Version > open);
+        Assert.Equal(Load(Save(sim)).Fire.Lights, sim.Fire.Lights);
+        Assert.Equal(Inside, sim.Fire.Lights.Single().Cell);
+    }
+
     [Fact]
     public void AThinWallPutIntoTheOpenDoorwayMovesTheLightToo()
     {

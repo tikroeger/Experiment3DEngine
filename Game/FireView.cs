@@ -47,6 +47,8 @@ public sealed partial class FireView : Node3D
         public bool Wanted;
         /// <summary>If everything it stands for burns on the same side of walls: towards that side, and where along it they are.</summary>
         public Vector4 Wall;
+        /// <summary>What the paint of its halo has been told of that.</summary>
+        public Vector4 WallPainted;
     }
 
     private static Shader? _flameCode, _charCode, _haloCode, _scorchCode;
@@ -89,6 +91,12 @@ public sealed partial class FireView : Node3D
     public Func<Int3, bool>? Shows { get; set; }
     /// <summary>The node that shows an entity, so that it is charred: <c>fire.NodeOf = e => things.NodeOf(e.Id)</c>. Without this, entities burn but do not turn black.</summary>
     public Func<Entity, Node3D?>? NodeOf { get; set; }
+    /// <summary>
+    /// Shows something in the node of an entity while all its parts stand as if it were shut: <c>fire.AtRest = (e, look) => things.AtRest(e.Id, look)</c>.
+    /// So a door that is charred on one side is found to be so on the right one while it stands open. Without this, one that is met
+    /// open is black on both sides until it is shut.
+    /// </summary>
+    public Action<Entity, Action<Node3D>>? AtRest { get; set; }
 
     /// <summary>Things drawn with flames or embers now, and the single tongues, scraps and sparks.</summary>
     public int BlazeCount => _blazes.Count;
@@ -579,8 +587,9 @@ public sealed partial class FireView : Node3D
             float size = Math.Max(blaze.Before, blaze.Size), half = kind == Tongue ? 0.57f * w * (0.35f + 0.65f * size) : 0.47f * w + 0.18f * look.Height;
             float room = Math.Min(half, Math.Min(bounds.High.X - bounds.Low.X, bounds.High.Y - bounds.Low.Y) / 2);
             if (room < half) w *= room / half;
-            at.X = Math.Clamp(at.X, bounds.Low.X + room, bounds.High.X - room);
-            at.Z = Math.Clamp(at.Z, bounds.Low.Y + room, bounds.High.Y - room);
+            // (Not Math.Clamp: where a flame just fits, the two ends may be the wrong way round by a rounding error, and it would throw.)
+            at.X = Math.Max(bounds.Low.X + room, Math.Min(at.X, bounds.High.X - room));
+            at.Z = Math.Max(bounds.Low.Y + room, Math.Min(at.Z, bounds.High.Y - room));
         }
     }
 
@@ -801,7 +810,7 @@ public sealed partial class FireView : Node3D
             lamp.Halo.Visible = _style.Halo > 0;
             lamp.Halo.Scale = Vector3.One * _style.HaloRadius;
             lamp.HaloPaint.SetShaderParameter("colour", _style.LightColor);
-            lamp.HaloPaint.SetShaderParameter(PWall, lamp.Wall);
+            if (lamp.WallPainted != lamp.Wall) lamp.HaloPaint.SetShaderParameter(PWall, lamp.WallPainted = lamp.Wall);
             lamp.HaloPaint.SetShaderParameter(PGlow, _style.Halo * strength / Math.Max(_style.LightEnergy, 0.01f));
         }
         foreach (var key in _dark)
@@ -957,7 +966,13 @@ public sealed partial class FireView : Node3D
     private void Scorch(Entity e, float burnt, float hot)
     {
         var to = e.Placement == EntityPlacement.Face ? Towards(_thingSides.GetValueOrDefault(e.Id), e.Axis) : Vector3.Zero;
-        if (NodeOf?.Invoke(e) is { } node) Visit(node);
+        if (NodeOf?.Invoke(e) is not { } node) return;
+        Visit(node);
+        if (to == Vector3.Zero || burnt <= 0 && hot <= 0) return;
+        // By the model, so that the charred side of a door stays that when it is opened.
+        _burntTowards = to;
+        if (AtRest != null) AtRest(e, _markSide ??= MarkSide);
+        else if (!e.IsOpen) MarkSide(node);
 
         void Visit(Node n)
         {
@@ -968,15 +983,24 @@ public sealed partial class FireView : Node3D
                 else if (own || mesh.MaterialOverlay == null)
                 {
                     if (!own) mesh.MaterialOverlay = _scorchPaint;
-                    // By the model, so that the charred side of a door stays that when it is opened.
                     if (to == Vector3.Zero || !own) mesh.SetInstanceShaderParameter(PSide, Vector3.Zero);
-                    if (to != Vector3.Zero && !e.IsOpen) mesh.SetInstanceShaderParameter(PSide, mesh.GlobalBasis.Orthonormalized().Inverse() * to);
                     mesh.SetInstanceShaderParameter(PBurnt, burnt);
                     mesh.SetInstanceShaderParameter(PHot, hot);
                 }
             }
             for (int i = 0, count = n.GetChildCount(); i < count; i++) Visit(n.GetChild(i));
         }
+    }
+
+    private Action<Node3D>? _markSide;
+    private Vector3 _burntTowards;
+
+    /// <summary>Tells the charred parts of a model, which stand as they do when it is shut, which side of them that is.</summary>
+    private void MarkSide(Node n)
+    {
+        if (n is MeshInstance3D mesh && mesh.MaterialOverlay == _scorchPaint)
+            mesh.SetInstanceShaderParameter(PSide, mesh.GlobalBasis.Orthonormalized().Inverse() * _burntTowards);
+        for (int i = 0, count = n.GetChildCount(); i < count; i++) MarkSide(n.GetChild(i));
     }
 
     private const string ScorchShader = """

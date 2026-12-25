@@ -48,6 +48,7 @@ public partial class Main
         AddChild(_fireView);
         _fireView.Shows = _fogView.InView;
         _fireView.NodeOf = e => _entityView.NodeOf(e.Id);
+        _fireView.AtRest = (e, look) => _entityView.AtRest(e.Id, look);
         _iceView = IceView.Create(_sim, _view);
         AddChild(_iceView);
         _iceView.Shows = _fogView.InView;

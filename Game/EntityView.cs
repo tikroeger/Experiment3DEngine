@@ -106,6 +106,24 @@ public partial class EntityView : Node3D
     /// <summary>The node that shows an entity now, for effects on it, or null. Do not keep it: it may be another one after a load or a change.</summary>
     public Node3D? NodeOf(int id) => _shown.TryGetValue(id, out var s) ? s.Root : null;
 
+    /// <summary>
+    /// Hands over the node of an entity while all its moving parts stand at 0, as they do when it is shut and off, for whoever has to
+    /// know which way a part faces then. Nothing of that is seen: they are back where they were when this returns.
+    /// </summary>
+    public void AtRest(int id, Action<Node3D> look)
+    {
+        if (!_shown.TryGetValue(id, out var s)) return;
+        bool moved = false;
+        for (int i = 0; i < s.Values.Length; i++)
+        {
+            if (s.Values[i] == 0 || s.Parts[i] is not { } part) continue;
+            s.Model.Motions[i].Pose(part, 0, s.Shape);
+            moved = true;
+        }
+        try { look(s.Root); }
+        finally { if (moved) ShowPose(s); }
+    }
+
     /// <summary>Time spent here in the last frame, and the most in any frame so far.</summary>
     public double LastFrameMs { get; private set; }
     public double WorstFrameMs { get; private set; }
