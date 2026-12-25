@@ -325,6 +325,8 @@ public static class ChunkMesher
     private sealed class Context(World world, MeshData mesh, Cutaway cut)
     {
         private bool Visible(Int3 p) => !cut.IsHidden(p);
+        /// <summary>Is this cell gone because of the upright cut? A cut around a building hides its neighbours sideways as well, but that is no section.</summary>
+        private bool InSection(Int3 p) => cut.Front is { } front && front.Hides(p.X, p.Z);
         private bool Occludes(Int3 p) => !cut.IsHidden(p) && world.IsFullSolid(p);
 
         // ---- blocks ----
@@ -359,7 +361,7 @@ public static class ChunkMesher
                 // Where the block next to it was cut away, this side is a slice like the caps on top.
                 bool sliced = world.IsFullSolid(p + Dirs[f]);
                 float side = sliced ? CutCapShade : 1f;
-                if (sliced) mesh.Slices.Add(mesh.VertexCount);
+                if (sliced && InSection(p + Dirs[f])) mesh.Slices.Add(mesh.VertexCount);
                 BoxFace(f, p.X, p.Y, p.Z, p.X + 1, rounded ? top - Bevel : top, p.Z + 1, mat.R * side, mat.G * side, mat.B * side);
             }
             if (!Occludes(p + Int3.Down)) BoxFace(NegY, p.X, p.Y, p.Z, p.X + 1, top, p.Z + 1, mat.R, mat.G, mat.B);
@@ -657,7 +659,7 @@ public static class ChunkMesher
                 bool continues = world.Materials.Closes(world.GetFace(p + Dirs[f], Axis.Y));
                 if (continues && Visible(p + Dirs[f])) continue;
                 float k = continues ? CutCapShade : 0.8f;
-                if (continues) mesh.Slices.Add(mesh.VertexCount);
+                if (continues && InSection(p + Dirs[f])) mesh.Slices.Add(mesh.VertexCount);
                 BoxFace(f, p.X, y0, p.Z, p.X + 1, y1, p.Z + 1, mat.R * k, mat.G * k, mat.B * k);
             }
         }
