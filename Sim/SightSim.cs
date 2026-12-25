@@ -60,7 +60,8 @@ public sealed class SightSim
     /// <summary>
     /// Something came into the sight of those who watch for it (true) or has gone out of it for as
     /// long as the watch says (false). Told of one watch after the other, right after its look;
-    /// a new watch tells once how things stand. A handler may do anything.
+    /// a new watch tells once how things stand. A handler may do anything; a watch it makes is
+    /// first looked at in a later step.
     /// </summary>
     public event Action<SightWatch, bool>? Changed;
 
@@ -227,7 +228,10 @@ public sealed class SightSim
         if (elapsed <= 0 || _watches.Count == 0) return;
         int loads = _sim.World.LoadCount;
         long now = _sim.Time;
-        for (int i = 0; i < _watches.Count; i++)
+        // What a handler begins to watch waits for the next step. Between rounds every watch is due in every
+        // step, and one that is made anew whenever it tells would tell for ever.
+        int newer = _nextNumber;
+        for (int i = 0; i < _watches.Count && _watches[i].Number < newer; i++)
         {
             var watch = _watches[i];
             // One look whenever its beat has come round since this last ran (several ticks pass at once between rounds).
