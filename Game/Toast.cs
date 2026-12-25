@@ -32,13 +32,26 @@ public sealed partial class Toast : PanelContainer
         _saidAt = Time.GetTicksMsec();
         string all = _before + text;
         _left = 4 + all.Length * 0.05;
-        // A long line is broken; a short one makes a small panel.
-        bool wraps = Ui.Regular.GetMultilineStringSize(all, fontSize: Ui.Body).X > 720;
-        _text.AutowrapMode = wraps ? TextServer.AutowrapMode.WordSmart : TextServer.AutowrapMode.Off;
-        _text.CustomMinimumSize = new Vector2(wraps ? 720 : 0, 0);
         _text.Text = all;
-        ResetSize();
+        // A long line is broken; a short one makes a small panel. Only what can be read counts, not the bbcode.
+        bool wraps = Ui.Bold.GetMultilineStringSize(_text.GetParsedText(), fontSize: Ui.Body).X > Widest;
+        _text.AutowrapMode = wraps ? TextServer.AutowrapMode.WordSmart : TextServer.AutowrapMode.Off;
+        _text.CustomMinimumSize = new Vector2(wraps ? Widest : 0, 0);
+        _text.Size = _text.CustomMinimumSize; // at once, or the first picture shows the lines broken as before
+        Fit();
         Visible = true;
+    }
+
+    private const float Widest = 720;
+
+    /// <summary>
+    /// No larger than its words, about the same middle. The words know their height only once they are laid out, so this is asked in
+    /// every frame: a size taken when they are set would stay, however tall it was.
+    /// </summary>
+    private void Fit()
+    {
+        OffsetLeft = OffsetRight = (OffsetLeft + OffsetRight) / 2;
+        OffsetBottom = OffsetTop;
     }
 
     /// <summary>Out of the way, as when a sheet covers the game; what was said waits and has its full time afterwards.</summary>
@@ -49,6 +62,7 @@ public sealed partial class Toast : PanelContainer
         if (_left <= 0) return;
         Visible = !Muted;
         if (Muted) return;
+        Fit();
         _left -= delta;
         Visible = _left > 0;
         Modulate = new Color(1, 1, 1, (float)Math.Clamp(_left * 2, 0, 1));
