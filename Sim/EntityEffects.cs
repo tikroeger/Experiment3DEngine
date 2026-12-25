@@ -156,10 +156,10 @@ public sealed partial class Simulation
         if (held)
         {
             if (radius == 0 || AgentById(e.HolderId) is not { Present: true } bearer) return;
-            var place = CarriedLamps.PlaceOf(bearer.Cell);
+            if (bearer.Lamps?.Map != _lights) bearer.Lamps = new CarriedLamps(_lights!, World, bearer);
+            var place = bearer.Lamps!.PlaceOf(bearer.Cell);
             int id = _lights!.AddLamp(place, radius, intensity, bearer);
-            if (bearer.Lamps?.Map != _lights) bearer.Lamps = new CarriedLamps(_lights);
-            bearer.Lamps!.Ids.Add(id);
+            bearer.Lamps.Ids.Add(id);
             _effects[e.Id] = (place, null, MaterialTable.Air, 0, id, bearer);
             if (_lightPlays?.Of(e) is { } carried) _lights.Follow(id, carried);
             return;

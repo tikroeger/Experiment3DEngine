@@ -850,9 +850,10 @@ public sealed partial class EntityStore : IWorldBlockers
         var (path, next, cell, atDoor) = (agent.Path, agent.Next, agent.Cell, agent.AtDoor);
         bool There() => _world.LoadCount == loads && agent.Present
             && ((agent.Path == path && agent.Next == next && agent.Cell == cell) || agent.SetsOut(from, to));
+        int hatch = !upright && _world.Climbs != null && Nav.HatchOver(_world, to, agent, out _, out _) ? ++yHigh : int.MaxValue; // the last is what is right over the cell then
         for (int y = yLow; y <= yHigh; y++)
         {
-            var face = upright ? new FaceRef(new Int3(from.X, y, from.Z), Axis.Y) : FaceRef.Between(new Int3(from.X, y, from.Z), new Int3(to.X, y, to.Z));
+            var face = upright ? new FaceRef(new Int3(from.X, y, from.Z), Axis.Y) : y >= hatch ? new FaceRef(to + Int3.Up, Axis.Y) : FaceRef.Between(new Int3(from.X, y, from.Z), new Int3(to.X, y, to.Z));
             if (!_byFace.TryGetValue(face, out var list)) continue;
             foreach (var e in list.ToArray())
             {

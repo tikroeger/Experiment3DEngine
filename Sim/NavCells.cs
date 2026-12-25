@@ -291,7 +291,7 @@ internal sealed class NavCells
     {
         int from = Judge(a), to = Judge(b);
         if ((from & Firm) == 0 || (to & Stands) == 0) return No;
-        if (_climbs != null && (((from | to) & Stairs) != 0 || Hangs(b))) return Ask;
+        if (_climbs != null && (((from | to) & Stairs) != 0 || (to & Rung) != 0 || Hangs(b))) return Ask;
         if (Math.Abs(2 * dy + ((to & Slab) != 0 ? 1 : 0) - ((from & Slab) != 0 ? 1 : 0)) > 1) return No;
 
         // The faces belong to the cells of the higher coordinate, from the feet of the lower cell to the head in the upper one.
@@ -522,13 +522,17 @@ internal sealed class NavCells
 
     /// <summary>
     /// Can one get from a cell to any of some others? It goes straight for them and does not look for the best way, so a yes costs little more than the
-    /// way is long. A no does if they are shut in, and else means that everything has been seen: <paramref name="seen"/> says what, null if that is not known.
+    /// way is long. A no does if they are shut in, and else means that everything has been seen that there is, or as much as it may.
     /// </summary>
-    public bool Leads(Int3 start, HashSet<Int3> goals, int maxExpanded, out HashSet<Int3>? seen)
+    public bool Leads(Int3 start, HashSet<Int3> goals, int maxExpanded, out Learned learned)
     {
-        seen = null;
+        learned = default;
         if (goals.Contains(start)) return true;
-        if (ClosedOff(start, goals, Nav.PenCheckCells, out bool met)) return false;
+        if (ClosedOff(start, goals, Nav.PenCheckCells, out bool met))
+        {
+            learned = new(Found(), Around: true, ForAll: false);
+            return false;
+        }
         var ways = _mover == null ? null : _world.WayCost;
         if (met && ways == null) return true;
         int first = NumberOf(start), expanded = 0;
@@ -536,7 +540,7 @@ internal sealed class NavCells
         Queue.Enqueue(first, 0);
         while (Queue.TryDequeue(out int current, out _))
         {
-            if (++expanded > maxExpanded) return false;
+            if (++expanded > maxExpanded) break;
             foreach (ref readonly var step in StepsFrom(current))
             {
                 var to = CellOf(step.To);
@@ -550,13 +554,19 @@ internal sealed class NavCells
                 Queue.Enqueue(step.To, left);
             }
         }
-        // (Into some cells one goes only if one is sent there, and from another start perhaps not at all.)
-        if (ways != null) return false;
-        seen = new HashSet<Int3>(expanded);
+        // (Into some cells one goes only if one is sent there.)
+        learned = new(ComeTo(), Around: false, ForAll: expanded <= maxExpanded && ways == null);
+        return false;
+    }
+
+    /// <summary>All cells the search has come to.</summary>
+    public HashSet<Int3> ComeTo()
+    {
+        var cells = new HashSet<Int3>();
         for (int n = 0; n < _count; n++)
             for (int i = 0; i < Chunk.Volume; i++)
-                if ((_pages[n].Info[i] & Reached) != 0) seen.Add(World.CellAt(_pages[n].Place, i));
-        return false;
+                if ((_pages[n].Info[i] & Reached) != 0) cells.Add(World.CellAt(_pages[n].Place, i));
+        return cells;
     }
 
     /// <summary>In <see cref="From"/>: the way begins here.</summary>

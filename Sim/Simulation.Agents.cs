@@ -233,6 +233,7 @@ public sealed partial class Simulation
                 cells.Clear();
                 EntityStore.Footprint(item.Def, spot, 0, cells);
                 if (cells.Exists(BodyIn)) continue; // the rule for building something there
+                if (agent.TakenOut && !agent.Gone && (cells.Contains(agent.Cell) || cells.Contains(HeadOf(agent)))) continue; // it may be brought back
             }
             if (store.PlaceInCells(item, spot, 0, quiet: true)) return;
         }

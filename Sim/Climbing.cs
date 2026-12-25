@@ -313,6 +313,17 @@ public static partial class Nav
         (cost, points) = b.Y < a.Y ? (cost1, points1) : w.Climbs!.LadderIn(a + Int3.Down) == null ? (cost1 + cost2, points1 + points2) : (cost2, points2);
         return feet && head;
     }
+
+    /// <summary>
+    /// Whoever steps sideways onto a ladder that goes on below, out of a duct say, comes to what is shut right over the cell as one does who climbs up into it, and opens it then: is there
+    /// anything, and what does it cost? What they cannot open does not keep them off the ladder, but there is no way on from there.
+    /// </summary>
+    internal static bool HatchOver(World w, Int3 to, Agent? mover, out float cost, out int points)
+    {
+        (cost, points) = (0, 0);
+        return mover?.OffTheGround != true && w.Climbs is { } climbs && climbs.LadderIn(to) != null && climbs.LadderIn(to + Int3.Down) != null
+            && w.Entities.FaceBlocksMovement(to + Int3.Up, Axis.Y) && w.Entities.FacePassage(to + Int3.Up, Axis.Y, mover, out cost, out points);
+    }
 }
 
 public sealed partial class Simulation
@@ -375,134 +386,8 @@ public sealed partial class Simulation
         bool Covers(Entity e, Int3 cell) => e.Axis == Axis.X ? e.Cell.X == cell.X : e.Cell.Z == cell.Z;
     }
 
-    /// <summary>
-    /// What searches for a way with a load have come to know, for somebody who asks about several things at once: how far they get with one that
-    /// as many kinds of ladders and the like allow as this one. Not to be kept.
-    /// </summary>
-    internal sealed class DeadEnds
-    {
-        private readonly List<(int Allowed, HashSet<Int3> Cells)> _seen = new();
-
-        /// <summary>How many of these searches have seen everything there is to see: those are the dear ones.</summary>
-        public int Count => _seen.Count;
-
-        public void Add(int allowed, HashSet<Int3> cells) => _seen.Add((allowed, cells));
-
-        /// <summary>Is it known that no way leads from any of some cells to any of the others? (Whoever gets to a cell gets to all one gets to from there.)</summary>
-        public bool Know(int allowed, HashSet<Int3> from, HashSet<Int3> to)
-        {
-            foreach (var (some, cells) in _seen)
-                if (some == allowed && from.IsSubsetOf(cells) && !to.Overlaps(cells)) return true;
-            return false;
-        }
-    }
-
-    /// <summary>How many of those searches have been made since the simulation was made. For tests.</summary>
-    internal long LongLoadSearches { get; private set; }
-
-    /// <summary>
-    /// How many of some goods an agent may take along at most, if it is to get with them from beside one place to beside another: fewer than it could lift
-    /// if the way leads up a ladder or through a low place; 0 if there is none even with one. As many as asked for where it does not depend on the load,
-    /// which is found out without a search if everything one could climb or crawl through allows it.
-    /// </summary>
-    /// <param name="noWay">It is plain that there is none without the goods either.</param>
-    internal int MostOnTheWay(Agent agent, EntityDef good, int count, List<Int3> from, List<Int3> to, DeadEnds known, out bool noWay)
-    {
-        noWay = false;
-        if (World.Climbs == null && agent.Crawl == null || agent.OffTheGround || count <= 0) return count;
-        var limits = Entities.ClimbLimits;
-        if (agent.Crawl is { } crawl && !limits.Contains(crawl.MostWeight)) limits = [.. limits, crawl.MostWeight];
-        bool full = false; // hands that hold something unwieldy already
-        foreach (var held in Entities.HeldBy(agent)) full |= held.Def.Unwieldy;
-        double has = Entities.CarriedWeight(agent);
-        int free = Allowed(0);
-        if (Allowed(count) == free) return count;
-
-        var (starts, goals) = (Clean(from), Clean(to));
-        if (starts.Count == 0 || goals.Count == 0) return count;
-        Int3? start = null;
-        if (Gets(count)) return count;
-        if (start is null && !known.Know(Allowed(count), starts, goals)) return count; // it does not even get to the goods
-        if (ShutIn())
-        {
-            noWay = !Rides();
-            return noWay ? 0 : count;
-        }
-        if (!good.Unwieldy && good.Weight > 0)
-        {
-            int tried = count;
-            foreach (double limit in limits.OrderDescending())
-            {
-                int n = (int)Math.Clamp(Math.Floor((limit - has) / good.Weight + 1e-9), 0, count);
-                if (n == 0 || n >= tried) continue;
-                if (Gets(n)) return n;
-                tried = n;
-            }
-        }
-        return Rides() ? count : 0;
-
-        bool Rides() => _movers is { Used: true }; // a lift may take them
-
-        // On how many kinds of ladders and the like one may get with so many. Nothing else about a load makes a difference to the way.
-        int Allowed(int n)
-        {
-            if (full || n > 0 && good.Unwieldy) return 0;
-            int allowed = 0;
-            foreach (double limit in limits) if (has + good.Weight * n <= limit + 1e-9) allowed++;
-            return allowed;
-        }
-
-        bool Gets(int n)
-        {
-            int allowed = Allowed(n);
-            if (known.Know(allowed, starts, goals)) return false;
-            start ??= Start();
-            return start is { } s && Leads(s, goals, n, allowed);
-        }
-
-        // Is the place itself one that nobody gets to, load or not? A glance is enough: if it is not seen now, it will be said of each source by itself.
-        bool ShutIn()
-        {
-            if (start is not { } from) return false;
-            var cells = NavCells.Open(World, ignoreFill: false, agent.WadeBonus, agent);
-            try { return cells.ClosedOff(from, goals, Nav.PenCheckCells, out _); }
-            finally { cells.Close(); }
-        }
-
-        // Beside the goods, where it gets to without them.
-        Int3? Start()
-        {
-            var at = RouteStart(agent);
-            if (starts.Contains(at)) return at;
-            foreach (var spot in starts.OrderBy(c => Nav.Heuristic(at, c)))
-                if (Leads(at, [spot], 0, free)) return spot;
-            return null;
-        }
-
-        bool Leads(Int3 at, HashSet<Int3> spots, int n, int allowed)
-        {
-            if (known.Know(allowed, [at], spots)) return false;
-            if (n > 0) agent.Burden = (good, n);
-            var cells = NavCells.Open(World, ignoreFill: false, agent.WadeBonus, agent);
-            try
-            {
-                bool leads = cells.Leads(at, spots, TurnRoutes.MaxCells, out var seen);
-                if (seen != null)
-                {
-                    known.Add(allowed, seen);
-                    LongLoadSearches++;
-                }
-                return leads;
-            }
-            finally
-            {
-                cells.Close();
-                agent.Burden = null;
-            }
-        }
-
-        HashSet<Int3> Clean(List<Int3> spots) => spots.Where(c => Nav.IsStandable(World, c, wadeBonus: agent.WadeBonus, mover: agent) && !Nav.IsPerch(World, c)).ToHashSet();
-    }
+    /// <summary>How many searches for a way with a load (<see cref="LoadWays"/>) had to look at all there is, since the simulation was made. For tests.</summary>
+    internal long LongLoadSearches { get; set; }
 
     /// <summary>Is somebody on this ladder or these steep stairs, with nothing else to stand on?</summary>
     internal bool AnybodyOn(Entity ladder)

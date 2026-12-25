@@ -73,7 +73,7 @@ public sealed class CrewWorker
     internal bool Ordered;
     /// <summary>World steps until it looks for something to do again.</summary>
     internal int Pause;
-    /// <summary>What did not work, for a while: tasks by kind and number, sources by <see cref="CrewTask.None"/>, and a source for one task only by all three.</summary>
+    /// <summary>What did not work, for a while: tasks by kind and number, sources by <see cref="CrewTask.None"/>.</summary>
     internal readonly List<(CrewTask Kind, int Id, HaulPlace Source, int Steps)> Avoid = new();
 
     internal void Release()
@@ -242,7 +242,7 @@ public sealed partial class Crew
 
     // ---- choosing ----
 
-    private bool Avoids(CrewWorker w, CrewTask kind, int id) => w.Avoid.Exists(a => a.Kind == kind && a.Id == id && a.Kind != CrewTask.None && a.Source.IsAnywhere);
+    private bool Avoids(CrewWorker w, CrewTask kind, int id) => w.Avoid.Exists(a => a.Kind == kind && a.Id == id && a.Kind != CrewTask.None);
 
     private void Shun(CrewWorker w, int steps = AvoidFor)
     {
@@ -265,11 +265,27 @@ public sealed partial class Crew
         /// <summary>Somebody could not carry what there was.</summary>
         public bool TooHeavy;
         /// <summary>How far the one who is choosing gets with a load, where there are ladders and the like.</summary>
-        public Simulation.DeadEnds? DeadEnds;
-        /// <summary>What the one who is choosing could not bring where it is wanted, because of the way: what, from where, for which task.</summary>
-        public readonly List<(CrewTask Kind, int Id, int Good, HaulPlace Source)> NoWay = new();
+        public LoadWays? Ways;
+        /// <summary>For it: where a kind of goods is, the nearest first.</summary>
+        public readonly Dictionary<int, List<HaulPlace>> Near = new();
+        /// <summary>For it: where it can stand to take something from a place.</summary>
+        public readonly Dictionary<HaulPlace, HashSet<Int3>> Beside = new();
+        /// <summary>Tasks for which it could bring nothing from anywhere, because of the way.</summary>
+        public readonly List<(CrewTask Kind, int Id)> NoWay = new();
+
         /// <summary>How much all who were choosing have searched in vain: 1 for each who found no way for something, <see cref="MostInVain"/> for one who had to look over the whole map.</summary>
         public int InVain;
+
+        /// <summary>The next one is choosing.</summary>
+        public void Next()
+        {
+            TooHeavy = false;
+            NoneOf.Clear();
+            Ways = null;
+            Near.Clear();
+            Beside.Clear();
+            NoWay.Clear();
+        }
     }
 
     private Look? _look;
@@ -283,17 +299,13 @@ public sealed partial class Crew
         {
             if (w.Task != CrewTask.None || w.InHand >= 0) look.Nothing.Clear(); // what it gives up is there for others
             else if (w.Avoid.Count == 0 && look.Nothing.Contains(w.Player)) return false;
-            look.TooHeavy = false;
-            look.NoneOf.Clear();
-            look.NoWay.Clear();
-            look.DeadEnds = null;
-            int avoided = w.Avoid.Count;
+            look.Next();
             bool any = Choose(agent, w, look);
-            if (look.DeadEnds is { } ends) look.InVain += ends.Count > 0 ? MostInVain : look.NoWay.Count > 0 || w.Avoid.Count > avoided ? 1 : 0;
+            if (look.Ways is { } ways) look.InVain += ways.Searched > 0 ? MostInVain : look.NoWay.Count > 0 ? 1 : 0;
+            // (Not if it is about the same plan after all: something else can be brought there, or it can be built.)
+            foreach (var (kind, id) in look.NoWay)
+                if (!(any && w.TaskId == id && w.Task == CrewTask.Haul == (kind == CrewTask.Haul)) && !Avoids(w, kind, id)) w.Avoid.Add((kind, id, default, AvoidFor));
             if (any) return true;
-            // (Only now: as long as there is something else, what comes from the same place for the same task may still do.)
-            foreach (var (kind, id, _, source) in look.NoWay)
-                if (!w.Avoid.Exists(a => a.Kind == kind && a.Id == id && a.Source == source)) w.Avoid.Add((kind, id, source, AvoidFor));
             if (w.Avoid.Count == 0 && !look.TooHeavy) look.Nothing.Add(w.Player);
             return false;
         }
@@ -400,67 +412,79 @@ public sealed partial class Crew
             look.TooHeavy = true;
             return false;
         }
-        var (task, id) = haul != null ? (CrewTask.Haul, haul.Id) : (CrewTask.Supply, site!.Id);
         if (from.IsAnywhere && look.NoneOf.Contains(good)) return false;
-        bool anywhere = from.IsAnywhere;
-        while (true)
+        var ways = _world.Climbs == null && agent.Crawl == null ? null : look.Ways ??= new LoadWays(_sim, agent);
+        int most = 0;
+        bool noWay = false;
+        if (ways != null && ways.Matters(def, count))
         {
-            int there = 0;
-            if (!anywhere) there = Left(from);
+            // With that in its hands it does not get everywhere it gets to without: the nearest place from which it does.
+            var goals = ways.Places(site != null ? SpotsAt(site) : SpotsAt(haul!.To, JobNames.Load));
+            if (!from.IsAnywhere) most = Takes(from);
             else
-            {
-                long nearest = long.MaxValue;
-                bool passed = false;
-                var targets = look.Targets ??= _hauls.Select(h => (h.GoodId, h.To)).ToHashSet();
-                foreach (var m in Holding(look, good))
-                    if (m.Entity is { Placement: EntityPlacement.Cells } e && m.Out.Of(good) > 0) Consider(e, e.Cell);
-                foreach (var e in Lying(look, good)) Consider(e.Cell, e.Cell);
-
-                void Consider(HaulPlace place, Int3 cell)
+                foreach (var place in Near(agent, look, good))
                 {
-                    // Farther up or down is a longer way.
-                    long far = Math.Abs(cell.X - agent.Cell.X) + Math.Abs(cell.Z - agent.Cell.Z) + 4L * Math.Abs(cell.Y - agent.Cell.Y);
-                    if (far >= nearest || targets.Contains((good, place))) return;
-                    if (PassedOver(place)) passed = true;
-                    else if (Left(place) is > 0 and var left) (nearest, from, there) = (far, place, left);
+                    if ((most = Takes(place)) <= 0) continue;
+                    from = place;
+                    break;
                 }
-                if (there == 0 && !passed) look.NoneOf.Add(good);
-            }
-            int most = Math.Min(count, there);
-            if (most <= 0) return false;
-            if (_world.Climbs == null && agent.Crawl == null)
-            {
-                count = most;
-                break;
-            }
-            var goals = site != null ? SpotsAt(site) : SpotsAt(haul!.To, JobNames.Load);
-            most = _sim.MostOnTheWay(agent, def, most, SpotsAt(from, JobNames.Unload), goals, look.DeadEnds ??= new(), out bool noWay);
-            if (most > 0)
-            {
-                count = most;
-                break;
-            }
-            if (noWay)
-            {
-                w.Avoid.Add((task, id, default, AvoidFor)); // whatever it would take there
-                return false;
-            }
-            look.NoWay.Add((task, id, good, from)); // it cannot come from there, but perhaps from elsewhere
-            if (!anywhere) return false;
-        }
-        (w.Task, w.TaskId, w.Good, w.Count, w.Source) = (task, id, good, count, from);
-        return true;
 
-        bool PassedOver(HaulPlace place) => look.NoWay.Contains((task, id, good, place)) || w.Avoid.Exists(a => a.Kind == task && a.Id == id && a.Source == place && !place.IsAnywhere);
+            int Takes(HaulPlace place)
+            {
+                int left = Math.Min(count, Left(place));
+                if (left <= 0) return 0;
+                if (!look.Beside.TryGetValue(place, out var spots)) look.Beside[place] = spots = ways.Places(SpotsAt(place, JobNames.Unload));
+                left = ways.Most(def, left, spots, goals);
+                noWay |= left == 0;
+                return left;
+            }
+        }
+        else if (!from.IsAnywhere) most = Math.Min(count, Left(from));
+        else
+        {
+            long nearest = long.MaxValue;
+            var targets = Targets(look);
+            foreach (var (place, far) in Places(agent, look, good))
+                if (far < nearest && !targets.Contains((good, place)) && Left(place) is > 0 and var left) (nearest, from, most) = (far, place, Math.Min(count, left));
+        }
+        if (most <= 0)
+        {
+            if (noWay) look.NoWay.Add(haul != null ? (CrewTask.Haul, haul.Id) : (CrewTask.Supply, site!.Id));
+            else if (from.IsAnywhere) look.NoneOf.Add(good);
+            return false;
+        }
+        (w.Task, w.TaskId, w.Good, w.Count, w.Source) = (haul != null ? CrewTask.Haul : CrewTask.Supply, haul?.Id ?? site!.Id, good, most, from);
+        return true;
 
         int Left(HaulPlace place)
         {
-            if (PassedOver(place) || w.Avoid.Exists(a => a.Kind == CrewTask.None && a.Source == place)) return 0;
+            if (w.Avoid.Exists(a => a.Kind == CrewTask.None && a.Source == place)) return 0;
             int left = ReadyAt(place, good);
             if (left > 0)
                 foreach (var o in _workers) if (o != w && o.Task != CrewTask.None && !o.Delivers && o.Good == good && o.Source == place) left -= o.Count;
             return left;
         }
+    }
+
+    private HashSet<(int Good, HaulPlace To)> Targets(Look look) => look.Targets ??= _hauls.Select(h => (h.GoodId, h.To)).ToHashSet();
+
+    /// <summary>Where there is some of a kind of goods, and how far from an agent that is.</summary>
+    private IEnumerable<(HaulPlace Place, long Far)> Places(Agent agent, Look look, int good)
+    {
+        foreach (var m in Holding(look, good))
+            if (m.Entity is { Placement: EntityPlacement.Cells } e && m.Out.Of(good) > 0) yield return (e, Far(e.Cell));
+        foreach (var e in Lying(look, good)) yield return (e.Cell, Far(e.Cell));
+
+        // Farther up or down is a longer way.
+        long Far(Int3 cell) => Math.Abs(cell.X - agent.Cell.X) + Math.Abs(cell.Z - agent.Cell.Z) + 4L * Math.Abs(cell.Y - agent.Cell.Y);
+    }
+
+    /// <summary>The same places, the nearest first, without those hauls bring it to.</summary>
+    private List<HaulPlace> Near(Agent agent, Look look, int good)
+    {
+        if (look.Near.TryGetValue(good, out var near)) return near;
+        var targets = Targets(look);
+        return look.Near[good] = Places(agent, look, good).Where(p => !targets.Contains((good, p.Place))).OrderBy(p => p.Far).Select(p => p.Place).Distinct().ToList();
     }
 
     /// <summary>Where one stands to take something from a place or bring it there.</summary>

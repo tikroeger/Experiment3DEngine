@@ -152,6 +152,108 @@ public class HeightEdgeTests
         Assert.Contains(sim.World.Entities.At(new Int3(9, 4, 5)), e => e.Def.Name == "plank");
     }
 
+    /// <summary>
+    /// An upper floor (y 4) at x 6 to 9 with a ladder up to it at x 5, a plank up there and one far off on the ground. With a lift: one that has nothing to do with it, or one
+    /// from the ground to that floor.
+    /// </summary>
+    private static Simulation TwoPlanks(bool lift, bool serves)
+    {
+        var w = new World(MaterialTable.CreateDefault(), Defs());
+        ushort stone = w.Materials.Id("stone");
+        w.SetSolidBox(new(0, 0, 0), new(40, 0, 6), stone);
+        for (int z = 0; z <= 6; z++)
+            for (int x = 6; x <= 9; x++) w.SetFace(new(x, 4, z), Axis.Y, stone);
+        for (int y = 1; y < 4; y++) w.Entities.Spawn("free ladder", new(5, y, 3));
+        var sim = new Simulation(w);
+        if (lift) sim.Movers.Add(new MoverSpec("lift", MoverBody.Platform(1, 1, w.Materials.Id("wood")), serves ? [new(new(10, 1, 3), "low"), new(new(10, 4, 3), "high")] : [new(new(38, 1, 5), "low"), new(new(38, 4, 5), "high")]));
+        w.Entities.PlaceInCells(sim.Entities.Create("plank"), new(7, 4, 3));
+        w.Entities.PlaceInCells(sim.Entities.Create("plank"), new(25, 1, 3));
+        sim.Crew.Enlist(sim.Spawn("w", new(4, 1, 5)));
+        return sim;
+    }
+
+    /// <summary>A lift somewhere is no reason to pick up what cannot come down the ladder: it does not lead there.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALiftThatDoesNotServeTheFloorChangesNothing(bool lift)
+    {
+        var sim = TwoPlanks(lift, serves: false);
+        sim.Crew.Add(sim.World.EntityDefs["plank"], 2, default, new Int3(2, 1, 2));
+        int taken = 0;
+        var upper = sim.World.Entities.At(new Int3(7, 4, 3)).Single(e => e.Def.Name == "plank");
+        for (int i = 0; i < 4000; i++)
+        {
+            sim.Step();
+            if (upper.Placement == EntityPlacement.Held) taken++;
+        }
+        Assert.Equal(1, sim.Crew.Hauls[0].Brought);
+        Assert.Equal((0, new Int3(7, 4, 3)), (taken, upper.Cell));
+    }
+
+    /// <summary>And one that does lead there is used, for both of them if need be.</summary>
+    [Fact]
+    public void ALiftThatServesTheFloorBringsDownWhatTheLadderDoesNotTake()
+    {
+        var sim = TwoPlanks(lift: true, serves: true);
+        sim.Crew.Add(sim.World.EntityDefs["plank"], 2, default, new Int3(2, 1, 2));
+        for (int i = 0; i < 12_000 && sim.Crew.Hauls.Count > 0; i++) sim.Step();
+        Assert.Empty(sim.Crew.Hauls);
+        // And up again, when it is wanted there.
+        sim.Crew.Add(sim.World.EntityDefs["plank"], 1, new Int3(2, 1, 2), new Int3(7, 4, 5));
+        for (int i = 0; i < 12_000 && sim.Crew.Hauls.Count > 0; i++) sim.Step();
+        Assert.Empty(sim.Crew.Hauls);
+        // Switched off it is of no use, and nobody sets out.
+        sim.Movers.All.Single().Running = false;
+        sim.Crew.Add(sim.World.EntityDefs["plank"], 1, new Int3(7, 4, 5), new Int3(2, 1, 4));
+        Run(sim, 1200);
+        Assert.Contains(sim.World.Entities.At(new Int3(7, 4, 5)), e => e.Def.Name == "plank");
+        sim.Movers.All.Single().Running = true;
+        for (int i = 0; i < 12_000 && sim.Crew.Hauls.Count > 0; i++) sim.Step();
+        Assert.Empty(sim.Crew.Hauls);
+    }
+
+    /// <summary>Piles of planks on an upper floor of 40 by 30, which cannot come down its ladder, and hauls that would take them from anywhere.</summary>
+    internal static Simulation ManyPiles(int piles, int hauls, bool lift = false)
+    {
+        var w = new World(MaterialTable.CreateDefault(), Defs());
+        ushort stone = w.Materials.Id("stone");
+        w.SetSolidBox(new(0, 0, 0), new(59, 0, 29), stone);
+        for (int z = 0; z < 30; z++)
+            for (int x = 6; x < 46; x++) w.SetFace(new(x, 4, z), Axis.Y, stone);
+        for (int y = 1; y < 4; y++) w.Entities.Spawn("free ladder", new(5, y, 3));
+        var sim = new Simulation(w);
+        if (lift) sim.Movers.Add(new MoverSpec("lift", MoverBody.Platform(1, 1, w.Materials.Id("wood")), [new(new(55, 1, 5), "low"), new(new(55, 4, 5), "high")]));
+        for (int i = 0; i < piles; i++) w.Entities.PlaceInCells(sim.Entities.Create("plank"), new(6 + i % 40, 4, i / 40));
+        for (int i = 0; i < hauls; i++) sim.Crew.Add(w.EntityDefs["plank"], 1, default, new Int3(1, 1, 2 + 2 * i));
+        sim.Crew.Enlist(sim.Spawn("w", new(3, 1, 5)));
+        return sim;
+    }
+
+    /// <summary>What one search has seen answers for all piles on that floor, and what is left alone for a while is noted once for each haul and not for each pile.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ManyPilesThatCannotComeCostOneSearchAndOneEntryForEachHaul(bool lift)
+    {
+        var sim = ManyPiles(400, 5, lift);
+        Run(sim, 2 * Simulation.MaterialInterval);
+        Assert.InRange(sim.LongLoadSearches, 1, 2);
+        Assert.Equal(5, sim.Crew.Workers[0].Avoid.Count);
+        // A file goes on as the world it was made of.
+        var loaded = LoadedAs(sim);
+        for (int i = 0; i < 400; i++)
+        {
+            sim.Step();
+            loaded.Step();
+        }
+        Assert.Equal(Save(sim), Save(loaded));
+        // One that can come is found among them all.
+        sim.World.Entities.PlaceInCells(sim.Entities.Create("plank"), new(50, 1, 20));
+        for (int i = 0; i < 4000 && sim.Crew.Hauls.Count == 5; i++) sim.Step();
+        Assert.Equal(4, sim.Crew.Hauls.Count);
+    }
+
     private static Simulation LoadedAs(Simulation sim)
     {
         var bytes = Save(sim);
@@ -452,6 +554,96 @@ public class HeightEdgeTests
         Assert.Equal(4 * 7 + 1, points);
     }
 
+    /// <summary>Out of a duct sideways onto a ladder that goes on below, with a shut hatch right over the cell: that is opened with this step, and paid for.</summary>
+    [Fact]
+    public void AHatchOverALadderIsPaidForOutOfADuctToo()
+    {
+        var w = new World(MaterialTable.CreateDefault(), Defs());
+        ushort stone = w.Materials.Id("stone");
+        w.SetSolidBox(new(0, 0, 0), new(10, 4, 4), stone);
+        w.SetSolidBox(new(1, 1, 2), new(1, 4, 2), 0); // the shaft
+        w.SetSolidBox(new(1, 4, 2), new(8, 4, 2), 0); // the duct
+        for (int x = 2; x <= 8; x++) w.SetFace(new(x, 5, 2), Axis.Y, stone);
+        for (int y = 1; y <= 4; y++) Assert.NotNull(w.Entities.Spawn("free ladder", new(1, y, 2)));
+        var hatch = w.Entities.SpawnOnFace("hatch", new(1, 5, 2), Axis.Y)!;
+        var sim = new Simulation(w);
+        var a = sim.Spawn("a", new(3, 4, 2));
+        a.Crawl = ClimbRules.Crawling;
+        Int3 duct = new(2, 4, 2), rung = new(1, 4, 2), top = new(1, 5, 2);
+        int Up() => Nav.StepPoints(w, duct, rung, a) + Nav.StepPoints(w, rung, top, a);
+        int Down() => Nav.StepPoints(w, top, rung, a) + Nav.StepPoints(w, rung, duct, a);
+        var (up, down) = (Up(), Down());
+        hatch.Set(StateKeys.Open, true);
+        Assert.Equal((Up() + 1, Down() + 1), (up, down));
+        hatch.Set(StateKeys.Open, false);
+        // What a search says is what is paid, and it opens on the way.
+        var steps = new List<(Int3 Cell, float Cost)>();
+        Nav.Neighbours(w, duct, steps, mover: a);
+        var cells = NavCells.Open(w, false, 0, a);
+        foreach (var step in cells.StepsFrom(cells.NumberOf(duct))) Assert.Contains((cells.CellOf(step.To), step.Cost), steps);
+        Assert.Equal(Nav.StepPoints(w, duct, rung, a), cells.StepsFrom(cells.NumberOf(duct)).ToArray().Where(s => cells.CellOf(s.To) == rung).Select(s => cells.PointsOf(cells.NumberOf(duct), s)).Single());
+        cells.Close();
+        Assert.Equal(Reason.None, sim.OrderMove(a, rung).Why);
+        while (a.Moving) sim.Step();
+        Assert.True(hatch.IsOpen);
+        // Under one that is locked there is no way on, neither up nor down.
+        sim.Teleport(a, new(3, 4, 2));
+        hatch.Set(StateKeys.Open, false);
+        hatch.Set(StateKeys.Locked, true);
+        Assert.Equal(Reason.Unreachable, sim.OrderMove(a, top).Why);
+        Assert.Equal(Reason.Unreachable, sim.OrderMove(a, new(1, 1, 2)).Why);
+        Assert.False(hatch.IsOpen);
+    }
+
+    // ---- lights ----
+
+    [Fact]
+    public void TheLampOfWhoCrawlsShinesUnderThePlates()
+    {
+        var sim = Bilge();
+        sim.World.EntityDefs.Add(new EntityDef("lantern") { Carriable = true, LightRadius = 8, LightIntensity = 200 });
+        var a = sim.Spawn("a", InBilge);
+        a.Crawl = ClimbRules.Crawling;
+        Assert.True(sim.Entities.GiveTo(a, sim.Entities.Create("lantern")));
+        var map = sim.Lights;
+        map.Ambient = 0;
+        void Below()
+        {
+            Assert.True(map.LightAt(sim.Agents[0].Cell + new Int3(1, 0, 0)) > map.Ambient + 100);
+            Assert.Equal(map.Ambient, map.LightAt(sim.Agents[0].Cell + new Int3(1, 1, 0)));
+        }
+        Below();
+        sim.Teleport(a, new(9, 1, 3));
+        Below();
+        a.Crawl = null; // no matter how it comes that its head is elsewhere
+        Assert.Equal(map.Ambient, map.LightAt(new Int3(10, 1, 3)));
+        a.Crawl = ClimbRules.Crawling;
+        Below();
+        // On the plates as ever.
+        sim.Teleport(a, OnPlates);
+        Assert.True(map.LightAt(OnPlates + Int3.Up) > map.Ambient + 190);
+    }
+
+    // ---- putting down while taken out ----
+
+    [Fact]
+    public void WhoIsTakenOutDoesNotPutSomethingBulkyIntoThemselves()
+    {
+        var w = new World(MaterialTable.CreateDefault(), Defs());
+        w.SetSolidBox(new(0, 0, 0), new(9, 0, 6), w.Materials.Id("stone"));
+        var sim = new Simulation(w);
+        var a = sim.Spawn("a", new(5, 1, 3));
+        var drum = sim.Entities.Create("drum");
+        Assert.True(sim.Entities.GiveTo(a, drum));
+        Assert.True(sim.TakeOut(a));
+        sim.PutDownEverything(a);
+        Assert.Equal(EntityPlacement.Cells, drum.Placement);
+        Assert.NotEqual(a.Cell, drum.Cell);
+        Assert.Equal(1, drum.Cell.Y);
+        Assert.True(sim.BringBack(a));
+        Assert.Equal(Reason.None, sim.OrderMove(a, new(1, 1, 1)).Why);
+    }
+
     // ---- lifts ----
 
     private static Mover Lift(Simulation sim, Int3 low, Int3 high, int start, MoverRule rule = MoverRule.Stop) =>
@@ -591,5 +783,36 @@ public class HeightEdgeTests
         }
         Assert.Equal("up", lift.CurrentStop);
         Assert.Equal((new Int3(6, 8, 5), 8.0), (a.Cell, a.Y));
+    }
+}
+
+[Collection("Timing")]
+public class HeightTimingTests
+{
+    /// <summary>
+    /// 800 piles on an upper floor that cannot come down its ladder, five hauls that would take them from anywhere, one worker. It looks again every five seconds, and the
+    /// step in which it does costs a few milliseconds, once the code is optimised; it was seconds when each pile was weighed against each.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ManyPilesThatCannotComeCostLittle(bool lift)
+    {
+        var sim = HeightEdgeTests.ManyPiles(800, 5, lift);
+        // The dearest step of a round in which it looks once; the best round, as others use the machine too. On until it is fast enough, or clearly never will be.
+        double best = double.MaxValue;
+        for (int round = 0; round < 3 || round < 40 && best >= 60; round++)
+        {
+            double worst = 0;
+            for (int i = 0; i < 60 * Simulation.MaterialInterval; i++)
+            {
+                long start = Stopwatch.GetTimestamp();
+                sim.Step();
+                worst = Math.Max(worst, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            }
+            best = Math.Min(best, worst);
+        }
+        Assert.True(best < 60, $"{best:0.0} ms for the dearest step");
+        Assert.True(sim.LongLoadSearches >= 3);
     }
 }
