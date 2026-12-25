@@ -88,6 +88,74 @@ public static class PlantKit
         return new(name, 1, ports) { Period = plain.Period, Rises = plain.Rises, Falls = plain.Falls, Fire = new(1, ports.Length - 1, smoke == null ? -1 : ports.Length - 2) };
     }
 
+    // ---- boilers and engines of the later years; for AddWorksTo ----
+
+    /// <summary>A steam pipe of drilled steel, for more than 12 bar. It joins the ordinary one only through a valve or a machine.</summary>
+    public static readonly NetworkKindDef SteelSteamPipe = SteamPipe with { Name = "steel_steam_pipe", Stands = 2000, HeatLoss = 2 };
+    /// <summary>The shell of a Cornish boiler, with one fire in a tube through its water: cheap, thrifty, weak.</summary>
+    public static readonly NetworkKindDef CornishShell = Boiler with { Name = "cornish_boiler", VolumePerCell = 250, Stands = 500 };
+    /// <summary>That of a Lancashire boiler, with two: so much hot water that it takes minutes to get up steam, and minutes to run short of it.</summary>
+    public static readonly NetworkKindDef LancashireShell = Boiler with { Name = "lancashire_boiler", VolumePerCell = 300, Stands = 1000, Blast = 800, BlastRadius = 6 };
+    /// <summary>The drum and tubes of a water-tube boiler: high pressure in half a minute, but hardly any water, so the level runs away as fast. A burst is a tube and not the house.</summary>
+    public static readonly NetworkKindDef WaterTubes = Boiler with { Name = "water_tube_boiler", VolumePerCell = 100, Shell = 60, Stands = 1800, Blast = 200, BlastRadius = 2 };
+
+    /// <summary>A boiler with its own fires inside it: a <see cref="Furnace"/> of so many grates that heats the vessel it is built into.</summary>
+    /// <param name="shell">The kind that fills it.</param>
+    public static NetworkNodeDef FiredBoiler(NetworkKindDef shell, int fires)
+    {
+        var one = Furnace(shell.Name);
+        var fire = one.Fire!;
+        var ports = one.Ports.Select((p, i) => p with
+        {
+            Capacity = p.Capacity * fires, MaxRate = p.MaxRate * fires, Kind = i == fire.Heat ? shell.Name : p.Kind, Offset = i == fire.Heat ? default : p.Offset,
+        }).ToArray();
+        return new(shell.Name, fires, ports) { Period = one.Period, Rises = one.Rises, Falls = one.Falls, Fire = fire with { Air = fire.Air * fires } };
+    }
+
+    /// <summary>What the steam can fall in one cylinder and still be of full use, in °C: from 4 bar to the open air, or from 14 bar to 3.</summary>
+    private const int OneCylinder = 60;
+
+    /// <summary>An engine with pistons: <see cref="ExpansionEngine"/> with a cylinder that wets its walls if the steam falls too far in it.</summary>
+    /// <param name="wheel">What its flywheel holds: a heavy one runs evenly, and takes long to get going.</param>
+    /// <param name="throttled">Its governor throttles the steam, so half the work costs far more than half the steam. One with trip gear (Corliss, drop valves) cuts it off early instead.</param>
+    public static NetworkNodeDef PistonEngine(string name, int maxCycles, int from, int full, int quality, int wheel, int rises, bool throttled, int leastBehind = 50, int behind = 60)
+    {
+        var engine = ExpansionEngine(name, maxCycles, from, full, quality, leastBehind);
+        return engine.With(1, engine.Ports[1] with { Flywheel = wheel }).With(2, engine.Ports[2] with { UpTo = behind })
+            with { Rises = rises, Falls = rises * 2, Expansion = engine.Expansion! with { Span = OneCylinder, Throttled = throttled } };
+    }
+
+    /// <summary>
+    /// The engines of <see cref="AddWorksTo"/>. A slide engine is small and cheap and wastes steam, most of all at half load. A mill engine is the thriftiest with one cylinder and at every load, large and slow. A fast
+    /// engine is up to speed in two seconds, for lamps that all want light at once. The three cylinders are put in a row, each with its steam pipe to the next: high and low are a compound engine, with the middle one it is
+    /// triple expansion, and that is what high pressure is for. A great turbine is for full load and a very good vacuum.
+    /// </summary>
+    public static readonly IReadOnlyList<NetworkNodeDef> WorksEngines = new[]
+    {
+        PistonEngine("slide_engine", 6, 60, 350, 520, 6_000, 50, true), PistonEngine("mill_engine", 16, 60, 400, 680, 30_000, 200, false), PistonEngine("fast_engine", 6, 100, 500, 560, 2_500, 20, true),
+        PistonEngine("high_cylinder", 12, 400, 1000, 680, 15_000, 100, false, 100, 450), PistonEngine("middle_cylinder", 12, 120, 600, 680, 15_000, 100, false, 100, 300),
+        PistonEngine("low_cylinder", 12, 10, 300, 680, 15_000, 100, false),
+        ExpansionTurbine("great_turbine", 60) with { Rises = 600, Falls = 1200, Expansion = new(0, 1, 2) { Quality = 720, LeastBehind = 3, Throttled = true } },
+    };
+
+    /// <summary>The boilers of <see cref="AddWorksTo"/>, each with its fires in it.</summary>
+    public static readonly IReadOnlyList<(NetworkKindDef Shell, NetworkNodeDef Fires)> WorksBoilers = new[]
+        { (CornishShell, FiredBoiler(CornishShell, 1)), (LancashireShell, FiredBoiler(LancashireShell, 2)), (WaterTubes, FiredBoiler(WaterTubes, 2)) };
+
+    /// <summary>Adds the boilers and engines of a real works, on top of <see cref="AddCondensingTo"/> and <see cref="AddDraughtTo"/>, which they need. By itself for the same reason as those.</summary>
+    public static void AddWorksTo(NetworkCatalog catalog)
+    {
+        AddCondensingTo(catalog);
+        AddDraughtTo(catalog);
+        foreach (var kind in WorksBoilers.Select(b => b.Shell).Prepend(SteelSteamPipe))
+            if (!catalog.TryKindId(kind.Name, out _)) catalog.AddKind(kind);
+        foreach (var machine in WorksMachines)
+            if (!catalog.TryNode(machine.Name, out _)) catalog.AddNode(machine);
+    }
+
+    /// <summary>All machines <see cref="AddWorksTo"/> adds.</summary>
+    public static IEnumerable<NetworkNodeDef> WorksMachines => WorksBoilers.Select(b => b.Fires).Concat(WorksEngines).Append(Generator("great_generator", 400));
+
     /// <summary>A chimney at the end of a flue, which comes from the left. Its opening is the damper that all its fires share.</summary>
     public static NetworkNodeDef Chimney(string name, int height, int draws) =>
         new(name, 0, NetworkPortDef.In(Heat, 1) with { Kind = Flue.Name, Offset = new(-1, 0, 0) }) { Chimney = new(0) { Height = height, Draws = draws } };
@@ -133,7 +201,7 @@ public static class PlantKit
     /// <param name="leastBehind">The emptiest that is still of use to it; 50 for one with pistons, 3 for a turbine.</param>
     public static NetworkNodeDef ExpansionEngine(string name = "condensing_engine", int maxCycles = 4, int from = 60, int full = 350, int quality = 600, int leastBehind = 50)
     {
-        var engine = Engine(name, maxCycles, from, full) with { UsesHeat = 80, Expansion = new(0, 1, 2) { Quality = quality, LeastBehind = leastBehind } };
+        var engine = Engine(name, maxCycles, from, full) with { UsesHeat = 80, Expansion = new(0, 1, 2) { Quality = quality, LeastBehind = leastBehind, Span = leastBehind < 20 ? 0 : OneCylinder } };
         return engine.With(1, engine.Ports[1] with { Amount = 40 }).With(2, engine.Ports[2] with { UpTo = 60 });
     }
 

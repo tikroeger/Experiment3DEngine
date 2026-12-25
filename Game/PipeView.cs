@@ -40,6 +40,7 @@ public sealed partial class PipeView : Node3D
         ["thin_water_pipe"] = new(new(0.30f, 0.60f, 0.86f), 0.08f) { Flange = 0.12f },
         ["steam_pipe"] = new(new(0.80f, 0.44f, 0.24f), PlantProps.PipeRadius) { Glow = 0.55f },
         ["wrapped_steam_pipe"] = new(new(0.93f, 0.88f, 0.76f), 0.215f) { Flange = 0, Rings = 2, RingRadius = 0.228f, FlangeColor = new(0.80f, 0.44f, 0.24f), Glow = 0.06f },
+        ["exhaust_pipe"] = new(new(0.34f, 0.42f, 0.40f), 0.30f) { Flange = 0.38f, Glow = 0.05f },
         ["radiator"] = new(new(0.88f, 0.84f, 0.74f), 0.10f) { Flange = 0, Rings = 4, RingRadius = 0.34f, FlangeColor = new(0.88f, 0.84f, 0.74f), Glow = 0.45f },
         ["shaft"] = new(new(0.66f, 0.70f, 0.75f), 0.06f) { Flange = 0.11f, FlangeColor = new(0.76f, 0.15f, 0.11f), Glow = 0 },
         ["wire"] = new(new(0.95f, 0.70f, 0.12f), 0.045f) { Flange = 0, Glow = 0.5f, OnFloor = true },
@@ -103,11 +104,14 @@ public sealed partial class PipeView : Node3D
     private double _look, _leak;
 
     /// <param name="puffs">Where steam and drops from open ends are drawn.</param>
-    public static PipeView Create(Simulation sim, WorldView? view, SoftPuffs puffs)
+    /// <param name="looks">How this one draws some kinds instead of as in <see cref="Looks"/>, so that a game with a look of its own changes nothing for the others.</param>
+    public static PipeView Create(Simulation sim, WorldView? view, SoftPuffs puffs, IReadOnlyDictionary<string, PipeLook>? looks = null)
     {
         sim.Networks.LoadPendingState();
-        return new PipeView { Name = "Pipes", _sim = sim, _view = view, _puffs = puffs };
+        return new PipeView { Name = "Pipes", _sim = sim, _view = view, _puffs = puffs, _own = looks };
     }
+
+    private IReadOnlyDictionary<string, PipeLook>? _own;
 
     public double LastBuildMs { get; private set; }
 
@@ -175,7 +179,7 @@ public sealed partial class PipeView : Node3D
         foreach (var s in nets.Segments)
         {
             var kind = kinds[s.Kind];
-            var look = LookOf(kind.Name);
+            var look = _own?.GetValueOrDefault(kind.Name) ?? LookOf(kind.Name);
             if (look.Vessel && _sim.Entities.At(s.Cell).Any()) continue;
             if (_view?.IsHidden(s.Cell) == true) continue;
             var at = Middle(s.Cell, look);
@@ -266,8 +270,10 @@ public sealed partial class PipeView : Node3D
         if (!nets.TryGetNetwork(net, out var stats) || !nets.TryGetState(net, out var state)) return new(0, 0, 0, 0);
         var kind = nets.Catalog.Kinds[stats.Kind];
         static float Step(float v) => Mathf.Round(Mathf.Clamp(v, 0, 1) * 24) / 24; // so that nothing is sent for a change nobody sees
+        // What holds a vacuum is at work when there is next to nothing in it, and only then: it is not to look like an empty pipe.
+        bool sucks = kind.HoldsVacuum && state.Pressure < -20;
         if (kind.Substance != null)
-            return new(Step((state.Celsius - 85) / 110), Step(state.Ice / 700f), Step(state.Liquid + state.Gas == 0 ? 0 : 0.35f + Math.Max(state.Level / 400f, state.Pressure / 200f)), state.Creaking ? 1 : 0);
+            return new(Step((state.Celsius - 85) / 110), Step(state.Ice / 700f), Step(sucks ? 1 : state.Liquid + state.Gas == 0 ? 0 : 0.35f + Math.Max(state.Level / 400f, state.Pressure / 200f)), state.Creaking ? 1 : 0);
         if (kind.RatedSpeed > 0) return new(0, 0, 1, state.Creaking ? 1 : 0);
         bool live = stats.Delivered > 0 || stats.Offered > 0;
         return new(live ? 1 : 0, 0, live ? 1 : 0.45f, 0);

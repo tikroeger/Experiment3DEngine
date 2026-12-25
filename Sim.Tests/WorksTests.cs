@@ -1,0 +1,167 @@
+using Sim;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Sim.Tests;
+
+/// <summary>Boilers and engines of the later years, and what each is good for.</summary>
+public class WorksTests(ITestOutputHelper output)
+{
+    /// <summary>Steam of a given pressure, engines one behind the other on one shaft, and a vacuum or the open air behind the last.</summary>
+    private sealed class Bench
+    {
+        public readonly NetworkSim Net = new();
+        public readonly List<NetworkNode> Engines = new();
+        private readonly NetworkNode _load;
+        private readonly ushort _first, _between;
+        public Bench(int boils, bool vacuum, int load, params string[] engines)
+        {
+            var c = Net.Catalog;
+            PlantKit.AddWorksTo(c);
+            _first = c.AddKind(PlantKit.WaterTubes with { Name = "endless", VolumePerCell = 1_000_000, Stands = 9000 });
+            _between = c.KindId("steam_pipe");
+            ushort last = c.KindId("exhaust_pipe"), shaft = c.KindId("shaft");
+            // Along z: each engine has its steam on the left and its exhaust above; the pipe above leads round to the left of the next.
+            for (int i = 0; i < engines.Length; i++)
+            {
+                int z = 4 * i;
+                Net.AddSegment(new(1, 0, z), shaft);
+                for (int k = 0; k < 4 && i < engines.Length - 1; k++) Net.AddSegment(new(1, 0, z + 1 + k), shaft);
+                if (i == 0) Net.AddSegment(new(-1, 0, 0), _first);
+                if (i == engines.Length - 1)
+                    for (int k = 0; k < 40; k++) Net.AddSegment(new(-k, 1, z), last);
+                else
+                {
+                    foreach (var cell in new Int3[] { new(0, 1, 0), new(0, 1, 1), new(-1, 1, 1), new(-1, 1, 2), new(-1, 0, 2), new(-1, 0, 3), new(-1, 0, 4) })
+                        Net.AddSegment(cell + new Int3(0, 0, z), _between);
+                }
+                Engines.Add(Net.AddNode(c.Nodes.First(n => n.Name == engines[i]), new(0, 0, z)));
+            }
+            Net.Put(new(-1, 0, 0), _first, "water", 600_000, boils);
+            Net.AddNode(new NetworkNodeDef("fire", 200_000, NetworkPortDef.Out("heat", 1) with { UpTo = boils }), new(-1, 0, 0));
+            int end = 4 * (engines.Length - 1);
+            // Behind the last: a pipe that is kept cold and pumped empty, or one that is open.
+            if (vacuum)
+            {
+                Net.AddNode(new NetworkNodeDef("river", 100_000, NetworkPortDef.In("heat", 1) with { From = 42, Full = 50 }), new(-3, 1, end));
+                Net.AddNode(new NetworkNodeDef("drain", 2000, NetworkPortDef.In("water", 1) with { Lifts = 100 }, NetworkPortDef.Outlet("water", 1)) { AirPump = new(0, 1, 40) }, new(-4, 1, end));
+            }
+            else Net.AddNode(PlantKit.Whistle("vent", 4000), new(-3, 1, end));
+            _load = Net.AddNode(new NetworkNodeDef("load", load, NetworkPortDef.In("rotation", 1) with { From = 250, Full = 300 }), new(1, 0, 0));
+        }
+
+        public string Bar => $"{Net.StateAt(new(-1, 0, 0), _first).Pressure / 100.0:0.0}";
+        public int Speed => Net.StateAt(new(1, 0, 0), Net.Catalog.KindId("shaft")).Speed;
+
+        /// <summary>Work out of a unit of steam that came from the boiler.</summary>
+        public (double Work, double Yield) Measure(int warm = 3000, int steps = 600)
+        {
+            for (int i = 0; i < warm; i++) Net.Step();
+            long work = 0, steam = 0;
+            for (int i = 0; i < steps; i++) { Net.Step(); work += _load.Flow(0); steam += Engines[0].LastCycles * 8; }
+            return (work / (double)steps, work / (double)Math.Max(1, steam));
+        }
+
+        public override string ToString() => string.Join(", ", Engines.Select(e => $"{e.Def.Name} {e.LastCycles}/{e.Def.MaxCycles}"))
+            + $"; steam {Net.StateAt(new(-1, 0, 0), _first).Pressure}, between {(Engines.Count > 1 ? Net.StateAt(new(0, 1, 0), _between).Pressure : 0)} {(Engines.Count > 2 ? Net.StateAt(new(0, 1, 4), _between).Pressure : 0)}, behind {Net.StateAt(new(0, 1, 4 * (Engines.Count - 1)), Net.Catalog.KindId("exhaust_pipe")).Pressure}, shaft {Net.StateAt(new(1, 0, 0), Net.Catalog.KindId("shaft")).Speed}";
+    }
+
+    [Theory]
+    [InlineData("cornish_boiler", 1)] [InlineData("lancashire_boiler", 2)] [InlineData("water_tube_boiler", 2)]
+    public void ABoilerBuiltTurnedToEverySideGetsUpSteam(string name, int fires)
+    {
+        for (int rotation = 0; rotation < 4; rotation++)
+        {
+            var sim = PlantBuildTests.Yard();
+            PlantMachines.AddTo(sim, works: true);
+            sim.Building.Funds = null;
+            var nets = sim.Networks;
+            ushort kind = nets.Catalog.KindId(name);
+            var boiler = PlantBuildTests.Put(sim, name, new(10, 1, 10), rotation);
+            var node = sim.Machines.Of(boiler)!.Node!;
+            var flue = sim.Building.Connections(name, boiler.Cell, rotation).First(c => c.Kind == "flue").Beyond;
+            Assert.True(sim.Building.Build(new BuildOrder(new BuildItem("flue", flue))).Ok);
+            nets.AddNode(PlantKit.Chimney("stack", 9, 5_000 * fires), flue + new Int3(1, 0, 0));
+            nets.Put(boiler.Cell, kind, "water", 125 * (int)(nets.Catalog.Kinds[kind].VolumePerCell) * boiler.Def.Size.X * boiler.Def.Size.Y * boiler.Def.Size.Z / 250, 15);
+            var start = nets.StateAt(boiler.Cell, kind);
+            int ready = -1;
+            for (int i = 0; i < 6000 && ready < 0; i++)
+            {
+                node.Add(0, 1000);
+                nets.Step();
+                if (nets.StateAt(boiler.Cell, kind).Pressure >= 400) ready = i / 10;
+            }
+            var s = nets.StateAt(boiler.Cell, kind);
+            if (rotation == 0) output.WriteLine($"{name}: water {start.Liquid} level {start.Level}, 4 bar after {ready} s, air {node.Air}, smoke {node.Smoke}, {s}");
+            Assert.True(name == "water_tube_boiler" ? ready is > 20 and < 90 : ready > 120, $"{ready} s");
+            Assert.True(ready > 0, $"{name} turned {rotation}: {s}, air {node.Air}, coal {node.Level(0)}");
+            var b = nets.HeatBooks;
+            Assert.Equal(b.Held, b.Fired + b.Brought - b.Worked - b.ToRooms - b.Vented);
+        }
+    }
+
+    private double Yield(int boils, bool vacuum, double load, params string[] row)
+    {
+        var full = new Bench(boils, vacuum, 5000, row);
+        var (work, yield) = full.Measure();
+        if (load < 1) (work, yield) = new Bench(boils, vacuum, (int)(work * load), row).Measure();
+        output.WriteLine($"{full.Bar,4} {(vacuum ? "vacuum" : "open  ")} load {load:0.00}: {work,6:0.0} work, {yield:0.00} of a unit of steam; {full}");
+        return yield;
+    }
+
+    /// <summary>What a player gains with every step up: the same steam does more, but only where it is used as it wants to be.</summary>
+    [Fact]
+    public void EveryStepOfTheAgeGetsMoreOutOfTheSameSteam()
+    {
+        double slide = Yield(152, false, 1, "slide_engine"), cold = Yield(152, true, 1, "slide_engine"), mill = Yield(152, true, 1, "mill_engine");
+        double compound = Yield(180, true, 1, "high_cylinder", "low_cylinder"), triple = Yield(198, true, 1, "high_cylinder", "middle_cylinder", "low_cylinder"), turbine = Yield(198, true, 1, "great_turbine");
+        Assert.True(cold > slide * 1.2 && mill > cold * 1.15 && compound > mill * 1.3 && triple > compound * 1.15 && turbine > triple, $"{slide:0.00} {cold:0.00} {mill:0.00} {compound:0.00} {triple:0.00} {turbine:0.00}");
+
+        // High pressure is wasted on one cylinder, a third cylinder on middling pressure, and a turbine without a vacuum.
+        Assert.True(Yield(198, true, 1, "high_cylinder", "low_cylinder") > Yield(198, true, 1, "mill_engine") * 1.25);
+        Assert.True(Yield(180, true, 1, "high_cylinder", "middle_cylinder", "low_cylinder") < compound * 1.12);
+        Assert.True(Yield(198, false, 1, "great_turbine") < Yield(198, false, 1, "high_cylinder", "low_cylinder"));
+    }
+
+    [Fact]
+    public void AThrottledEngineWastesSteamAtPartLoadAndTripGearDoesNot()
+    {
+        double Lost(string engine) => 1 - Yield(152, true, 0.35, engine) / Yield(152, true, 1, engine);
+        double slide = Lost("slide_engine"), mill = Lost("mill_engine");
+        output.WriteLine($"lost at a third of the load: slide {slide:0.00}, mill {mill:0.00}");
+        Assert.InRange(slide, 0.15, 0.4);
+        Assert.True(mill < slide * 0.8);
+    }
+
+    [Fact]
+    public void AFastEngineIsUpToSpeedLongBeforeAMillEngine()
+    {
+        int Until(string engine)
+        {
+            var bench = new Bench(180, false, 40, engine);
+            for (int i = 0; i < 1000; i++)
+            {
+                bench.Net.Step();
+                if (bench.Speed >= 250) return i;
+            }
+            return 1000;
+        }
+        int fast = Until("fast_engine"), mill = Until("mill_engine");
+        output.WriteLine($"at 250 turns after {fast} and {mill} steps");
+        Assert.True(fast < 60 && mill > fast * 3);
+    }
+
+    [Fact]
+    public void OnlyWhoAsksForThemHasThem()
+    {
+        var plain = new NetworkSim();
+        PlantKit.AddCondensingTo(plain.Catalog);
+        PlantKit.AddDraughtTo(plain.Catalog);
+        Assert.False(plain.Catalog.TryKindId("lancashire_boiler", out _));
+        var sim = PlantBuildTests.Yard();
+        PlantMachines.AddTo(sim, works: true);
+        foreach (var made in PlantKit.WorksMachines) Assert.NotNull(sim.Building.DefOf(made.Name));
+        Assert.NotNull(sim.Building.DefOf("steel_steam_pipe"));
+        Assert.Throws<ArgumentException>(() => plain.Catalog.AddNode(PlantKit.ExpansionEngine("odd") with { Expansion = new(0, 1, 2) { Span = -1 } }));
+    }
+}
