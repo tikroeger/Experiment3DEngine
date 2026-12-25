@@ -9,13 +9,13 @@ public static class SteamCrew
 {
     private static readonly Color Leather = new(0.27f, 0.16f, 0.09f);
 
-    /// <summary>The stoker: slight, in a cream blouse with the sleeves rolled up, a leather apron and a lilac headscarf against sparks, which is often all that shows over the boiler.</summary>
+    /// <summary>The stoker: slight, in a plum blouse with the sleeves rolled up, a leather apron and a lilac headscarf against sparks, which is often all that shows over the boiler.</summary>
     public static readonly Outfit Ada = new()
     {
         Size = 0.96f, Girth = 0.90f,
         Skin = new(0.88f, 0.66f, 0.52f), Hair = HairStyle.Bun, HairColor = new(0.36f, 0.17f, 0.08f),
         Hat = HatStyle.Kerchief, HatColor = new(0.60f, 0.40f, 0.68f), HatTrim = new(0.74f, 0.56f, 0.80f),
-        CoatColor = new(0.86f, 0.79f, 0.64f), CoatTrim = new(0.62f, 0.54f, 0.42f), RolledSleeves = true,
+        CoatColor = new(0.42f, 0.24f, 0.46f), CoatTrim = new(0.30f, 0.16f, 0.34f), RolledSleeves = true,
         Bib = BibStyle.Apron, BibColor = Leather, Trousers = new(0.24f, 0.20f, 0.18f), Gloves = new(0.46f, 0.30f, 0.17f),
     };
 

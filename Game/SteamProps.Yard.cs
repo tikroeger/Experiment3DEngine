@@ -470,7 +470,7 @@ public static partial class SteamProps
         model.With(Part("Wheel", b =>
         {
             b.Rod(Steel, new(0, -0.30f, 0), new(0, 0.02f, 0), 0.018f, 8);
-            Handwheel(b, default, default, 0.19f);
+            Handwheel(b, default, default, 0.21f, Stuff.Enamel(new(0.72f, 0.075f, 0.045f), 0.30f)); // brighter than the others: the main valve is to be found through steam and at dawn
         }), (n, s, _) => (n.Position, n.Rotation) = (new(0, 1.04f + 0.09f * s["opening"], 0), new(0, 3.25f * Mathf.Pi * s["opening"], 0)));
         return model.Joint("leaking_joint", new(0.24f, 0.67f, 0.06f), 0.26f);
     }

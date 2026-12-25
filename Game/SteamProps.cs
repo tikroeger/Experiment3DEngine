@@ -164,7 +164,8 @@ public static partial class SteamProps
 
     private static MeshInstance3D Needle(Vector3 at, float length) => Part("Needle", b =>
     {
-        b.Add(ModelKit.Box(Red, new(length * 0.17f, length, 0.008f), 0.003f, taper: 0.4f), new(0, length * 0.38f, 0));
+        // Stouter on small dials, or it is a hair from where the player looks.
+        b.Add(ModelKit.Box(Red, new(Mathf.Clamp(0.040f, length * 0.17f, length * 0.30f), length, 0.008f), 0.003f, taper: 0.4f), new(0, length * 0.38f, 0));
         b.Add(ModelKit.Disc(Brass, length * 0.13f, 0.02f, 0.004f, 12), default, AlongZ);
     }, at);
 

@@ -14,6 +14,8 @@ public sealed class MeshData
     public readonly List<float> Normals = new();
     public readonly List<float> Colors = new();
     public readonly List<int> Indices = new();
+    /// <summary>First vertices of the four-cornered faces where an upright cut goes through something. They are to be drawn as a section, not as the side of a thing.</summary>
+    public readonly List<int> Slices = new();
 
     /// <summary>Empties it. The memory stays, for the next mesh.</summary>
     public void Clear()
@@ -22,6 +24,7 @@ public sealed class MeshData
         Normals.Clear();
         Colors.Clear();
         Indices.Clear();
+        Slices.Clear();
     }
 
     /// <summary>A number that is the same for equal meshes and, as good as always, another one for any other.</summary>
@@ -32,6 +35,7 @@ public sealed class MeshData
         Mix(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(Normals)));
         Mix(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(Colors)));
         Mix(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(Indices)));
+        Mix(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(Slices)));
         return print;
 
         void Mix(ReadOnlySpan<byte> bytes)
@@ -321,6 +325,8 @@ public static class ChunkMesher
     private sealed class Context(World world, MeshData mesh, Cutaway cut)
     {
         private bool Visible(Int3 p) => !cut.IsHidden(p);
+        /// <summary>Is this cell gone because of the upright cut? A cut around a building hides its neighbours sideways as well, but that is no section.</summary>
+        private bool InSection(Int3 p) => cut.Front is { } front && front.Hides(p.X, p.Z);
         private bool Occludes(Int3 p) => !cut.IsHidden(p) && world.IsFullSolid(p);
 
         // ---- blocks ----
@@ -353,7 +359,9 @@ public static class ChunkMesher
                 if (Occludes(p + Dirs[f])) continue;
                 bool rounded = f switch { PosX => px, NegX => nx, PosZ => pz, _ => nz };
                 // Where the block next to it was cut away, this side is a slice like the caps on top.
-                float side = world.IsFullSolid(p + Dirs[f]) ? CutCapShade : 1f;
+                bool sliced = world.IsFullSolid(p + Dirs[f]);
+                float side = sliced ? CutCapShade : 1f;
+                if (sliced && InSection(p + Dirs[f])) mesh.Slices.Add(mesh.VertexCount);
                 BoxFace(f, p.X, p.Y, p.Z, p.X + 1, rounded ? top - Bevel : top, p.Z + 1, mat.R * side, mat.G * side, mat.B * side);
             }
             if (!Occludes(p + Int3.Down)) BoxFace(NegY, p.X, p.Y, p.Z, p.X + 1, top, p.Z + 1, mat.R, mat.G, mat.B);
@@ -600,12 +608,17 @@ public static class ChunkMesher
             if (cut.Front is { } front)
             {
                 // Where a wall runs on through an upright cut, its end is a slice like all the others.
-                Vector3 Side(Int3 q, Axis axis, float shown) => new Vector3(mat.R, mat.G, mat.B) * (shown == 0f && front.Across != axis && HasWall(q, axis) ? CutCapShade : 1f);
-                if (za < height) Face(PosX, Side(p, Axis.Z, za));
-                if (zb < height) Face(NegX, Side(west, Axis.Z, zb));
-                if (xa < height) Face(PosZ, Side(p, Axis.X, xa));
-                if (xb < height) Face(NegZ, Side(north, Axis.X, xb));
-                void Face(int f, Vector3 c) => BoxFace(f, x0, p.Y, z0, x1, top, z1, c.X, c.Y, c.Z);
+                bool Sliced(Int3 q, Axis axis, float shown) => shown == 0f && front.Across != axis && HasWall(q, axis);
+                if (za < height) Face(PosX, Sliced(p, Axis.Z, za));
+                if (zb < height) Face(NegX, Sliced(west, Axis.Z, zb));
+                if (xa < height) Face(PosZ, Sliced(p, Axis.X, xa));
+                if (xb < height) Face(NegZ, Sliced(north, Axis.X, xb));
+                void Face(int f, bool slice)
+                {
+                    if (slice) mesh.Slices.Add(mesh.VertexCount);
+                    float c = slice ? CutCapShade : 1f;
+                    BoxFace(f, x0, p.Y, z0, x1, top, z1, mat.R * c, mat.G * c, mat.B * c);
+                }
             }
             else
             {
@@ -646,6 +659,7 @@ public static class ChunkMesher
                 bool continues = world.Materials.Closes(world.GetFace(p + Dirs[f], Axis.Y));
                 if (continues && Visible(p + Dirs[f])) continue;
                 float k = continues ? CutCapShade : 0.8f;
+                if (continues && InSection(p + Dirs[f])) mesh.Slices.Add(mesh.VertexCount);
                 BoxFace(f, p.X, y0, p.Z, p.X + 1, y1, p.Z + 1, mat.R * k, mat.G * k, mat.B * k);
             }
         }
