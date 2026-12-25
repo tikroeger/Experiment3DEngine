@@ -262,6 +262,37 @@ public class MoverFollowUpTests
         if (!work) Assert.Equal(goal, a.Cell);
         Assert.True(a.Cell.X >= 8);
     }
+
+    // ---- the place on the deck that is foretold ----
+
+    /// <summary>A deck of three cells in a row, whose middle one nobody enters, or only if they must: whoever gets on stays on this side of it, and the preview knows.</summary>
+    [Theory]
+    [InlineData(float.PositiveInfinity, false)]
+    [InlineData(float.PositiveInfinity, true)]
+    [InlineData(50f, false)]
+    [InlineData(0f, false)]
+    [InlineData(0f, true)]
+    public void ThePreviewNamesThePlaceOnTheDeckThatIsTaken(float cost, bool away)
+    {
+        var w = Floor();
+        w.SetSolidBox(new(8, 5, 0), new(20, 5, 20), w.Materials.Id("stone"));
+        var sim = new Simulation(w);
+        var lift = sim.Movers.Add(new MoverSpec("lift", MoverBody.Platform(3, 1, w.Materials.Id("wood")),
+            new MoverPoint[] { new(new(5, 1, 2), "down"), new(new(5, 6, 2), "up") }))!;
+        w.WayCost = (_, c) => c == new Int3(6, 1, 2) ? cost : 0;
+        var a = sim.Spawn("a", new(2, 1, 2));
+        if (away)
+        {
+            Assert.True(sim.Movers.GoTo(lift, "up"));
+            Until(sim, () => lift.InGrid && lift.At == 1);
+        }
+        Assert.True(sim.PreviewMove(a, new(12, 6, 2), out var route));
+        var then = route!.Ride!.Then!;
+        Assert.True(sim.OrderMove(a, new(12, 6, 2)));
+        Until(sim, () => sim.Movers.TripOf(a)?.Stage == TripStage.Riding && a.Path == null);
+        Assert.Equal(cost > 0 ? new Int3(0, 0, 0) : new Int3(2, 0, 0), a.Cell - lift.Origin);
+        Assert.Equal(new Int3(5, 6, 2) + (a.Cell - lift.Origin), then.Cells[0]);
+    }
 }
 
 internal static class MoverFollowUpOrders

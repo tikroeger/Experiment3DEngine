@@ -348,7 +348,7 @@ public sealed partial class MoverSim
                 }
                 if (t.Again > 0 && --t.Again > 0 && t.Waited % HeldUpWait != 0) return true;
                 bool toWork = t.Job != null;
-                var path = PlaceOnDeck(m, agent, out bool full, out bool shunned);
+                var path = PlaceOnDeck(m, agent, agent.Cell, out bool full, out bool shunned);
                 // As at any door: what the game's terms have done with the agent holds, and if it is to get on here all the same, so does the answer.
                 if (!agent.Present || agent.Path != null || (agent.Work is { Away: true }) != toWork || (agent.Work != null && !toWork) || agent.Cell != t.Landing || Get(t.Mover) != m) return true;
                 if (!_trips.TryGetValue(agent.Id, out var now) || (now.Goal, now.Mover, now.From, now.To, now.Landing) != (t.Goal, t.Mover, t.From, t.To, t.Landing)) return true;
@@ -482,7 +482,8 @@ public sealed partial class MoverSim
     /// The way onto the deck, to the place farthest in that nobody has taken, and none the agent knows to be dangerous if there is another. Null
     /// if it is full, or if there is room but no way to it, or only where the agent never goes (<paramref name="shunsAll"/>).
     /// </summary>
-    private List<Int3>? PlaceOnDeck(Mover m, Agent agent, out bool full, out bool shunsAll)
+    /// <param name="from">The cell beside the deck it gets on from.</param>
+    private List<Int3>? PlaceOnDeck(Mover m, Agent agent, Int3 from, out bool full, out bool shunsAll)
     {
         var o = m.Origin;
         var free = new List<(float Danger, int Far, Int3 Cell)>();
@@ -495,22 +496,22 @@ public sealed partial class MoverSim
             foreach (var a in _sim.Agents)
                 taken |= a != agent && !a.TakenOut && (a.Cell == c || (a.Path is { } p && p[^1] == c));
             float danger = 0;
-            if (World.WayCost is { } ways && !Ways.Enters(ways, agent, agent.Cell, c, isGoal: false, ref danger)) shunned = true;
+            if (World.WayCost is { } ways && !Ways.Enters(ways, agent, from, c, isGoal: false, ref danger)) shunned = true;
             else if (taken) occupied = true;
-            else free.Add((danger, Math.Abs(c.X - agent.Cell.X) + Math.Abs(c.Z - agent.Cell.Z) + 4 * Math.Abs(c.Y - agent.Cell.Y), c));
+            else free.Add((danger, Math.Abs(c.X - from.X) + Math.Abs(c.Z - from.Z) + 4 * Math.Abs(c.Y - from.Y), c));
         }
         shunsAll = shunned && !occupied && free.Count == 0;
         // Farthest first on the agent's own level, so that the entrance stays free. Not onto the roof.
         free.Sort((a, b) =>
         {
-            bool la = Math.Abs(a.Cell.Y - agent.Cell.Y) <= 1, lb = Math.Abs(b.Cell.Y - agent.Cell.Y) <= 1;
+            bool la = Math.Abs(a.Cell.Y - from.Y) <= 1, lb = Math.Abs(b.Cell.Y - from.Y) <= 1;
             if (la != lb) return la ? -1 : 1;
             if (a.Danger != b.Danger) return a.Danger.CompareTo(b.Danger);
             return a.Far != b.Far ? b.Far.CompareTo(a.Far) : Compare(a.Cell, b.Cell);
         });
-        full = (occupied || !shunned) && !free.Exists(f => Math.Abs(f.Cell.Y - agent.Cell.Y) <= 1);
+        full = (occupied || !shunned) && !free.Exists(f => Math.Abs(f.Cell.Y - from.Y) <= 1);
         for (int i = 0; i < free.Count && i < 8; i++)
-            if (Nav.FindPath(World, agent.Cell, free[i].Cell, 400, wadeBonus: agent.WadeBonus, mover: agent) is { } path && path.TrueForAll(c => c == agent.Cell || m.DeckSet.Contains(c - o)))
+            if (Nav.FindPath(World, from, free[i].Cell, 400, wadeBonus: agent.WadeBonus, mover: agent) is { } path && path.TrueForAll(c => c == from || m.DeckSet.Contains(c - o)))
                 return path;
         return null;
     }

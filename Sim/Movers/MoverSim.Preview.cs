@@ -111,10 +111,13 @@ public sealed partial class MoverSim
     /// <summary>Where <see cref="PlaceOnDeck"/> would send the agent once the mover is there, and how long it walks to it. Null if it is full.</summary>
     private (Int3 Place, double Seconds)? PlaceAhead(Mover m, Int3 at, Int3 landing, Agent agent)
     {
+        // Where cells are dear or forbidden, the way to a place counts as well. With the mover there it is looked for as it will be then.
+        if (World.WayCost != null && m.InGrid && m.Origin == at)
+            return PlaceOnDeck(m, agent, landing, out _, out _) is { } path ? (path[^1] - at, _sim.WalkingTimeFrom(agent, path)) : null;
         (Int3 Place, double Seconds)? best = null;
         int most = -1;
         float least = 0;
-        foreach (var (k, way) in WayOnDeck(m, at, landing, agent))
+        foreach (var (k, way) in WayOnDeck(m, at, landing, agent, gettingOn: true))
         {
             if (m.Agents.Exists(t => t.Offset == k && t.Id != agent.Id)) continue;
             var c = at + k;
@@ -130,9 +133,9 @@ public sealed partial class MoverSim
 
     /// <summary>
     /// From a cell beside a stop to every cell of the deck, by offset: the time and the cell one comes
-    /// from. What stands or lies on the deck counts while the mover is at some stop, where the world has it.
+    /// from. Getting on, never through a cell that the agent does not enter. What stands or lies on the deck counts while the mover is at some stop, where the world has it.
     /// </summary>
-    private Dictionary<Int3, (double Seconds, Int3? Before)> WayOnDeck(Mover m, Int3 at, Int3 outside, Agent agent)
+    private Dictionary<Int3, (double Seconds, Int3? Before)> WayOnDeck(Mover m, Int3 at, Int3 outside, Agent agent, bool gettingOn = false)
     {
         var o = m.Origin;
         var found = new Dictionary<Int3, (double Seconds, Int3? Before)>();
@@ -159,6 +162,8 @@ public sealed partial class MoverSim
                     var (p, q) = (a + new Int3(dx, 0, 0), a + new Int3(0, 0, dz));
                     if (dy != 0 || !Stand(p) || !Stand(q) || !Open(a, p) || !Open(a, q) || !Open(p, b) || !Open(q, b)) continue;
                 }
+                float danger = 0;
+                if (gettingOn && World.WayCost is { } ways && !Ways.Enters(ways, agent, at + a, at + b, isGoal: false, ref danger)) continue;
                 double high = Feet(b) - Feet(a);
                 double total = seconds + Math.Sqrt(dx * dx + dz * dz + high * high) * (m.InGrid ? Nav.MoveCost(World, o + b) : 1) / agent.Speed;
                 if (found.TryGetValue(b, out var old) && old.Seconds <= total) continue;
