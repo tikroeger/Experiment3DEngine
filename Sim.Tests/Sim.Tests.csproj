@@ -35,6 +35,7 @@
     <Compile Include="..\Game\Audio\MachineVoice.cs" Link="Audio\MachineVoice.cs" />
     <Compile Include="..\Game\Audio\SoundHall.cs" Link="Audio\SoundHall.cs" />
     <Compile Include="..\Game\Audio\ListenTest.cs" Link="Audio\ListenTest.cs" />
+    <Compile Include="..\Game\Audio\PlantVoices.cs" Link="Audio\PlantVoices.cs" />
     <EmbeddedResource Include="..\Game\sounds\*.json" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 
