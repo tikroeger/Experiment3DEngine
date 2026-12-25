@@ -166,9 +166,10 @@ public sealed partial class SteamGame
         // Before the needle: an engine that drinks and does not help is often the reason why it is low.
         if (Rests() is { } old)
             return new("Let the old engine rest", "The new one turns the shaft alone, and makes two thirds more of the steam. Shut the throttle of the old one."
-                + (Of(SteamDefs.Heater).Any() ? " The heater on top of it then has nothing to warm with: it only helps while the old engine runs." : ""), old.Cell, () => SetOpening(old, 0), Act: "Shut its throttle");
+                + (Of(SteamDefs.Heater).Any() ? " The heater on top of it then has nothing to warm with: take it down, and its price comes back." : ""), old.Cell, () => SetOpening(old, 0), Act: "Shut its throttle");
         if (open && pressure < SinkingNeedle) return LowNeedle();
-        var shop = Level.Sets.Where(s => IsOpen(s) && !IsBuilt(s)).ToList();
+        bool rests = Of(SteamDefs.NewEngine).Any(m => !m.Broken) && Of(SteamDefs.SmallEngine).All(m => OpeningAsked(m.Entity!) == 0); // then a heater has nothing to warm with
+        var shop = Level.Sets.Where(s => IsOpen(s) && !IsBuilt(s) && !(rests && s.Name == "heater")).ToList();
         long due = DueTonight, spare = (Purse.Cents - due + Overdraft) / 100;
         var pays = shop.Where(s => CostOf(s) <= Math.Min(Purse.Free, spare)).ToList();
         if (pays.Count > 0)

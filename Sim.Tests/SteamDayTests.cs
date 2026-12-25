@@ -425,6 +425,30 @@ public class SteamDayTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void WithTwoTheYardIsTheSecondOnesAndThePlatformTheFirstOnes()
+    {
+        var game = Busy();
+        Assert.True(game.Hire().IsNone);
+        foreach (var regulator in game.Of("regulator").ToList()) game.Sim.Machines.Switch(regulator.Entity!, false);
+        var (ada, emil) = (game.Sim.Agents.Single(a => a.Name == SteamGame.Stoker), game.Sim.Agents.Single(a => a.Name == SteamGame.Helper));
+        using var file = new MemoryStream();
+        long ash = 0, carried = 0;
+        for (int i = 0; i < 60 * 240; i++)
+        {
+            if (i % (60 * 20) == 0) foreach (string thing in new[] { "main", "engine", "pump" }) game.SetOpening(game.Find(thing)!, i / 1200 % 2 == 0 ? 750 : 1000);
+            game.Step();
+            if (i < 60 * 15) continue; // whatever was begun before
+            Assert.True(ada.Cell.Y >= 3, $"Ada is down at {ada.Cell} after {i / 60} s, {ada.Job}");
+            Assert.True(emil.Cell.Y <= 2, $"Emil is up at {emil.Cell} after {i / 60} s, {emil.Job}");
+            long now = game.Sim.Machines.CountOf(game.Find("ashes")!, game.World.EntityDefs["ash"]);
+            if (now > ash) carried += now - ash;
+            ash = now;
+        }
+        Assert.True(carried > 0, "nobody has carried ash");
+        Assert.True(game.Errands.Count <= 1);
+    }
+
+    [Fact]
     public void TheCockIsNotOpenedWhenThereIsWaterEnough()
     {
         var game = new SteamGame();

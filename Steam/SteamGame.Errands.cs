@@ -68,7 +68,7 @@ public sealed partial class SteamGame
     /// <summary>Whoever is at this errand just now.</summary>
     private Agent? IsAt(Errand errand) => Sim.Agents.FirstOrDefault(a => a.Job is { } job && job.Target.Entity?.Id == errand.Thing && (errand.Fault == "" ? job.Name == TurnJob : job.Name == JobNames.Mend && job.Data.AsText == errand.Fault));
 
-    /// <summary>Ten times a second: strikes out what is done, and sends whoever is free to what is next, the nearest first.</summary>
+    /// <summary>Ten times a second: strikes out what is done, and sends whoever it belongs to to what is next.</summary>
     private void RunErrands()
     {
         _errands.RemoveAll(e => Sim.Entities.Get(e.Thing) is not { Alive: true } thing || Sim.Machines.Of(thing) is not { Broken: false, Node: { } node } m
@@ -79,16 +79,11 @@ public sealed partial class SteamGame
             var thing = Sim.Entities.Get(errand.Thing)!;
             // Nobody stands and waits for a pipe to empty: that one is gone to when it can be done.
             if (errand.Fault != "" && WhyNotCare(thing, Sim.Machines.Faults.DefOf(errand.Fault)!) is { IsNone: false }) continue;
-            var free = _workers.Select(w => Sim.Agents.FirstOrDefault(a => a.Id == w.Agent)).Where(a => a != null && a.Job?.Name is not (TurnJob or JobNames.Mend))
-                .OrderBy(a => Far(a!.Cell, thing.Cell)).FirstOrDefault();
-            if (free == null) return;
+            if (HandFor(thing) is not { } free || free.Job?.Name is TurnJob or JobNames.Mend) continue;
             var sent = errand.Fault == "" ? Sim.OrderWork(free, TurnJob, thing, data: errand.Opening) : Sim.OrderWork(free, JobNames.Mend, thing, data: errand.Fault);
             if (sent.Accepted) continue;
             _errands.Remove(errand);
             Say($"{free.Name} does not get to the {SteamDefs.Title(thing.Def.Name)}.", thing.Cell, true);
         }
-
-        // A stair counts for more than it looks.
-        static int Far(Int3 a, Int3 b) => Math.Abs(a.X - b.X) + Math.Abs(a.Z - b.Z) + 6 * Math.Abs(a.Y - b.Y);
     }
 }
