@@ -38,9 +38,15 @@ public sealed partial class BrigadeGame
             if (free.Count == 0) free = Bearable(s.Flat, c => RoomAt(c) != null);
             bool fled = free.Count == 0;
             if (fled) free = Bearable(s.Flat[..2] + ".stairwell", c => c.Y == World.Zones[s.Flat].Bounds.Min.Y);
-            if (free.Count == 0) continue;
-            var agent = Sim.Spawn(s.Name, free[dice.Next(free.Count)]);
-            var p = new Person(this, agent.Id, s.Name, s.Kind) { Flat = s.Flat, Family = Setup.Families[s.Flat], State = s.Awake || fled ? PersonState.Up : PersonState.Asleep };
+            // And if there is nowhere to be any more, they have run out by themselves and stand with the others. Nobody is left
+            // out: a save is loaded into a house that does not burn, and has to find the same people there.
+            bool ran = free.Count == 0;
+            var agent = Sim.Spawn(s.Name, ran ? MeetingPlace(_people.Count) : free[dice.Next(free.Count)]);
+            var p = new Person(this, agent.Id, s.Name, s.Kind)
+            {
+                Flat = s.Flat, Family = Setup.Families[s.Flat], Found = ran,
+                State = ran ? PersonState.Safe : s.Awake || fled ? PersonState.Up : PersonState.Asleep,
+            };
             _people.Add(p);
             SetUpBody(p);
         }
@@ -149,9 +155,10 @@ public sealed partial class BrigadeGame
             Tell($"{p.FullName}: \"{(o.Kind == PersonKind.Child ? "The child is" : $"{o.Name} is")} still in there! {Capital(PlaceLabel(o.Cell))}\"", o.Cell, bad: true);
         }
         // Over to the others, at the far end of the street.
-        var place = new Int3(Pump.X + 7 + p.Id % 4, 1, Pump.Z + 3 + p.Id / 4 % 4);
-        p.Path = FindWay(p, Nav.SnapToStandable(World, place, 3) ?? Pump) ?? new();
+        p.Path = FindWay(p, MeetingPlace(p.Id)) ?? new();
     }
+
+    private Int3 MeetingPlace(int id) => Nav.SnapToStandable(World, new Int3(Pump.X + 7 + id % 4, 1, Pump.Z + 3 + id / 4 % 4), 3) ?? Pump;
 
     /// <summary>Whoever is carried out is laid down a few steps from the house.</summary>
     private void Deliver(Person carrier)

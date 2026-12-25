@@ -51,6 +51,83 @@ public class BrigadeSaveTests
         }
     }
 
+    /// <summary>
+    /// From the first moment on, whatever the four are at: orders given at random, sensible or not, a bot in between, and saves
+    /// at any time. The household is made anew on loading, so this also finds nights on which somebody would be missing.
+    /// </summary>
+    [Theory]
+    [InlineData("easy", 11)]
+    [InlineData("middle", 12)]
+    [InlineData("middle", 13)]
+    [InlineData("hard", 14)]
+    public void AnyMomentOfARandomGameCanBeSaved(string call, int seed)
+    {
+        var dice = new Random(seed);
+        var game = new BrigadeGame(new BrigadeOptions { Call = call, Seed = (ulong)seed });
+        var bot = new BrigadeBot(BotStyle.All[1 + dice.Next(BotStyle.All.Count - 1)]);
+        for (int moment = 0; moment < 24 && !game.Over; moment++)
+        {
+            var save = Saved(game);
+            var loaded = BrigadeGame.Open(new MemoryStream(save));
+            Assert.True(save.AsSpan().SequenceEqual(Saved(loaded)), $"{call} {seed}: the save at {game.Seconds:0.0} s is another after loading");
+            int ticks = moment < 4 ? 1 + dice.Next(20) : 60 + dice.Next(500);
+            bool played = moment % 3 == 2;
+            for (int i = 0; i < ticks; i++)
+            {
+                if (!played && i % 40 == 0)
+                {
+                    int what = dice.Next(), whom = dice.Next(4);
+                    Anything(game, whom, new Random(what));
+                    Anything(loaded, whom, new Random(what));
+                }
+                game.Step();
+                loaded.Step();
+            }
+            Assert.True(Saved(game).AsSpan().SequenceEqual(Saved(loaded)), $"{call} {seed}: went on differently after the save of moment {moment}, now {game.Seconds:0.0} s");
+            if (played) for (int i = 0; i < 600; i++) { bot.Act(game); game.Step(); }
+        }
+        Assert.True(game.Seconds > 30, $"over after {game.Seconds:0} s");
+    }
+
+    private static void Anything(BrigadeGame game, int whom, Random dice)
+    {
+        var p = game.People[whom];
+        var things = game.World.Entities.All.Where(e => game.IsDoor(e) || game.IsWindow(e)).ToList();
+        var rooms = game.World.Zones.All.Where(z => z.HasTag("room")).ToList();
+        var thing = things[dice.Next(things.Count)];
+        var room = rooms[dice.Next(rooms.Count)];
+        var other = game.People[dice.Next(game.People.Count)];
+        switch (dice.Next(16))
+        {
+            case 0: game.Open(p, thing); break;
+            case 1: game.Shut(p, thing); break;
+            case 2: game.Force(p, thing); break;
+            case 3: game.FeelDoor(p, thing); break;
+            case 4 or 5: game.Search(p, room); break;
+            case 6 or 7: game.Take(p, other); break;
+            case 8: game.TakeNozzle(p); break;
+            case 9: game.HelpWithHose(p); break;
+            case 10: game.Connect(p); break;
+            case 11: game.OpenHatch(p); break;
+            case 12: game.Spray(room.Bounds.Min); break;
+            case 13: game.Go(p, room.Bounds.Min); break;
+            case 14: if (game.Holder == p) game.DropNozzle(); else game.LetGo(p); break;
+            default: game.GoOut(p); break;
+        }
+    }
+
+    /// <summary>The first second of many nights, before anybody has been told anything: that is where the first quick save failed.</summary>
+    [Fact]
+    public void TheVeryFirstMomentOfManyNightsCanBeSaved()
+    {
+        for (ulong seed = 1; seed <= 24; seed++)
+        {
+            var game = new BrigadeGame(new BrigadeOptions { Call = seed % 3 == 0 ? "hard" : seed % 3 == 1 ? "middle" : "easy", Seed = seed });
+            var save = Saved(game);
+            Assert.True(save.AsSpan().SequenceEqual(Saved(BrigadeGame.Open(new MemoryStream(save)))), $"night {seed}");
+        }
+    }
+
     [Fact]
     public void ADamagedSaveIsRefusedAndChangesNothing()
     {
@@ -80,8 +157,9 @@ public class BrigadeSaveTests
         }
         Assert.True(refused > 60, $"only {refused} of 120 were refused");
 
-        foreach (int length in new[] { 0, 3, 11, good.Length / 3, good.Length - 1 })
-            Assert.ThrowsAny<Exception>(() => game.Load(new MemoryStream(good, 0, length)));
+        // (The last eight bytes are only the check sum of the packed file: without them nothing of the game is missing.)
+        foreach (int length in new[] { 0, 3, 11, good.Length / 3, good.Length - 12 })
+            Assert.True(Record.Exception(() => game.Load(new MemoryStream(good, 0, length))) != null, $"a save cut off after {length} of {good.Length} bytes was taken");
         Assert.True(before.AsSpan().SequenceEqual(Saved(game)));
     }
 

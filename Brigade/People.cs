@@ -76,7 +76,7 @@ public sealed class Person
     public Int3 Cell => Agent.Cell;
 
     public PersonState State { get; internal set; }
-    public PersonTask Task { get; internal set; }
+    public PersonTask Task { get; internal set; } = PersonTask.None; // not default: its zone would be null
     /// <summary>The way still to go, the next cell first.</summary>
     public IReadOnlyList<Int3> Way => Path;
     internal List<Int3> Path = new();
