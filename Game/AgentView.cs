@@ -154,7 +154,7 @@ public partial class AgentView : Node3D
 
         _figure.ReachTo = ReachPoint();
         _figure.Climbing = OnRungs || _world != null && Agent.InClimb == null && HangsOnLadder();
-        _figure.Crawling = _world != null && Agent.Crawl != null && Agent.Spirit == null && Nav.IsCrawlway(_world, Agent.Cell);
+        _figure.Crawling = _world != null && Agent.Crawl != null && Agent.Body == null && Nav.IsCrawlway(_world, Agent.Cell);
 
         // The steps follow the movement on screen, but not a jump to somewhere else.
         float moved = new Vector2(Position.X - before.X, Position.Z - before.Z).Length();
