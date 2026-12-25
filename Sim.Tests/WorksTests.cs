@@ -100,6 +100,64 @@ public class WorksTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>Three cylinders built in a row as a player would, turned to every side: one shaft through all of them, and the steam from one to the next and nowhere past it.</summary>
+    [Fact]
+    public void ThreeCylindersInARowAreOneEngine()
+    {
+        for (int rotation = 0; rotation < 4; rotation++)
+        {
+            var sim = PlantBuildTests.Yard();
+            PlantMachines.AddTo(sim, works: true);
+            sim.Building.Funds = null;
+            var nets = sim.Networks;
+            ushort shaft = nets.Catalog.KindId("shaft"), pipe = nets.Catalog.KindId("steam_pipe");
+            var row = new List<NetworkNode>();
+            var along = Turned(new(1, 0, 0), rotation);
+            var start = new Int3(12, 1, 12);
+            BuildConnection[] Of(string name, Int3 cell) => sim.Building.Connections(name, cell, rotation).ToArray();
+            void Lay(string what, params Int3[] cells) { foreach (var c in cells) Assert.True(sim.Building.Build(new BuildOrder(new BuildItem(what, c))).Ok, $"{what} at {c}"); }
+
+            Int3? exhaust = null, end = null;
+            foreach (string name in new[] { "high_cylinder", "middle_cylinder", "low_cylinder" })
+            {
+                // Where its corner has to be for its shaft to go on from the piece laid last.
+                var corner = start;
+                if (end is { } e) corner = start + (e - Of(name, start).Where(c => c.Medium == "rotation").Select(c => c.Beyond).OrderBy(b => Along(b)).First());
+                var joints = Of(name, corner);
+                Assert.Equal(2, joints.Count(c => c.Medium == "rotation"));
+                var engine = PlantBuildTests.Put(sim, name, corner, rotation);
+                row.Add(sim.Machines.Of(engine)!.Node!);
+                var steam = joints.Where(c => c.Medium == "steam").OrderBy(c => Along(c.Beyond)).ToArray();
+                Assert.Equal(2, steam.Length);
+                // From the top of the one before: over its end, and down to the side of this one.
+                if (exhaust is { } from)
+                {
+                    var over = steam[0].Beyond with { Y = from.Y };
+                    Lay("steam_pipe", from, over);
+                    for (int y = from.Y - 1; y >= steam[0].Beyond.Y; y--) Lay("steam_pipe", over with { Y = y });
+                }
+                else Lay("steam_pipe", steam[0].Beyond);
+                exhaust = steam[1].Beyond;
+                end = joints.Where(c => c.Medium == "rotation").Select(c => c.Beyond).OrderBy(b => Along(b)).Last();
+                Lay("shaft", end.Value);
+            }
+            Lay("steam_pipe", exhaust!.Value);
+            Assert.Single(row.Select(n => nets.NetworkAt(n.Cell + n.Def.Ports[1].Offset, shaft)).Distinct());
+            int[] steamNets = row.SelectMany(n => new[] { 0, 2 }.Select(p => nets.NetworkAt(n.Cell + n.Def.Ports[p].Offset, pipe))).ToArray();
+            Assert.DoesNotContain(-1, steamNets);
+            Assert.Equal((steamNets[1], steamNets[3]), (steamNets[2], steamNets[4]));
+            Assert.Equal(4, steamNets.Distinct().Count());
+
+            int Along(Int3 c) => c.X * along.X + c.Z * along.Z;
+        }
+
+        static Int3 Turned(Int3 o, int turns)
+        {
+            for (int i = 0; i < turns; i++) o = Turning.Cell(o, new(1, 1, 1), 1);
+            return o;
+        }
+    }
+
     /// <summary>The crankshaft lies across a cylinder that lies: the shaft leaves at the side, however the engine is turned, and never in line with the piston.</summary>
     [Theory]
     [InlineData("slide_engine", 1, 1)] [InlineData("mill_engine", 3, 2)]

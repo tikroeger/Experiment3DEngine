@@ -527,6 +527,10 @@ Taken on 2026-12-24:
 - **Scale:** up to 128 × 128 × 32 cells.
 - **Working mode:** the foundation is built by AI; the human directs and playtests. No investment in hand-authoring tools beyond the debug editor.
 
+Taken on 2026-12-25:
+
+- **Height:** every game makes real use of it, not only the steam plant. A level says what its height is for, so that going up or down is a decision in play and not scenery. What there is for it: floors, stairs, ladders, gratings, crawling and work places at a height (sections 4, 9 and 30), and a building cut open upright to look into it.
+
 ## 17. Open questions
 
 1. **Occluding walls.** Indoors, the thin walls of the building the leader is in drop to knee height (key V switches back to full walls); other buildings and fences keep their walls. Open point: whether only the walls facing the camera should drop.
@@ -1451,7 +1455,7 @@ Measured, as work for a unit of steam with a good vacuum:
 | with a `middle_cylinder` | 14 bar | 4.6 | hardly better than two at 9 bar |
 | `great_turbine` | 14 bar | 5.8 | 3.0 without a vacuum; a minute to get going |
 
-A cylinder that lies has its crankshaft across it: as machines, `slide_engine` and `mill_engine` turn a shaft at their side, along Z, and not in line with the piston. The three cylinders stand in a row on one shaft and hand on along X.
+A cylinder that lies has its crankshaft across it: as machines, `slide_engine` and `mill_engine` turn a shaft at their side, along Z, and not in line with the piston. The three cylinders stand in a row over one crankshaft along X, which runs through below each of them; steam comes in at the left above the shaft and leaves at the top over the last cell. Put one piece of shaft between two of them, and the pipe goes from the top of the one over the gap and down into the next. End to end there is no room for it.
 
 The `fast_engine` is no thriftier than a slide engine, but there in three seconds: for lamps that all want light at once.
 

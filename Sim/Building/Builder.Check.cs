@@ -410,6 +410,7 @@ public sealed partial class Builder
             foreach (var (side, way, back) in Ways)
             {
                 if ((sides & side) == 0) continue;
+                if (machine.Connections.Any(o => o.Kind == c.Kind && item.Cell + Turning.Cell(o.Cell, size, item.Rotation) == cell + way)) continue; // its own next piece
                 bool joined = _sim.Networks.TryGetSegment(cell + way, kind, out var pipe) ? !pipe.Closed && (pipe.Sides & back) != 0
                     : along.Pipes.TryGetValue((cell + way, _sim.Networks.Catalog.RootOf(kind)), out var planned) && (planned & back) != 0;
                 list.Add(new BuildConnection(c.Kind, cell, side, joined, role, medium, cell + way));
