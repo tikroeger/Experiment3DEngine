@@ -68,7 +68,7 @@ public sealed partial class Simulation
             LampNews(what, e, key);
             if (what != World.Event.State || key == StateKeys.On) RefreshEffects(e);
         };
-        store.Reset += () =>
+        store.ResetNow += () =>
         {
             var before = _effects.Values.ToList();
             _effects.Clear();

@@ -48,7 +48,7 @@ public sealed class SightSim
         {
             if (what is World.Event.Added or World.Event.Removed || what == World.Event.State && key == Scenarios.Scenario.EntityNameKey) _named++;
         };
-        sim.World.Entities.Reset += () => _named++;
+        sim.World.Entities.ResetNow += () => _named++;
         sim.World.Reloaded += () => Restore(null);
         sim.World.AttachOptionalState(StateKey, StateVersion, Save, (r, version) =>
         {

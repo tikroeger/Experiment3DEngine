@@ -36,7 +36,7 @@ public sealed class SpiritSim
             }
             else if (e.Get(StateKeys.Ward).AsText.Length > 0 || e.Get(StateKeys.Mirror).AsBool) _known = false;
         };
-        store.Reset += () => _known = false;
+        store.ResetNow += () => _known = false;
         sim.World.Reloaded += () =>
         {
             foreach (var a in sim.AgentList) a.Spirit = null;
