@@ -366,6 +366,17 @@ public sealed partial class NetworkSim
         return (int)((long)want * Math.Max(0, reading - port.From) / (port.Full - port.From));
     }
 
+    /// <summary>
+    /// What <see cref="Share"/> rounds off where that is less than one a step: one unit every so many steps, by the count of the steps. For customers, who gather nothing: on a
+    /// shaft that only just turns fast enough they get a little, not nothing.
+    /// </summary>
+    private int NowAndThen(int want, int reading, NetworkPortDef port)
+    {
+        long over = reading - port.From, of = port.Full - port.From;
+        if (want <= 0 || over <= 0 || of <= 0) return 0;
+        return (int)((Int128)Tick * want * over / of - (Int128)(Tick - 1) * want * over / of);
+    }
+
     /// <summary>One network with a substance: machines push in, then machines draw.</summary>
     private void SolveFluid(Net net)
     {
@@ -482,7 +493,9 @@ public sealed partial class NetworkSim
             var (node, p) = (_order[i].Node, _order[i].Port);
             int want = Room(node, p);
             demand += want;
-            asked += _want[i] = speed < node.Ports[p].From ? 0 : Share(want, speed, node.Ports[p]);
+            int share = speed < node.Ports[p].From ? 0 : Share(want, speed, node.Ports[p]);
+            if (share == 0 && node.Def.OnDemand) share = NowAndThen(want, speed, node.Ports[p]);
+            asked += _want[i] = share;
         }
         long given = Math.Min(asked, net.Content);
         if (kind.Capacity > 0) given = Math.Min(given, kind.Capacity);

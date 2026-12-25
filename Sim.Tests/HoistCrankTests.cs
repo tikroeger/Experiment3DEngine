@@ -189,9 +189,11 @@ public class HoistCrankTests
         var (motor, winch) = Shaft(sim, "w");
         Run(sim, 120);
         var a = sim.Spawn("a", new(3, 1, 9));
-        Assert.Equal(Reason.NothingToDo, sim.ActionOn(a, crank, HoistSim.CrankVerb).Refusal);
+        // While it rests nobody knows yet whether the shaft will do it.
+        Assert.Equal(Reason.None, sim.ActionOn(a, crank, HoistSim.CrankVerb).Refusal);
         sim.Movers.GoTo(h.Mover, "up");
         Until(sim, () => h.Mover.Y > 2);
+        Assert.Equal(Reason.NothingToDo, sim.ActionOn(a, crank, HoistSim.CrankVerb).Refusal);
         motor.Enabled = false;
         Run(sim, 1200);
         Assert.Equal(HoistState.NoPower, sim.Hoists.StateOf(h));

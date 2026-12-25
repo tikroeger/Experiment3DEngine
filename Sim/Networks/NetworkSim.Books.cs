@@ -168,11 +168,13 @@ public sealed partial class NetworkSim
     /// As <see cref="Reading"/>, but for a wire whether anything feeds it, 1000 or 0, also while nobody asks and however little is left over for one more. It goes by what
     /// the machines did on the last step and what is in them, which is saved, and foresees nothing: a dynamo that has stood still for long counts until what is left in its outlet is drawn.
     /// </summary>
-    /// <param name="every">Of a wire: how many steps the slowest of those that feed it takes from one cycle to the next. In between it may seem that there is nothing.</param>
-    /// <param name="most">The same of all machines on it that are switched on and open, whether they feed it just now or not; 0 if there are none.</param>
-    internal int SupplyAt(NetworkNode node, int port, out int every, out int most)
+    /// <param name="every">
+    /// Of a wire: how many steps the slowest machine on it that is switched on and open takes from one cycle to the next, whether it feeds it just now or not; 0 if there
+    /// is none. In between it may seem that there is nothing.
+    /// </param>
+    internal int SupplyAt(NetworkNode node, int port, out int every)
     {
-        (every, most) = (1, 0);
+        every = 0;
         Settle();
         if (_orderDirty) RebuildOrder();
         if (node.Segs[port] < 0 || _segs[node.Segs[port]] is not { } seg) return 0;
@@ -182,11 +184,8 @@ public sealed partial class NetworkSim
         {
             var (feeds, p) = (_order[i].Node, _order[i].Port);
             if (!feeds.Enabled) continue;
-            int steps = i < wire.StoStart ? StepsForOne(feeds) : 0;
-            most = Math.Max(most, steps);
-            if (feeds.Levels[p] == 0 && (i >= wire.StoStart || feeds.LastCycles == 0)) continue;
-            fed = true;
-            every = Math.Max(every, steps);
+            if (i < wire.StoStart) every = Math.Max(every, StepsForOne(feeds));
+            fed |= feeds.Levels[p] > 0 || i < wire.StoStart && feeds.LastCycles > 0;
         }
         return fed ? 1000 : 0;
     }

@@ -264,6 +264,8 @@ public static class LevelMovers
                 made.Add((o, first));
             }
             CheckStops(level, o, Hoist, first!.Points);
+            if (spec.Crank == 0 && level.Objects.FirstOrDefault(x => x.Data.Ref(Hoist) == name && sim.World.EntityDefs.TryGet(x.Type, out var def) && def!.Verb(HoistSim.CrankVerb) != null) is { } idle)
+                throw Wrong(idle, $"the hoist '{name}' has no crank= that it could turn, as in crank=true");
             try { sim.Hoists.Add(spec); }
             catch (ArgumentException e) { throw Wrong(o, e.Message); }
         }
