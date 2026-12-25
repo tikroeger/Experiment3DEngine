@@ -1,3 +1,4 @@
+using System;
 using Godot;
 using Sim;
 
@@ -14,6 +15,14 @@ public partial class AgentView : Node3D
     private World? _world;
 
     public Agent Agent { get; private set; } = null!;
+
+    /// <summary>
+    /// The lift, platform or vehicle an agent is on, see <see cref="MoverView.Under"/>. The figure goes with it exactly and
+    /// only its own steps are eased, so that the feet stay on the deck. Null if the game has none.
+    /// </summary>
+    public Func<Agent, Mover?>? Carrier { get; set; }
+    private Mover? _carrier;
+    private Vector3 _carrierAt;
 
     public bool Selected
     {
@@ -108,6 +117,10 @@ public partial class AgentView : Node3D
     {
         // The sim moves in fixed ticks; ease towards it so motion is smooth at any frame rate.
         float dt = (float)delta;
+        var carrier = Carrier?.Invoke(Agent);
+        var carrierAt = carrier == null ? default : new Vector3((float)carrier.X, (float)carrier.Y, (float)carrier.Z);
+        if (carrier != null && carrier == _carrier) Position += carrierAt - _carrierAt;
+        (_carrier, _carrierAt) = (carrier, carrierAt);
         var before = Position;
         Position = Position.Lerp(SimPosition(), 1f - Mathf.Exp(-30f * dt));
         Rotation = new Vector3(0, Mathf.LerpAngle(Rotation.Y, (float)Agent.Facing, 1f - Mathf.Exp(-12f * dt)), 0);
