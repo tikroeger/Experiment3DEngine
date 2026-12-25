@@ -84,7 +84,8 @@ public class TideOrderTests
         var desk = game.World.Entities.All.First(e => e.Def.Name == "study_desk");
         TideAction Search() => game.ActionsFor(emlyn, desk).Single(a => a.Verb == TideVerbs.Search);
         Assert.True(game.Order(emlyn, Search()));
-        Assert.True(game.Order(emlyn, Search())); // told again: the first is replaced
+        Assert.True(game.OrderMove(emlyn, new Int3(16, 7, 12))); // sent elsewhere: the first is replaced
+        Assert.True(game.Order(emlyn, Search()));
         game.Sim.Stop(emlyn.Agent);
         Assert.Equal([null, null], failed);
         failed.Clear();
@@ -200,6 +201,87 @@ public class TideOrderTests
         Assert.EndsWith("O fills and lights it", game.Advice());
         game.Sim.PutDownEverything(game.Party[0].Agent);
         Assert.Contains("without a lantern", game.Advice());
+    }
+
+    /// <summary>Clicks on somebody who is down every second and a half, as whoever is afraid for them does.</summary>
+    [Theory]
+    [InlineData(TideGame.Dress, 0)]
+    [InlineData(TideGame.Carry, 1)]
+    public void Impatient_clicks_do_not_begin_the_help_anew(string verb, int helper)
+    {
+        var game = EmlynDown();
+        var (who, emlyn) = (game.Party[helper], game.Party[2]);
+        var failed = new List<Reason>();
+        game.Sim.WorkFailed += (_, _, why) => failed.Add(why);
+        for (int click = 0; click < 8 && emlyn is { State: MemberState.Down, CarriedBy: < 0 }; click++)
+        {
+            Assert.True(game.Order(who, Help(game, who, emlyn, verb)));
+            Assert.Same(who, game.HelperOf(emlyn));
+            Assert.Equal($"Emlyn is down: {who.First} is helping", game.Emergency()); // and no word of clicking
+            Run(game, 0.9);
+        }
+        Assert.True(verb == TideGame.Dress ? emlyn.Able : who.Carrying == emlyn);
+        Assert.Empty(failed);
+        Assert.Null(game.HelperOf(emlyn));
+        Assert.Null(game.Emergency());
+    }
+
+    [Fact]
+    public void Another_order_still_takes_the_place_of_the_help()
+    {
+        var game = EmlynDown();
+        var (ines, berit, emlyn) = (game.Party[0], game.Party[1], game.Party[2]);
+        Assert.True(game.Order(ines, Help(game, ines, emlyn, TideGame.Dress)));
+        for (int i = 0; i < 6; i++) game.Wound(berit, 1, "Ow");
+        // Whoever has no help comes first.
+        Assert.Equal("Berit is down: click on Berit or the card to help", game.Emergency());
+        Run(game, 1);
+        Assert.True(game.Order(ines, Help(game, ines, berit, TideGame.Dress)));
+        Assert.Same(ines, game.HelperOf(berit));
+        Assert.Null(game.HelperOf(emlyn));
+        Assert.True(game.Order(ines, Help(game, ines, berit, TideGame.Carry)));
+        Assert.StartsWith(TideGame.Carry, ines.Agent.Job!.Data.AsText);
+        game.Sim.Stop(ines.Agent);
+        Assert.StartsWith("Berit is down: click", game.Emergency());
+    }
+
+    [Theory]
+    [InlineData(TideVerbs.Search)]
+    [InlineData(TideVerbs.Study)]
+    [InlineData(TideVerbs.Fill)]
+    [InlineData(TideVerbs.Light)]
+    public void Impatient_clicks_do_not_begin_any_other_work_anew(string verb)
+    {
+        var game = Quiet();
+        var ines = game.Party[0];
+        Entity thing;
+        if (verb is TideVerbs.Fill or TideVerbs.Light)
+        {
+            thing = game.LampOf(ines)!;
+            thing.Set(TideKeys.Oil, 60);
+            thing.Set(StateKeys.On, verb == TideVerbs.Fill);
+        }
+        else
+        {
+            thing = game.World.Entities.All.First(e => verb == TideVerbs.Search ? e.Get(TideKeys.Search).AsBool && e.Cell.Y >= 4 : e.Def.Name == TideDefs.Clue);
+            game.Sim.Teleport(ines.Agent, game.Sim.InteractionSpots(thing).First(c => Nav.IsStandable(game.World, c)));
+            game.LampOf(ines)!.Set(StateKeys.On, true);
+            Run(game, 0.1);
+        }
+        bool done = false;
+        game.Sim.WorkCompleted += (agent, _) => done |= agent == ines.Agent;
+        var action = game.ActionsFor(ines, thing).Single(a => a.Verb == verb);
+        Assert.True(action.Possible, action.WhyNot);
+        Assert.True(game.Order(ines, action));
+        var job = ines.Agent.Job;
+        double most = action.Cost.Seconds + 3; // the way there is a step at the most
+        for (double at = 0; at < most && !done; at += 0.2)
+        {
+            Assert.True(game.Order(ines, action));
+            Assert.Same(job, ines.Agent.Job);
+            Run(game, 0.2);
+        }
+        Assert.True(done, $"{verb} of {action.Cost.Seconds} s never came to an end");
     }
 
     [Fact]

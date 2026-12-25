@@ -94,6 +94,12 @@ public partial class TideMain
         await Frames(10);
         await Click(new Vector2(130, size.Y - 14 - 138 + 60));
         Must(emlyn.State == MemberState.Down && _game.Party.Any(m => m.Agent.Job != null), "a click on the card of somebody who is down sends help");
+        // Impatient: the next click does not begin it anew, and the red line does not ask for one.
+        var help = _game.HelperOf(emlyn)?.Agent.Job;
+        await Click(new Vector2(130, size.Y - 14 - 138 + 60));
+        await Press(Key.Key3);
+        Must(help != null && _game.HelperOf(emlyn)?.Agent.Job == help, "more clicks on the card leave the help alone");
+        Must(_game.Emergency() is { } line && line.EndsWith("is helping") && !line.Contains("click"), "the red line says who is helping");
 
         await Press(Key.F9);
         Must(heard == "Loaded." && _hud.LineCount == 1, "after a load only that is on the screen");
