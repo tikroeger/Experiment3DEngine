@@ -88,6 +88,13 @@ public partial class TideMain
         for (int i = 0; i < 900 && !heard.Contains("too dark"); i++) await Frames(1);
         Must(heard.StartsWith(who.First + ": ") && heard.Contains("too dark"), $"an order that fails on arrival says why: \"{heard}\"");
 
+        // Emlyn goes down: a click on the card sends somebody to help.
+        var emlyn = _game.Party[2];
+        for (int i = 0; i < 6; i++) _game.Wound(emlyn, 1, "Emlyn falls.");
+        await Frames(10);
+        await Click(new Vector2(130, size.Y - 14 - 138 + 60));
+        Must(emlyn.State == MemberState.Down && _game.Party.Any(m => m.Agent.Job != null), "a click on the card of somebody who is down sends help");
+
         await Press(Key.F9);
         Must(heard == "Loaded." && _hud.LineCount == 1, "after a load only that is on the screen");
         Must(_beacon != null, "the mark is back in the save from before the cellar");

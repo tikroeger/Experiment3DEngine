@@ -29,6 +29,12 @@ public partial class TideMain
     private void Select(int index)
     {
         var who = _game.Party[index];
+        if (who.State == MemberState.Down && who.CarriedBy < 0)
+        {
+            if (Helps(who).FirstOrDefault() is { Action: { } help } first) Do(first.Who, help);
+            else _hud.Say($"Nobody can help {who.First} now.");
+            return;
+        }
         if (Turns)
         {
             _hud.Say("Turn by turn: everybody waits for their turn.");
@@ -36,7 +42,7 @@ public partial class TideMain
         }
         if (who.State != MemberState.Well || who.CarriedBy >= 0)
         {
-            _hud.Say(who.State switch { MemberState.Down => $"{who.First} is down.", MemberState.Frightened => $"{who.First} does not listen now.", _ => $"{who.First} is gone." });
+            _hud.Say(who.State switch { MemberState.Down => $"{_game.Party[who.CarriedBy].First} carries {who.First}.", MemberState.Frightened => $"{who.First} does not listen now.", _ => $"{who.First} is gone." });
             return;
         }
         // Chosen again: go and look.

@@ -203,6 +203,19 @@ public class TideOrderTests
     }
 
     [Fact]
+    public void Somebody_down_is_told_beside_the_advice_and_the_water_only_when_it_is_close()
+    {
+        var game = EmlynDown();
+        Assert.Equal("Emlyn is down: click on Emlyn or the card to help", game.Emergency());
+        Assert.DoesNotContain("is down", game.Advice() ?? "");
+        RunUntil(game, () => game.SeaLevel > 3.1, 300);
+        Assert.EndsWith("the water is close!", game.Emergency());
+        Assert.True(game.Order(game.Party[1], Help(game, game.Party[1], game.Party[2], TideGame.Carry)));
+        Run(game, 5);
+        Assert.Null(game.Emergency());
+    }
+
+    [Fact]
     public void After_the_clues_come_the_thing_and_its_place()
     {
         var game = Quiet();

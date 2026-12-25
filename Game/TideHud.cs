@@ -228,7 +228,7 @@ public partial class TideHud : Control
 
     public void ShowHelp() => Sheet(Title("Help")
         + $"{Key("Left click")}  walk there, or do what the words beside the mouse say      {Key("Right click")}  everything that can be done\n"
-        + $"{Key("1  2  3")}  choose Ines, Berit or Emlyn (or click them, or their cards)      {Key("4")}  all three: whoever is chosen comes along\n"
+        + $"{Key("1  2  3")}  choose Ines, Berit or Emlyn (or click them, or their cards; on one who is down: help)      {Key("4")}  all three: whoever is chosen comes along\n"
         + $"{Key("N")}  notebook: clues, and who, what and where; click a name there to cross it out or ring it\n"
         + $"{Key("L")}  light a lantern; with one of them chosen, also put it out      {Key("O")}  pour in a flask of oil      {Key("G")}  set the lantern down\n"
         + $"{Key("Right click on a card")}  what this one has with them: set down, light, fill\n"
@@ -293,6 +293,7 @@ public partial class TideHud : Control
         string text = _game.Ebbing ? Tint(Good, "The tide has turned.")
             : _game.BoatIn is { } left ? Tint(Gold, $"The boat comes in {(int)left / 60}:{(int)left % 60:00}. Everybody to the roof!")
             : $"{Tint(Gold, "•")} {_game.NextGoal()}\n"
+            + (_game.Emergency() is { } help ? $"{Tint(Bad, $"• {help}")}\n" : "")
             + (_game.Advice() is { } advice ? $"{Tint(Sea, "•")} {advice}\n" : "")
             + $"{Tint(Dim, "Clues")} {clues} of 10{(lost > 0 ? Tint(Bad, $", {lost} lost to the sea") : "")}      {Tint(Dim, "Oil")} {_game.Flasks} {(_game.Flasks == 1 ? "flask" : "flasks")}"
             + (_game.SeaLevel >= TideGame.BoatFrom && !_game.FlareFired ? "\n" + Tint(Dim, "A flare from the roof would bring a boat now") : "");
