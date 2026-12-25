@@ -351,6 +351,12 @@ public sealed partial class World
     public bool HasFloorIn(Int3 p) => CoverAt(p) == ColumnCover.Floor;
 
     /// <summary>
+    /// True if fill in the cell cannot fall out of it: it has a floor (<see cref="HasFloorIn"/>), or a shut hatch lies in
+    /// the opening. Nothing comes up through that either.
+    /// </summary>
+    public bool HoldsFillUp(Int3 p) => HasFloorIn(p) || Blockers != null && Entities.FaceBlocksMovement(p, Axis.Y);
+
+    /// <summary>
     /// True if no full block, half block or thin floor lies above the cell (see
     /// <see cref="CoverAt"/>), so it is outdoors: heat there is lost to the air and gas blows
     /// away. Fill lying on a roof of half blocks is outdoors; the room under it is not.

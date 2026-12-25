@@ -1,4 +1,18 @@
+using System.Numerics;
+
 namespace Sim;
+
+/// <summary>Sides of the world: west is lower X, north lower Z.</summary>
+[Flags]
+public enum WorldSides : byte
+{
+    None = 0,
+    West = 1,
+    East = 2,
+    North = 4,
+    South = 8,
+    All = West | East | North | South,
+}
 
 /// <summary>
 /// Moves snow, sand and water through the fill layer. Amounts are integers
@@ -36,7 +50,7 @@ public sealed class MaterialSim
     /// <summary>Smallest level difference that makes liquid flow to a neighbour holding liquid.</summary>
     private const int LiquidMinDiff = 4;
     /// <summary>Smallest amount of liquid that spreads onto a dry cell; less stays as a puddle.</summary>
-    private const int LiquidMinSpread = 8;
+    internal const int LiquidMinSpread = 8;
 
     private static readonly (int Dx, int Dz)[] Sides =
     {
@@ -44,15 +58,17 @@ public sealed class MaterialSim
     };
 
     private readonly World _world;
-    private HashSet<Int3> _awake = new();
-    private HashSet<Int3> _processing = new();
-    private readonly HashSet<Int3> _received = new();
-    private readonly List<Int3> _batch = new();
+    private CellSet _awake = new();
+    private CellSet _processing = new();
+    private readonly CellSet _received = new();
+    /// <summary>For what a step asks, cell after cell. Only good within one: see <see cref="StepAll"/>.</summary>
+    private ChunkCursor _cursor;
     private long _tick;
 
     public MaterialSim(World world)
     {
         _world = world;
+        _cursor = new ChunkCursor(world);
         _world.ChangedNow += Wake;
         // A door or window opened, shut, put in or taken out: what was held back may move now.
         _world.Entities.BlockingChangedNow += Wake;
@@ -72,10 +88,7 @@ public sealed class MaterialSim
     private void SaveState(BinaryWriter w)
     {
         w.Write(_tick);
-        var keys = new long[_awake.Count];
-        int i = 0;
-        foreach (var c in _awake) keys[i++] = CellKey.Pack(c);
-        ActiveFront.Write(w, keys.Order().ToArray());
+        ActiveFront.Write(w, _awake.Keys());
         w.Write(Drained); // since version 2
     }
 
@@ -115,6 +128,20 @@ public sealed class MaterialSim
     /// </summary>
     public (int MinX, int MinZ, int MaxX, int MaxZ)? Bounds { get; set; }
 
+    /// <summary>
+    /// The sides of <see cref="Bounds"/> that are a wall for liquids: a sea that reaches to the edge of the world stays in it.
+    /// None, the default, lets everything run off. Snow and sand slide off as ever, and what is outside is lost.
+    /// Like <see cref="Bounds"/> it is not saved, and without them it does nothing.
+    /// </summary>
+    public WorldSides LiquidWalls { get; set; }
+
+    private bool PastWall(Int3 c) => LiquidWalls != WorldSides.None && Bounds is { } b
+        && (c.X < b.MinX && (LiquidWalls & WorldSides.West) != 0 || c.X > b.MaxX && (LiquidWalls & WorldSides.East) != 0
+            || c.Z < b.MinZ && (LiquidWalls & WorldSides.North) != 0 || c.Z > b.MaxZ && (LiquidWalls & WorldSides.South) != 0);
+
+    /// <summary>Those that keep the ground under them wet; null as long as there are none.</summary>
+    internal LiquidSources? Sources;
+
     /// <summary>Number of cells that will be examined on the next step; 0 means everything has settled.</summary>
     public int AwakeCount => _awake.Count;
 
@@ -122,16 +149,7 @@ public sealed class MaterialSim
     public long Drained { get; private set; }
 
     /// <summary>Marks a cell and its six neighbours for examination.</summary>
-    public void Wake(Int3 c)
-    {
-        _awake.Add(c);
-        _awake.Add(new Int3(c.X + 1, c.Y, c.Z));
-        _awake.Add(new Int3(c.X - 1, c.Y, c.Z));
-        _awake.Add(new Int3(c.X, c.Y + 1, c.Z));
-        _awake.Add(new Int3(c.X, c.Y - 1, c.Z));
-        _awake.Add(new Int3(c.X, c.Y, c.Z + 1));
-        _awake.Add(new Int3(c.X, c.Y, c.Z - 1));
-    }
+    public void Wake(Int3 c) => _awake.AddAround(c);
 
     /// <summary>Wakes every cell that holds fill, e.g. after building or loading a world.</summary>
     public void WakeAll()
@@ -161,18 +179,24 @@ public sealed class MaterialSim
         _awake.Clear();
         _received.Clear();
 
+        // The world's chunks may have been replaced since the last step, but are not during one.
+        _cursor.Forget();
         // Bottom-up, so that a falling column closes up instead of stretching.
-        _batch.Clear();
-        _batch.AddRange(_processing);
-        _batch.Sort(static (a, b) => a.Y != b.Y ? a.Y.CompareTo(b.Y) : a.Z != b.Z ? a.Z.CompareTo(b.Z) : a.X.CompareTo(b.X));
-
-        foreach (var c in _batch) StepCell(c);
+        foreach (var run in _processing.InOrder())
+        {
+            // Most cells were only woken by a neighbour and hold nothing. What comes into one of them
+            // meanwhile, also into a chunk that is not there yet, has to wait for the next step anyway.
+            if (_world.ChunkAt(run.Place) is not { } chunk) continue;
+            for (uint cells = run.Cells; cells != 0; cells &= cells - 1)
+            {
+                int i = (run.Row << Chunk.Bits) + BitOperations.TrailingZeroCount(cells);
+                if (chunk.FillAmt[i] != 0) StepCell(World.CellAt(run.Place, i), chunk.FillMat[i], chunk.FillAmt[i]);
+            }
+        }
     }
 
-    private void StepCell(Int3 c)
+    private void StepCell(Int3 c, ushort mat, int amount)
     {
-        var (mat, amount) = _world.GetFill(c);
-        if (amount == 0) return;
         // Material that arrived this tick waits a tick, so nothing travels more than one cell at a time.
         if (_received.Contains(c)) return;
 
@@ -199,7 +223,7 @@ public sealed class MaterialSim
     {
         if (amount <= frozen) return amount;
         int rate = DrainUnder(c);
-        if (rate == 0) return amount;
+        if (rate == 0 || Sources != null && Sources.KeepsWet(c)) return amount;
         _awake.Add(c); // it goes on until the liquid is gone, even in steps that take nothing
         // Fractions are spread over the steps, and over the cells, so that a pond does not sink in jerks.
         long phase = _tick + c.X * 7L + c.Z * 13L;
@@ -220,6 +244,7 @@ public sealed class MaterialSim
             if (solid != MaterialTable.Air) return _world.Materials[solid].Drain; // a half block
             ushort floor = _world.GetFace(c, Axis.Y);
             if (floor != MaterialTable.Air) return _world.Materials[floor].Drain;
+            if (_world.Blockers != null && _world.Entities.FaceBlocksMovement(c, Axis.Y)) return 0;
             var below = c + Int3.Down;
             if (_world.IsFullSolid(below)) return _world.Materials[_world.GetSolid(below)].Drain;
             if (!IsGrains(below)) return 0;
@@ -227,11 +252,51 @@ public sealed class MaterialSim
         return 0;
     }
 
-    /// <summary>A full block, or a body that is passing (<see cref="World.ClaimedByMover"/>): fill neither enters it nor falls through it.</summary>
-    private bool Solid(Int3 c) => _world.IsFullSolid(c) || _world.ClaimedByMover(c);
+    // The same questions as the world answers, for the cells a step looks at one after the other.
 
-    /// <summary>Does fill in the cell rest on a thin floor or a half block in it? Then it neither falls out nor is fallen through.</summary>
-    private bool HasFloor(Int3 c) => _world.HasFloorIn(c);
+    private (ushort Mat, byte Amt) Fill(Int3 c)
+    {
+        if (_cursor.Find(c) is not { } chunk) return (MaterialTable.Air, 0);
+        int i = World.LocalIndex(c);
+        return (chunk.FillMat[i], chunk.FillAmt[i]);
+    }
+
+    /// <summary>A full block, or a body that is passing (<see cref="World.ClaimedByMover"/>): fill neither enters it nor falls through it.</summary>
+    private bool Solid(Int3 c) => FullSolid(c) || _world.ClaimedByMover(c);
+
+    private bool FullSolid(Int3 c)
+    {
+        if (_cursor.Find(c) is not { } chunk) return false;
+        int i = World.LocalIndex(c);
+        return chunk.Solid[i] != MaterialTable.Air && chunk.Shape[i] == (byte)CellShape.Full;
+    }
+
+    /// <summary>Does fill in the cell rest on a thin floor, a half block in it or a shut hatch? Then it neither falls out nor is fallen through.</summary>
+    private bool HasFloor(Int3 c)
+    {
+        int i = World.LocalIndex(c);
+        if (_cursor.Find(c) is not { } chunk) return _world.Blockers != null && OnFace(null, i, new FaceRef(c, Axis.Y));
+        if (chunk.Solid[i] != MaterialTable.Air) return chunk.Shape[i] != (byte)CellShape.Full;
+        return chunk.FaceY[i] != MaterialTable.Air || _world.Blockers != null && OnFace(chunk, i, new FaceRef(c, Axis.Y));
+    }
+
+    /// <summary>Is a face shut by something on it? Few faces have anything on them at all.</summary>
+    private bool OnFace(Chunk? chunk, int i, FaceRef face)
+    {
+        var store = _world.Entities;
+        var there = chunk != null ? store.FacesIn(chunk) : store.FacesIn(World.ChunkOf(face.Cell));
+        return there != null && (there.Row(face.Axis, i >> Chunk.Bits) >> (i & Chunk.Mask) & 1) != 0 && store.FaceBlocksMovement(face);
+    }
+
+    /// <summary><see cref="Walled"/> for two cells beside each other.</summary>
+    private bool WalledOff(Int3 a, Int3 b)
+    {
+        var face = FaceRef.Between(a, b);
+        var chunk = _cursor.Find(face.Cell);
+        int i = World.LocalIndex(face.Cell);
+        if (chunk != null && chunk.Faces(face.Axis)[i] != MaterialTable.Air) return true;
+        return _world.Blockers != null && OnFace(chunk, i, face);
+    }
 
     private bool TryFall(Int3 c, ushort mat, int amount, MaterialDef def, int frozen)
     {
@@ -239,7 +304,7 @@ public sealed class MaterialSim
         var below = c + Int3.Down;
         if (Solid(below)) return false;
 
-        var (belowMat, belowAmt) = _world.GetFill(below);
+        var (belowMat, belowAmt) = Fill(below);
         if (belowAmt == 0 || belowMat == mat)
         {
             int moved = Math.Min(amount - frozen, Full - belowAmt);
@@ -336,7 +401,7 @@ public sealed class MaterialSim
     private bool Seep(Int3 c, Int3 grains, ushort liquid, int amount)
     {
         if (FindOutlet(c, grains, liquid) is not { } outlet) return false;
-        int outletAmt = _world.GetFill(outlet).Amt;
+        int outletAmt = Fill(outlet).Amt;
         int moved = Math.Min(amount, Full - outletAmt);
         _world.SetFill(outlet, liquid, (byte)(outletAmt + moved));
         _world.SetFill(c, liquid, (byte)(amount - moved));
@@ -346,13 +411,13 @@ public sealed class MaterialSim
 
     private bool TakesLiquid(Int3 p, ushort liquid)
     {
-        var (mat, amt) = _world.GetFill(p);
+        var (mat, amt) = Fill(p);
         return amt == 0 || (mat == liquid && amt < Full);
     }
 
     private bool IsGrains(Int3 p)
     {
-        var (mat, amt) = _world.GetFill(p);
+        var (mat, amt) = Fill(p);
         return amt > 0 && _world.Materials[mat] is { Kind: MaterialKind.Granular, Rigid: false };
     }
 
@@ -368,7 +433,7 @@ public sealed class MaterialSim
         {
             var g = _seepQueue[head];
             var down = g + Int3.Down;
-            if (!HasFloor(g) && !_world.IsFullSolid(down))
+            if (!HasFloor(g) && !FullSolid(down))
             {
                 if (TakesLiquid(down, liquid)) return down;
                 if (IsGrains(down) && _seepSeen.Add(down)) _seepQueue.Add(down);
@@ -377,7 +442,7 @@ public sealed class MaterialSim
             {
                 var (dx, dz) = Sides[(k + rotation) & 3];
                 var n = new Int3(g.X + dx, g.Y, g.Z + dz);
-                if (!Open(g, n)) continue;
+                if (PastWall(n) || !Open(g, n)) continue;
                 if (TakesLiquid(n, liquid)) return n;
                 if (IsGrains(n) && _seepSeen.Add(n)) _seepQueue.Add(n);
             }
@@ -394,7 +459,7 @@ public sealed class MaterialSim
             for (int distance = 1; distance <= SeepRun && distance < bestDistance; distance++)
             {
                 var n = new Int3(g.X + dx, g.Y, g.Z + dz);
-                if (!Open(g, n)) break;
+                if (PastWall(n) || !Open(g, n)) break;
                 if (TakesLiquid(n, liquid))
                 {
                     best = n;
@@ -436,7 +501,7 @@ public sealed class MaterialSim
         if (Solid(below)) return true;
         // Liquid lies on snow or sand however deep it is, as it lies on the ground; and on
         // another liquid (oil on a pond) likewise, for it cannot fall into that either.
-        var (belowMat, belowAmt) = _world.GetFill(below);
+        var (belowMat, belowAmt) = Fill(below);
         return belowAmt == Full || (belowAmt > 0 && belowMat != liquid);
     }
 
@@ -444,21 +509,24 @@ public sealed class MaterialSim
     private bool Open(Int3 c, Int3 n)
     {
         if (Solid(n)) return false;
-        if (n.X == c.X || n.Z == c.Z) return !Walled(c, n);
+        if (n.X == c.X || n.Z == c.Z) return !WalledOff(c, n);
 
         // Diagonal: both ways around the corner must be clear.
         var viaX = new Int3(n.X, c.Y, c.Z);
         var viaZ = new Int3(c.X, c.Y, n.Z);
         return !Solid(viaX) && !Solid(viaZ)
-            && !Walled(c, viaX) && !Walled(viaX, n)
-            && !Walled(c, viaZ) && !Walled(viaZ, n);
+            && !WalledOff(c, viaX) && !WalledOff(viaX, n)
+            && !WalledOff(c, viaZ) && !WalledOff(viaZ, n);
     }
 
-    /// <summary>A direction to start with that varies by cell and tick, so piles do not lean one way.</summary>
     /// <summary>A thin wall between two neighbouring cells, or a shut door or a window in the opening: fill does not pass.</summary>
     internal bool Walled(Int3 a, Int3 b) =>
         _world.WallBetween(a, b) || (_world.Blockers != null && _world.Entities.FaceBlocksMovement(FaceRef.Between(a, b)));
 
+    /// <summary><see cref="Walled"/>, or a side of the world that is a wall for liquids (<see cref="LiquidWalls"/>).</summary>
+    internal bool HoldsLiquid(Int3 a, Int3 b) => PastWall(b) || Walled(a, b);
+
+    /// <summary>A direction to start with that varies by cell and tick, so piles do not lean one way.</summary>
     private int Rotation(Int3 c) => (int)((_tick + c.X * 3L + c.Z * 5L) & 3);
 
     /// <summary>Granular: slide to the steepest neighbour if the slope exceeds what the material holds.</summary>
@@ -474,9 +542,7 @@ public sealed class MaterialSim
             int index = k < 4 ? (k + rotation) & 3 : 4 + ((k + rotation) & 3);
             var (dx, dz) = Sides[index];
             var n = new Int3(c.X + dx, c.Y, c.Z + dz);
-            if (!Open(c, n)) continue;
-
-            var (nMat, nAmt) = _world.GetFill(n);
+            var (nMat, nAmt) = Fill(n);
             if (nAmt > 0 && nMat != mat) continue;
             if (nAmt == Full) continue;
 
@@ -485,7 +551,7 @@ public sealed class MaterialSim
             int level = nAmt;
             int holds = index < 4 ? def.Repose : def.Repose * 181 / 128; // × √2 for diagonals
             int excess = amount - level - holds;
-            if (excess > bestExcess)
+            if (excess > bestExcess && Open(c, n)) // the dear question last
             {
                 bestExcess = excess;
                 best = n;
@@ -506,12 +572,12 @@ public sealed class MaterialSim
         {
             var (dx, dz) = Sides[(k + rotation) & 3];
             var n = new Int3(c.X + dx, c.Y, c.Z + dz);
-            if (!Open(c, n)) continue;
-
-            var (nMat, nAmt) = _world.GetFill(n);
+            var (nMat, nAmt) = Fill(n);
             if (nAmt > 0 && nMat != mat) continue;
 
             int diff = amount - nAmt;
+            if (nAmt > 0 && diff < LiquidMinDiff) continue;
+            if (PastWall(n) || !Open(c, n)) continue; // only now: it is the dear question
             int moved;
             if (nAmt == 0 && !Supported(n, mat))
             {
@@ -587,18 +653,21 @@ public sealed class MaterialSim
     /// </summary>
     public Int3? LandingOf(int x, int z, int fromY, ushort mat, int amount) => LandingOf(x, z, fromY, int.MaxValue, mat, amount);
 
+    /// <summary><see cref="Solid"/>, asked at any time.</summary>
+    private bool SolidNow(Int3 c) => _world.IsFullSolid(c) || _world.ClaimedByMover(c);
+
     private Int3? LandingOf(int x, int z, int fromY, int maxY, ushort mat, int amount)
     {
         for (int y = fromY; y >= KillY; y--)
         {
             var c = new Int3(x, y, z);
             Int3 target;
-            if (Solid(c)) target = c + Int3.Up;
+            if (SolidNow(c)) target = c + Int3.Up;
             else
             {
                 var (cellMat, cellAmt) = _world.GetFill(c);
                 if (cellAmt == Full || (cellAmt > 0 && cellMat != mat)) target = c + Int3.Up;
-                else if (cellAmt > 0 || HasFloor(c)) target = c;
+                else if (cellAmt > 0 || _world.HoldsFillUp(c)) target = c;
                 else continue;
             }
             if (target.Y > fromY) return null;
@@ -607,7 +676,7 @@ public sealed class MaterialSim
             int room = 0, cells = 0;
             for (var t = target; room < amount; t += Int3.Up, cells++)
             {
-                if (t.Y > maxY || Solid(t) || (cells > 0 && HasFloor(t))) return null;
+                if (t.Y > maxY || SolidNow(t) || (cells > 0 && _world.HoldsFillUp(t))) return null;
                 var (tMat, tAmt) = _world.GetFill(t);
                 if (tAmt > 0 && tMat != mat) return null;
                 room += Full - tAmt;

@@ -218,7 +218,7 @@ public sealed partial class IceSim
             _liquidOf[ice] = id;
             any = true;
         }
-        _thermal.Looked = any ? Wake : null;
+        _thermal.Looked = any ? OnLookedAt : null;
         bool first = any && !_any;
         _any = any;
         if (first) Needed?.Invoke();
@@ -258,6 +258,12 @@ public sealed partial class IceSim
     {
         _edited = true;
         _world.SetFill(c, mat, (byte)amount);
+    }
+
+    // Most cells that are warm or cold hold nothing. Only a sheet, on the ground, can be where no fill is.
+    private void OnLookedAt(Chunk chunk, int i)
+    {
+        if (chunk.FillAmt[i] != 0 || _sheets.Count > 0) Wake(World.CellAt(chunk.Place, i));
     }
 
     /// <summary>Queues a cell if there is anything in it that could freeze or thaw at its temperature.</summary>
@@ -510,7 +516,7 @@ public sealed partial class IceSim
     }
 
     /// <summary>The fill that lies directly on that of a cell, with no floor between them.</summary>
-    private (ushort Mat, byte Amt) LyingOn(Int3 c) => _world.HasFloorIn(c + Int3.Up) ? default : _world.GetFill(c + Int3.Up);
+    private (ushort Mat, byte Amt) LyingOn(Int3 c) => _world.HoldsFillUp(c + Int3.Up) ? default : _world.GetFill(c + Int3.Up);
 
     /// <summary>So many more units of a cell of liquid freeze.</summary>
     private void FreezeOn(long key, Int3 c, ushort liquid, byte amt, int frozen, int units)
@@ -685,7 +691,7 @@ public sealed partial class IceSim
             };
             if (k >= 0 && _world.IsFullSolid(to)) continue;
             if (k == 0 && (_world.HasFloorIn(to) || _world.Blockers != null && _world.Entities.FaceBlocksMovement(to, Axis.Y))) continue;
-            if (k > 0 && _materials.Walled(c, to)) continue;
+            if (k > 0 && _materials.HoldsLiquid(c, to)) continue;
             var (toMat, toAmt) = _world.GetFill(to);
             if (toAmt != 0 && toMat != sheet.Liquid) continue;
             int fits = Math.Min(less, 255 - toAmt);

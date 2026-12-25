@@ -29,7 +29,7 @@ public class TideTests
     public void The_sea_climbs_floor_by_floor()
     {
         var game = Empty("cellar_door", "boat_door");
-        RunTo(game, 40);
+        RunTo(game, 30); // at 36 s the sea stands as high as the cellar floor
         Assert.Equal(0, game.DepthAt(BoatCellar));
         RunTo(game, 180);
         Assert.InRange(game.DepthAt(BoatCellar), 0.6, 1.0);

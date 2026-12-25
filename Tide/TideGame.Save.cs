@@ -15,12 +15,11 @@ public sealed partial class TideGame
     private void SetUpSaving()
     {
         World.Reloaded += () => Put(new Saved());
-        World.AttachState(SaveKey, 1, w =>
+        World.AttachState(SaveKey, 2, w =>
         {
             w.Write(_tideTicks);
             foreach (int n in new[] { _level, _leapLeft, _leapt, _ebbed, _nextComes, _called }) w.Write(n);
             w.Write(_ebbing);
-            w.Write(_unsettled);
             w.Write(_tried);
             foreach (byte mark in _marks) w.Write(mark);
             w.Write(_strained.Count);
@@ -38,9 +37,9 @@ public sealed partial class TideGame
                 foreach (int n in new[] { who.CarriedBy, who.Left, who.Used }) w.Write(n);
                 w.Write(who.Ran);
             }
-        }, (r, _) =>
+        }, (r, version) =>
         {
-            var read = Read(r);
+            var read = Read(r, version);
             return () => Put(read);
         });
         World.Loaded += () =>
@@ -54,7 +53,7 @@ public sealed partial class TideGame
     {
         public long TideTicks;
         public int Level = Units(Tide[0].Level), LeapLeft, Leapt, Ebbed, NextComes = 80 * 60, Called;
-        public bool Ebbing, Unsettled = true;
+        public bool Ebbing;
         public ulong Tried;
         public byte[] Marks = new byte[12];
         public List<(int, int)> Strained = new();
@@ -62,7 +61,7 @@ public sealed partial class TideGame
         public List<(MemberState State, int CarriedBy, int Left, int Used, bool Ran)> Party = new();
     }
 
-    private Saved Read(BinaryReader r)
+    private Saved Read(BinaryReader r, int version)
     {
         static int Within(int n, int low, int high) => n >= low && n <= high ? n : throw new InvalidDataException("The block of the evening is damaged");
         static bool Flag(BinaryReader r) => Within(r.ReadByte(), 0, 1) == 1;
@@ -76,7 +75,7 @@ public sealed partial class TideGame
         s.NextComes = Within(r.ReadInt32(), -Long, Long);
         s.Called = Within(r.ReadInt32(), 0, Answer.Count);
         s.Ebbing = Flag(r);
-        s.Unsettled = Flag(r);
+        if (version < 2) Flag(r); // whether the water was still rising
         s.Tried = r.ReadUInt64();
         for (int i = 0; i < s.Marks.Length; i++) s.Marks[i] = (byte)Within(r.ReadByte(), 0, 2);
         for (int i = 0, n = Within(r.ReadInt32(), 0, 100); i < n; i++) s.Strained.Add((Within(r.ReadInt32(), 0, int.MaxValue), Within(r.ReadInt32(), 0, Long)));
@@ -93,7 +92,7 @@ public sealed partial class TideGame
     private void Put(Saved s)
     {
         (_tideTicks, _level, _leapLeft, _leapt, _ebbed, _nextComes, _called) = (s.TideTicks, s.Level, s.LeapLeft, s.Leapt, s.Ebbed, s.NextComes, s.Called);
-        (_ebbing, _unsettled, _tried) = (s.Ebbing, s.Unsettled, s.Tried);
+        (_ebbing, _tried) = (s.Ebbing, s.Tried);
         s.Marks.CopyTo(_marks, 0);
         _strained.Clear();
         foreach (var (door, steps) in s.Strained) _strained[door] = steps;
