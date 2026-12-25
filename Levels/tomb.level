@@ -119,8 +119,8 @@ object jar 12,1,11 name=jar1 label="alabaster jar"
 object brazier 9,1,10
 
 // ---- the room of sand ----
-object stone_gate 30,1,14 face=w cut=true name=sand_gate label="stone gate" open=true width=1
-object pedestal 34,1,14 name=mask_stand label="pedestal" holds=mask holds.1.name=mask holds.1.label="golden mask"
+object low_gate 30,1,14 face=w cut=true name=sand_gate label="stone gate" open=true
+object pedestal 34,1,14 name=mask_stand label="pedestal" senses=18 holds=mask holds.1.name=mask holds.1.label="golden mask"
 object lever 29,1,16 face=e name=sand_lever label="bronze lever"
 object guardian 36,1,11 facing=w
 object guardian 36,1,17 facing=w
@@ -258,7 +258,8 @@ back
   set inner_gate open=false locked=true
 end
 
-trap sand when=mask:taken once=true avoid=0
+// The golden mask weighs 18 kg, and so much its pedestal wants: one bag of sand is not enough, two are.
+trap sand when=!mask_stand once=true avoid=0
   set sand_gate open=false locked=true
   noise 33,1,14 loudness=16
   wait 0.5s
@@ -272,7 +273,7 @@ end
 trap wake when=!heart_stand once=true avoid=0
   noise 21,1,31 loudness=20
   wait 0.8s
-  roll boulder dir=w speed=3
+  roll boulder dir=w speed=4
 end
 // One bar of gold is not missed.
 trap greed when=!gold_shelf once=true avoid=0
