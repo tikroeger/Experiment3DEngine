@@ -282,6 +282,50 @@ public class CrawlTests
         Assert.Equal((new Int3(15, 1, 5), new Int3(2, 1, 5)), (one.Cell, two.Cell));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThroughAHatchAndDownALadderIntoTheBilge(bool turns)
+    {
+        // Plates at 2 over a bilge one cell high, x 1 to 9; a hatch with a ladder under it at each end.
+        var defs = LadderTests.Defs();
+        var w = new World(MaterialTable.CreateDefault(), defs);
+        ushort stone = w.Materials.Id("stone");
+        w.SetSolidBox(new(0, 0, 0), new(10, 1, 4), stone);
+        w.SetSolidBox(new(1, 1, 2), new(9, 1, 2), 0);
+        for (int x = 2; x <= 8; x++) w.SetFace(new(x, 2, 2), Axis.Y, stone);
+        w.SetSolidBox(new(5, 2, 0), new(5, 4, 4), stone); // nothing but the bilge leads to the other side
+        var hatches = new List<Entity>();
+        foreach (int x in new[] { 1, 9 })
+        {
+            Assert.NotNull(w.Entities.Spawn("free ladder", new(x, 1, 2)));
+            hatches.Add(w.Entities.SpawnOnFace("hatch", new(x, 2, 2), Axis.Y)!);
+        }
+        var sim = new Simulation(w);
+        var a = sim.Spawn("a", new(3, 2, 3));
+        a.MaxActionPoints = 200;
+        var far = new Int3(7, 2, 3);
+        if (turns) sim.EnterTurnMode();
+        Assert.Equal(Reason.Unreachable, sim.OrderMove(a, far).Why);
+        a.Crawl = ClimbRules.Crawling;
+        Assert.Equal(NavCellsTests.PlainPath(w, a.Cell, far, 20000, 0, a), Nav.FindPath(w, a.Cell, far, mover: a));
+        Assert.True(sim.OrderMove(a, far).Accepted);
+        Walk(sim, a);
+        Assert.Equal(far, a.Cell);
+        Assert.All(hatches, h => Assert.True(h.IsOpen));
+        // Shut and locked above somebody they are shut in.
+        Assert.True(sim.OrderMove(a, new(6, 1, 2)).Accepted);
+        Walk(sim, a);
+        foreach (var h in hatches) { h.Set(StateKeys.Open, false); h.Set(StateKeys.Locked, true); }
+        Assert.Equal(Reason.Unreachable, sim.OrderMove(a, far).Why);
+        Assert.True(sim.OrderMove(a, new(1, 1, 2)).Accepted);
+        Walk(sim, a);
+        hatches[0].Set(StateKeys.Locked, false);
+        Assert.True(sim.OrderMove(a, new(3, 2, 3)).Accepted);
+        Walk(sim, a);
+        Assert.Equal(new Int3(3, 2, 3), a.Cell);
+    }
+
     [Fact]
     public void InTurnsTheWayLeadsThroughWhoStandsThere()
     {
