@@ -191,6 +191,97 @@ public class NavCellsTests
         Assert.Contains(new Int3(13, 1, 1), way!);
     }
 
+    /// <summary>
+    /// Behind the door lies a row of cells with a gap at each end, one of them nearer. What the rule does closes the near one,
+    /// of which the search knows already. Whatever kind of change it is, the way leads through the other.
+    /// </summary>
+    [Theory]
+    [InlineData("a wall")]
+    [InlineData("a thin wall")]
+    [InlineData("a thing")]
+    [InlineData("a window")]
+    [InlineData("snow")]
+    [InlineData("thin ice")]
+    [InlineData("deeper snow is too deep now")]
+    public void WhatARuleChangesCountsAtOnce(string change)
+    {
+        var defs = EntityDefTable.CreateDefault();
+        defs.Add(new EntityDef("crate") { BlocksMovement = true });
+        var w = new World(MaterialTables.Freezing(MaterialTable.CreateDefault()), defs) { AmbientTemperature = -5 };
+        var sim = new Simulation(w);
+        ushort brick = w.Materials.Id("brick"), snow = w.Materials.Id("snow");
+        w.SetSolidBox(new(0, -1, 0), new(20, 0, 8), brick);
+        for (int y = 1; y < 3; y++)
+        for (int z = 0; z <= 8; z++)
+        {
+            if (z is not (4 or 3)) w.SetFace(new(5, y, z), Axis.X, brick);
+            if (z is not (4 or 8)) w.SetSolid(new(8, y, z), brick);
+        }
+        // One opening is free, so that the search comes by the gap before it has asked about the door.
+        foreach (int z in new[] { 3, 4 })
+        {
+            var door = w.Entities.SpawnOnFace("door", new(5, 1, z), Axis.X)!;
+            door.Set(StateKeys.Locked, z == 4);
+            door.Set(StateKeys.Open, z == 3);
+        }
+        var near = new Int3(8, 1, 4);
+        if (change == "thin ice")
+        {
+            w.SetSolid(near + Int3.Down, 0);
+            w.SetFill(near + Int3.Down, w.Materials.Id("water"), 255);
+            sim.Ice.Freeze(near + Int3.Down, 255);
+        }
+        if (change.StartsWith("deeper")) w.SetFill(near, snow, 60);
+        var a = sim.Spawn("a", new(4, 1, 5));
+        Assert.Contains(near, Nav.FindPath(w, a.Cell, new(12, 1, 4), mover: a)!);
+
+        int asked = 0;
+        w.Entities.UnlockRule = (_, _) =>
+        {
+            if (asked++ > 0) return true;
+            switch (change)
+            {
+                case "a wall": w.SetSolid(near, brick); break;
+                case "a thin wall": w.SetFace(near, Axis.X, brick); break;
+                case "a thing": w.Entities.Spawn("crate", near); break;
+                case "a window": w.Entities.SpawnOnFace("window", near, Axis.X); break;
+                case "snow": w.SetFill(near, snow, 255); w.SetFill(near + Int3.Up, snow, 200); break;
+                case "thin ice": sim.Ice.Thaw(near + Int3.Down, 255); break;
+                default: w.Materials.Override(w.Materials[snow] with { WadeLimit = 20 }); break;
+            }
+            return true;
+        };
+        var way = Nav.FindPath(w, a.Cell, new(12, 1, 4), mover: a)!;
+        Assert.True(asked > 0);
+        Assert.Contains(new Int3(8, 1, 8), way);
+        Assert.Equal(PlainPath(w, a.Cell, new(12, 1, 4), 20000, 0, a), way);
+    }
+
+    /// <summary>A rule that only answers does not cost a second look at the cells, however many doors there are.</summary>
+    [Fact]
+    public void ARuleThatChangesNothingCostsNoSecondLook()
+    {
+        var w = new World(MaterialTable.CreateDefault());
+        var sim = new Simulation(w);
+        ushort brick = w.Materials.Id("brick");
+        w.SetSolidBox(new(0, 0, 0), new(40, 0, 2), brick);
+        for (int x = 4; x <= 36; x += 4)
+        {
+            for (int z = 0; z < 3; z++) for (int y = 1; y < 3; y++) if (z != 1) w.SetFace(new(x, y, z), Axis.X, brick);
+            w.Entities.SpawnOnFace("door", new(x, 1, 1), Axis.X)!.Set(StateKeys.Locked, true);
+        }
+        var a = sim.Spawn("a", new(1, 1, 1));
+        int asked = 0;
+        w.Entities.UnlockRule = (_, _) => { asked++; return true; };
+        sim.Verbs.SetTerms(VerbNames.Open, new VerbTerms { Cost = (_, _, c) => c });
+        Assert.NotNull(Nav.FindPath(w, a.Cell, new(39, 1, 1), mover: a));
+        int looks = w.SpareNavCells!.Looks;
+        asked = 0;
+        Assert.NotNull(Nav.FindPath(w, a.Cell, new(39, 1, 1), mover: a));
+        Assert.True(asked >= 9);
+        Assert.Equal(looks + 1, w.SpareNavCells!.Looks); // the one at its beginning
+    }
+
     [Fact]
     public void ARuleCannotUseTheTurnSearchItIsAskedBy()
     {
