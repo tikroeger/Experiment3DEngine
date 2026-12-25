@@ -114,7 +114,7 @@ public partial class FloorWear : Node3D
                     uint h = (uint)(n % wide / 2) * 374761393u + (uint)(n / wide / 2) * 668265263u;
                     h = (h ^ h >> 13) * 1274126177u;
                     float speck = ((h ^ h >> 16) & 1023) / 1023f, flecks = Mathf.SmoothStep(0.22f, 0.32f, ash * (0.55f + 0.45f * eaten) + 0.42f * (speck - 0.5f));
-                    Over(new Color(0.34f, 0.32f, 0.30f) * (0.75f + 0.5f * speck), 0.62f * flecks);
+                    Over(new Color(0.36f, 0.315f, 0.26f) * (0.75f + 0.5f * speck), 0.62f * flecks);
                 }
                 (bytes[4 * n], bytes[4 * n + 1], bytes[4 * n + 2], bytes[4 * n + 3]) = ((byte)color.R8, (byte)color.G8, (byte)color.B8, (byte)(255 * Mathf.Clamp(alpha, 0, 1)));
 
