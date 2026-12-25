@@ -221,11 +221,28 @@ public partial class BrigadeMain
                 var spot = _camera.UnprojectPosition(FeetOf(person.Agent) + new Vector3(0, up, 0));
                 await Point(spot);
                 if (_pointer.Person?.Agent != person.Agent || Best() is not { WhyNot.IsNone: true }) continue;
+                if (HintFor(null, false).Contains("choose", StringComparison.Ordinal)) throw new InvalidOperationException($"the words beside the mouse say something else than the click does: {HintFor(null, false)}");
                 await Click(spot);
                 return true;
             }
         }
         return false;
+    }
+
+    /// <summary>Chooses one of the crew by a click on the figure, if the words beside the mouse say that this is what it does.</summary>
+    private async Task ChooseByMouse(Person mate)
+    {
+        await LookAt(FeetOf(mate.Agent));
+        foreach (float up in new[] { 0.8f, 1.3f, 0.3f })
+        {
+            await Point(_camera.UnprojectPosition(FeetOf(mate.Agent) + new Vector3(0, up, 0)));
+            if (_pointer.Person?.Agent != mate.Agent) continue;
+            if (!HintFor(null, false).Contains("click: choose", StringComparison.Ordinal)) throw new InvalidOperationException($"the words beside the mouse do not say that a click chooses: {HintFor(null, false)}");
+            await Click(_mouse);
+            if (_selected.Count != 1 || !_selected.Contains(mate.Id)) throw new InvalidOperationException($"a click did not choose {mate.Name}");
+            return;
+        }
+        throw new InvalidOperationException($"the mouse cannot find {mate.Name}");
     }
 
     /// <summary>

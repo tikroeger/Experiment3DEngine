@@ -47,7 +47,7 @@ public partial class BrigadeMain
         _cursor.Visible = goal != null && Storey() == null && !(_pointer.Person != null || PointedThing != null);
         if (goal is { } cell) _cursor.Position = new Vector3(cell.X + 0.5f, Nav.FeetHeight(_world, cell), cell.Z + 0.5f);
         _cursor.Color = WalkHere;
-        _hud.Hint(idle ? "" : HintFor(goal), _mouse);
+        _hud.Hint(idle ? "" : HintFor(goal, Input.IsKeyPressed(Key.Shift)), _mouse);
     }
 
     /// <summary>From outside a click on the house looks into the storey that is pointed at. Its doors to the street are doors all the same.</summary>
@@ -62,19 +62,18 @@ public partial class BrigadeMain
     private static string Tint(string color, string text) => $"[color={color}]{text}[/color]";
     private static string NameOf(Person p) => p.IsCrew ? $"[color=#{BrigadeProps.CrewColors[p.Id].ToHtml(false)}]{p.Name}[/color]" : p.Name;
 
-    private string HintFor(Int3? goal)
+    private string HintFor(Int3? goal, bool more)
     {
         string text = "";
+        var click = ClickNow(more);
         if (Storey() is { } storey)
-            return $"{Capital(StoreyName(storey))}\nclick: look inside{(Chosen.Contains(_game.Holder) ? Tint("#73bfff", "\nright click: water here") : "")}";
+            return $"{Capital(StoreyName(storey))}\n{click.Words}{(Chosen.Contains(_game.Holder) ? Tint("#73bfff", "\nright click: water here") : "")}";
         if (_pointer.Person is { } view && _game.PersonOf(view.Agent) is { } person)
         {
             text = person.IsCrew ? $"{NameOf(person)}, {person.Profile!.Trade}" : $"{person.FullName}: {StateOf(person)}";
-            if (person.IsCrew && person.OnFeet && !_selected.Contains(person.Id)) text += Tint("#a8adb8", "\nclick: choose");
         }
         else if (PointedThing is { } thing) text = (_game.IsDoor(thing) ? $"{Capital(BrigadeGame.Label(thing))} of {_game.DoorPlace(thing)}" : Capital(BrigadeGame.Label(thing))) + DoorState(thing);
-        if (Best() is { } best)
-            text += (text.Length > 0 ? "\n" : "") + (best.WhyNot.IsNone ? $"{NameOf(best.Who)}: {best.Label}{(best.Note.Length > 0 ? Tint("#a8adb8", "  - " + best.Note) : "")}" : $"{best.Label}: {Tint("#ff9a80", best.WhyNot.Text ?? "")}");
+        if (click.Words.Length > 0) text += (text.Length > 0 ? "\n" : "") + click.Words;
         if (Aim() is { } at && Chosen.Contains(_game.Holder) && _game.Holder is { } holder)
         {
             var (hit, arrives) = _game.Stream(holder.Cell, at, _game.SprayReach);
@@ -173,42 +172,48 @@ public partial class BrigadeMain
         return all.FirstOrDefault(c => c.WhyNot.IsNone && _selected.Contains(c.Who.Id)) ?? all.FirstOrDefault(c => _selected.Contains(c.Who.Id));
     }
 
-    private void Do(Choice choice)
-    {
-        var why = choice.Give();
-        if (!why.IsNone) _hud.Say($"{choice.Who.Name}: {why.Text}", true);
-    }
+    private void Do(Choice choice) => Answer(choice.Who, choice.Give());
 
     /// <summary>Where the water would be sent: what is pointed at, or the place on the wall or floor there.</summary>
     private Int3? Aim() => PointedThing is { } e ? e.Cell : _pointer.Person is { } p ? p.Agent.Cell : _pointer.Cell;
 
     // ---- the mouse ----
 
-    private void LeftClick(bool more)
+    /// <summary>What a left click does where the mouse is, and the words beside the mouse that say so; "" where it needs none.</summary>
+    private readonly record struct ClickMeaning(string Words, Action Act);
+
+    /// <summary>The one place where it is decided what a left click means: the words beside the mouse and the click itself both ask here.</summary>
+    /// <param name="more">Shift is held.</param>
+    private ClickMeaning ClickNow(bool more)
     {
-        if (_pointer.Person is { } view && _game.PersonOf(view.Agent) is { IsCrew: true, OnFeet: true } mate && (mate != _game.Holder || _selected.Contains(mate.Id) || more))
+        var best = Best();
+        // With somebody else chosen a click on the one with the nozzle is to help them; on all others of the crew it chooses.
+        if (_pointer.Person is { } view && _game.PersonOf(view.Agent) is { IsCrew: true, OnFeet: true } mate && (more || best == null || mate != _game.Holder || _selected.Contains(mate.Id)))
         {
-            Select(mate.Id, more);
-            return;
+            bool chosen = _selected.Contains(mate.Id);
+            string words = more ? !chosen ? "click: choose as well" : _selected.Count > 1 ? "click: leave out" : "" : !chosen || _selected.Count > 1 ? "click: choose" : "";
+            return new(words.Length > 0 ? Tint("#a8adb8", words) : "", () => Select(mate.Id, more));
         }
-        if (Storey() is { } storey) { _floor = storey; return; }
-        if (Best() is { } best)
-        {
-            Do(best);
-            return;
-        }
-        if (_pointer.Person != null) return;
+        if (Storey() is { } storey) return new("click: look inside", () => _floor = storey);
+        if (best != null)
+            return new(best.WhyNot.IsNone ? $"{NameOf(best.Who)}: {best.Label}{(best.Note.Length > 0 ? Tint("#a8adb8", "  - " + best.Note) : "")}"
+                : $"{best.Label}: {Tint("#ff9a80", best.WhyNot.Text ?? "")}", () => Do(best));
+        if (_pointer.Person != null) return new("", () => { });
+        return new("", GoThere);
+    }
+
+    private void LeftClick(bool more) => ClickNow(more).Act();
+
+    /// <summary>On bare floor: those chosen walk there.</summary>
+    private void GoThere()
+    {
         if (!SomebodyListens()) return;
         if (_pointer.Standing() is not { } goal)
         {
             if (_pointer.Point != null) _hud.Say("Nobody can stand there.", true);
             return;
         }
-        foreach (var p in Chosen.ToList())
-        {
-            var why = _game.Go(p, goal);
-            if (!why.IsNone) _hud.Say($"{p.Name}: {why.Text}", true);
-        }
+        foreach (var p in Chosen.ToList()) Answer(p, _game.Go(p, goal));
     }
 
     private void RightClick()

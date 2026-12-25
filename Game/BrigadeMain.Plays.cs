@@ -54,6 +54,7 @@ public partial class BrigadeMain
         Advised("Jory: click the brass nozzle", "Press 2 for Pell, then click the red hydrant", "Press 3 for Magda, then press O", "Press 4 for Finn, then click the house");
         await Press(Key.Key2);
         Advised("Press 1 for Jory, then click the brass nozzle", "Pell: click the red hydrant");
+        await ChooseByMouse(_game.People[2]);
         await ClickGround(0, _game.NozzleCell);
         if (_game.People[0].Task.Kind != TaskKind.Nozzle) throw new InvalidOperationException("Jory does not go for the nozzle");
         if (!await ClickThing(1, _game.Find("hydrant_1")!, "connect")) throw new InvalidOperationException("the mouse cannot find the hydrant");
