@@ -116,6 +116,18 @@ public sealed partial class NetworkSim
         return part == FluidPart.Gas ? PhaseOf(net).Absolute - Air : Gauge(net);
     }
 
+    /// <summary>The same for liquid, in 1/1024.</summary>
+    private long Fine(Net net, int y)
+    {
+        if (!ForLiquid(net)) return 1024L * PressureAt(net, FluidPart.Liquid, y);
+        LookAtShape(net);
+        var phase = PhaseOf(net);
+        long volume = Volume(net), height = 1024L * PressurePerMetre;
+        long gauge = Catalog.Kinds[net.Kind].OpenTop ? height * (net.Top - net.Bottom + 1) * phase.Liquid / volume
+            : Math.Max(1024L * Air * phase.Liquid / Cushion(volume, phase.Liquid), 1024L * (phase.Absolute - Air));
+        return gauge - height * (y - net.Bottom);
+    }
+
     /// <summary>How much one more unit adds to the pressure, in 1/1024 of a hundredth of a bar; 0 if next to nothing.</summary>
     private long Slope(Net net, FluidPart part)
     {
@@ -514,6 +526,7 @@ public sealed partial class NetworkSim
             int yB = node.Cell.Y + node.Ports[1].Offset.Y;
             int other = b != null ? PressureAt(b, part, yB) : 0;
             if (link.Holds > 0 && other >= link.Holds) return;
+            if (part == FluidPart.Liquid && b != null) other += PressurePerMetre * (yB - y); // it has to be lifted there
             var (from, to) = reading >= other ? (a, b) : (b!, a);
             int drop = Math.Abs(reading - other);
             if (b == null && part == FluidPart.Liquid) drop = Math.Max(drop, PressurePerMetre); // it runs out by its weight
@@ -525,8 +538,8 @@ public sealed partial class NetworkSim
                 long slope = Slope(from, part) + Slope(to, part);
                 if (slope > 0) flow = Math.Min(flow, drop * 1024L / slope / (part == FluidPart.Gas ? 1 : 2));
                 flow = Math.Min(flow, CanEnter(to, part, to == b ? link.Holds : 0, to == b ? yB : y));
-                long mass = flow * PerUnit(node, 0);
-                PutIn(to, mass, TakeOut(from, part, flow));
+                if (part == FluidPart.Liquid) flow = Pass(from, to, flow, from == b ? yB : y, to == b ? yB : y);
+                else PutIn(to, flow * PerUnit(node, 0), TakeOut(from, part, flow));
                 if (to == a) flow = -flow;
             }
             else flow = Release(a, part, flow, node.Cell + node.Ports[1].Offset);
@@ -539,6 +552,25 @@ public sealed partial class NetworkSim
             long rated = Catalog.Kinds[net.Kind].RatedSpeed;
             return (Int128)Inertia(net) * turns * turns * 1_000_000 / (rated * rated);
         }
+    }
+
+    /// <summary>
+    /// Lets liquid from one network into another, but no more than leaves the pressure where it comes from at least
+    /// as high as where it goes; else water would run round a ring of valves for ever. That is tried out: in a hot pipe that is nearly
+    /// empty a single unit may turn to steam and raise the pressure a lot. Returns how much went.
+    /// </summary>
+    private long Pass(Net from, Net to, long flow, int yFrom, int yTo)
+    {
+        for (; flow > 0; flow /= 2)
+        {
+            var (contentA, heatA, contentB, heatB) = (from.Content, from.Heat, to.Content, to.Heat);
+            PutIn(to, flow * from.Fluid!.PerLiquid, TakeOut(from, FluidPart.Liquid, flow));
+            if (Fine(from, yFrom) + 1024L * PressurePerMetre * (yFrom - yTo) >= Fine(to, yTo)) break;
+            (from.Content, from.Heat, to.Content, to.Heat) = (contentA, heatA, contentB, heatB);
+            from.Out -= flow * from.Fluid.PerLiquid;
+            from.Stale = to.Stale = true;
+        }
+        return flow;
     }
 
     private long HeatHeldPerUnit(Net net)
