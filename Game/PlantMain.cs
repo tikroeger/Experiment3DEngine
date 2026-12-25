@@ -36,36 +36,44 @@ public partial class PlantMain : Node3D
     private PlantHud _hud = null!;
     private TagLayer _tags = null!;
     private ChoiceMenu _menu = null!;
+    private GameMenu _pause = null!;
+    /// <summary>Something to read or choose covers the yard, and it waits.</summary>
+    private bool Covered => _hud.SheetShown || _pause.Open;
+    private bool Still => _paused || Covered;
     private readonly List<AgentView> _people = new();
     private int _speed = 1;
     private bool _paused;
     private double _words;
     private readonly List<Tag> _machineTags = new();
     private PlantTasks _tasks = null!;
-    /// <summary>Which line of the tasks is open, and how long its place is still pointed out.</summary>
+    /// <summary>Which of the tasks is on show, and how long its place is still pointed out.</summary>
     private int _task;
     private double _taskShown;
 
     public override void _Ready()
     {
+        Ui.Use(UiStyle.Plant, this);
         LookRig.AddTo(this, YardLook);
         _camera = new IsoCamera { Name = "Camera", Yaw = 215, SizeGoal = 19, Target = new Vector3(16, 1, 20) };
         AddChild(_camera);
-        _spot = GroundMarker.Create(new Color(0.45f, 1f, 0.65f), new Vector2(0.9f, 0.9f), corner: 0.45f, fill: 0.25f, reach: 0.3f);
+        _spot = GroundMarker.Create(Ui.Colours.Walk, new Vector2(0.9f, 0.9f), corner: 0.45f, fill: 0.25f, reach: 0.3f);
         AddChild(_spot);
         _layer = new CanvasLayer();
         AddChild(_layer);
         _menu = new ChoiceMenu();
         AddChild(_menu);
+        var above = new CanvasLayer { Layer = 2 };
+        AddChild(above);
+        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, Help = () => _hud.ShowHelp(), Restart = () => _hud.AskForYard(finished: false) });
         bool finished = OS.GetCmdlineUserArgs().Contains("--finished");
         Begin(finished ? PlantSite.Finished() : PlantSite.Empty());
         LookAtAll();
         ReadArguments();
-        if (!_scripted) _hud.Say(finished ? "Click on a machine to read about it, right click for what can be done with it" : "Choose something from the list and click where it should stand");
+        if (!_scripted) _hud.ShowIntro(_tasks, finished);
     }
 
-    /// <summary>The whole of the yard with its boxes, clear of the list and the strip of keys.</summary>
-    private void LookAtAll() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = (215, new Vector3(16, 1, 19.5f), 20.5f, 20.5f);
+    /// <summary>The whole of the yard with its boxes, clear of the panels.</summary>
+    private void LookAtAll() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = (215, new Vector3(17.4f, 1, 18.5f), 20.5f, 20.5f);
 
     /// <summary>Another yard, as new, and the view as at the start.</summary>
     private void BeginAnew(PlantSite site)
@@ -118,11 +126,13 @@ public partial class PlantMain : Node3D
         _tags = new TagLayer { Left = PlantHud.ListWidth };
         _layer.AddChild(_tags);
         _hud = PlantHud.Create(_sim);
-        _hud.Chosen += name =>
-        {
-            if (name == "") _cursor.ChooseTakeDown();
-            else _cursor.Choose(name);
-        };
+        (_hud.Actions, _hud.Paces, _hud.Mouse) = (Actions(), Paces(), () => _mouse);
+        _hud.Chosen += name => _cursor.Choose(name);
+        _hud.DoAsked += DoNextTask;
+        _hud.MenuAsked += () => { if (_selected is { Alive: true } e) OpenMenu(e); };
+        _hud.WarningClicked += LookAtDanger;
+        // The sheet goes with the hud, so not while its button is being pressed.
+        _hud.YardAsked += finished => Callable.From(() => OtherYard(finished)).CallDeferred();
         _layer.AddChild(_hud);
         _cursor.Said += _hud.Say;
         _tasks = new PlantTasks(site);
@@ -141,15 +151,23 @@ public partial class PlantMain : Node3D
         _sim.WorkFailed += (agent, _, why) => { if (agent == Foreman) _hud.Say($"{agent.Name}: {BuildCursor.Why(why)}"); };
         _sim.Networks.Alarm += OnAlarm;
         _selected = null;
+        (_danger, _words) = (null, 0);
+        _hud.Warn("", "");
+    }
+
+    private void OtherYard(bool finished)
+    {
+        BeginAnew(finished ? PlantSite.Finished() : PlantSite.Empty());
+        _hud.Say(finished ? "Click a machine to read about it, right click it for what can be done with it" : "Choose a piece at the bottom left and click where it should stand");
     }
 
     /// <summary>Whoever is not one of the crew does what the player says.</summary>
     private Agent? Foreman => _sim.Agents.FirstOrDefault(a => _sim.Crew.WorkerOf(a) == null);
 
-    /// <summary>Opens a line of the tasks and shows its place; a second click shuts it.</summary>
+    /// <summary>Puts one of the tasks on show and points out its place.</summary>
     private void ShowTask(int which)
     {
-        _task = which == _task && _taskShown > 0 ? -1 : which;
+        _task = which;
         _hud.Tasks(_tasks, _task);
         if (_task < 0 || _tasks.All[_task].Where() is not { } at) return;
         _taskShown = 6;
@@ -163,10 +181,9 @@ public partial class PlantMain : Node3D
         int next = _tasks.Next;
         if (next < 0)
         {
-            _hud.Say("All of it has been done. F7: the finished plant, as new");
+            _hud.Say("All of it has been done");
             return;
         }
-        _taskShown = 0;
         ShowTask(next);
         try
         {
@@ -185,12 +202,57 @@ public partial class PlantMain : Node3D
         string what = PlantSite.Title(_sim.Networks.Catalog.Kinds[alarm.Kind].Name);
         string? text = alarm.What switch
         {
-            NetworkAlarmKind.Burst when what == "boiler" => "The boiler has gone up! F7: the finished plant, as new   F8: the empty yard",
+            NetworkAlarmKind.Burst when what == "boiler" => "The boiler has gone up! Right click on the wreck to mend it, or start again from the menu",
+            // The warning at the top says it, for as long as it lasts.
+            NetworkAlarmKind.Creaking or NetworkAlarmKind.Dry when what == "boiler" => null,
             NetworkAlarmKind.Burst => _tasks.IsRuin ? null : $"The {what} has burst!", NetworkAlarmKind.Creaking => $"The {what} creaks: too much for it",
             NetworkAlarmKind.Dry => $"The {what} runs dry: draw the fire or let water in", NetworkAlarmKind.Frozen => $"The {what} is frozen",
             NetworkAlarmKind.ValveOpened => "The safety valve blows", _ => null,
         };
         if (text != null) _hud.Say(text);
+    }
+
+    // ---- a boiler that will blow ----
+
+    private Vector3? _danger;
+
+    /// <summary>Tells of the boiler that is worst off, for as long as it is: near what it stands, worn, or hot with next to no water in it.</summary>
+    private void LookForDanger()
+    {
+        var kinds = _sim.Networks.Catalog;
+        ushort boiler = kinds.KindId("boiler");
+        int hottest = kinds.Kinds[boiler].StandsHeat;
+        double Heat(NetworkState s) => hottest > 0 ? s.Celsius * 1000 / hottest : 0;
+        NetworkState? worst = null;
+        foreach (var net in _sim.Networks.Networks)
+            if (net.Kind == boiler && _sim.Networks.TryGetState(net.Id, out var s) && (s.Creaking || s.Dry)
+                && (worst is not { } w || (s.Creaking, Math.Max(s.Strain, Heat(s))).CompareTo((w.Creaking, Math.Max(w.Strain, Heat(w)))) > 0)) worst = s;
+        _danger = null;
+        if (worst is not { } bad)
+        {
+            _hud.Warn("", "");
+            return;
+        }
+        var at = new Vector3(bad.WeakSpot.X + 0.5f, bad.WeakSpot.Y + 0.5f, bad.WeakSpot.Z + 0.5f);
+        _danger = at;
+        bool hot = bad.Dry || Heat(bad) > bad.Strain;
+        string state = hot ? $"{bad.Celsius:0} of the {hottest} °C it stands" : $"{bad.Pressure / 100.0:0.0} of the {bad.Stands / 100.0:0.0} bar it stands";
+        string todo = hot ? "Shut the firebox or let water in." : "Shut the firebox or let steam out.";
+        _hud.Warn(bad.Creaking ? "The boiler is about to blow!" : "The boiler runs dry!", $"{state}. {todo}\n{WhereIs(at)}");
+    }
+
+    private string WhereIs(Vector3 at)
+    {
+        var (seen, room) = (_camera.UnprojectPosition(at), GetViewport().GetVisibleRect().Size);
+        string away = seen.X < PlantHud.ListWidth ? "to the left" : seen.X > room.X ? "to the right" : seen.Y < 0 ? "above" : seen.Y > room.Y ? "below" : "";
+        return away == "" ? "It has a red sign over it. Click here to go there." : $"It is out of sight, {away}. Click here to go there.";
+    }
+
+    private void LookAtDanger()
+    {
+        if (_danger is not { } at) return;
+        _camera.CenterOn(at);
+        _camera.SizeGoal = Mathf.Min(_camera.SizeGoal, 13);
     }
 
     // ---- saving ----
@@ -209,7 +271,7 @@ public partial class PlantMain : Node3D
             _hud.Say("The yard could not be saved");
             return;
         }
-        _hud.Say("Saved. F9 goes back to here");
+        _hud.Say("Saved. F9 comes back to here");
     }
 
     private void QuickLoad()
@@ -235,15 +297,15 @@ public partial class PlantMain : Node3D
 
     public override void _PhysicsProcess(double delta)
     {
-        if (_paused) return;
+        if (Still) return;
         for (int i = 0; i < _speed; i++) _sim.Step();
     }
 
     public override void _Process(double delta)
     {
-        float pace = _paused ? 0 : _speed;
+        float pace = Still ? 0 : _speed;
         const int every = Simulation.MaterialInterval;
-        float between = Mathf.Min(1, (_sim.Tick % every + (_paused ? 0 : _speed * (float)Engine.GetPhysicsInterpolationFraction())) / every);
+        float between = Mathf.Min(1, (_sim.Tick % every + (Still ? 0 : _speed * (float)Engine.GetPhysicsInterpolationFraction())) / every);
         (_pipes.Pace, _machines.Pace, _belts.Pace, _blasts.Pace) = (pace, pace, pace, pace);
         (_machines.Between, _belts.Between) = (between, between);
 
@@ -254,9 +316,9 @@ public partial class PlantMain : Node3D
             _machineTags.Clear();
             _machineTags.AddRange(_machines.Tags());
             var seconds = TimeSpan.FromSeconds(_sim.Tick / 60);
-            _hud.Show($"{_sim.Building.Funds!.Has(0, PlantSite.Money)} {PlantSite.Money}", $"{seconds:m\\:ss}   {(_paused ? "paused" : _speed == 1 ? "" : $"{_speed} times as fast")}", Keys(),
-                _cursor.Tool switch { BuildTool.Build => _cursor.Def!.Name, BuildTool.TakeDown => "", _ => "-" });
-            _hud.Sheet(SheetOf(_selected ?? _pointed));
+            _hud.Show($"{_sim.Building.Funds!.Has(0, PlantSite.Money)} {PlantSite.Money}", $"{(int)seconds.TotalMinutes}:{seconds.Seconds:00}", _cursor.Tool == BuildTool.Build ? _cursor.Def!.Name : "");
+            _hud.AboutMachine(SheetOf(_selected ?? _pointed), clicked: _selected != null);
+            LookForDanger();
             if (_tasks.Look()) _task = _tasks.Next;
             _hud.Tasks(_tasks, _task);
         }
@@ -264,7 +326,7 @@ public partial class PlantMain : Node3D
         _tags.Tags.AddRange(_cursor.Tags);
         _tags.Tags.AddRange(_machineTags);
         if ((_taskShown -= delta) > 0 && _task >= 0 && _tasks.All[_task].Where() is { } place)
-            _tags.Tags.Insert(0, new(new Vector3(place.X + 0.5f, place.Y + 1.3f, place.Z + 0.5f), "here", new Color(1f, 0.83f, 0.40f), 2));
+            _tags.Tags.Insert(0, new(new Vector3(place.X + 0.5f, place.Y + 1.3f, place.Z + 0.5f), "here", Ui.Colours.Accent, 2));
         RunAutomation();
     }
 }
