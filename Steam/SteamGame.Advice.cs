@@ -65,16 +65,18 @@ public sealed partial class SteamGame
         return Sim.Machines.CountOf(fire, World.EntityDefs["coal"]) + (loose + SteamDefs.Scuttle - 1) / SteamDefs.Scuttle;
     }
 
-    /// <summary>What mending costs: a third of a new one, and at least two crowns. The town's fitter does it at once, also for a firm in debt.</summary>
-    public int MendCost(Entity thing) => Math.Max(2, (Things.TryGetValue(thing.Def.Name, out var def) ? def.Cost : 12) / 3);
+    /// <summary>What mending costs: a third of a new one, and at least two crowns, and one for each pipe that burst with it. The town's fitter does it at once, also for a firm in debt.</summary>
+    public int MendCost(Entity thing) => (TornPipes(thing) > 0 && Sim.Machines.Of(thing) is { Broken: false, Damage: 0 } ? 1 : Math.Max(2, (Things.TryGetValue(thing.Def.Name, out var def) ? def.Cost : 12) / 3)) + TornPipes(thing);
 
     public Reason Mend(Entity thing)
     {
-        if (Phase == SteamPhase.Lost || Sim.Machines.Of(thing) is not { Def: { } def } m || !m.Broken && m.Damage == 0) return NotNow;
+        if (Phase == SteamPhase.Lost || Sim.Machines.Of(thing) is not { Def: { } def } m || !m.Broken && m.Damage == 0 && TornPipes(thing) == 0) return NotNow;
+        bool burst = m.Broken;
         Purse.Book(Entry.Built, -100L * MendCost(thing));
         _townMends = true;
         try { Sim.Machines.Mend(thing, def.HitPoints); }
         finally { _townMends = false; }
+        if (thing.Def.Name == "boiler") MendAround(thing, burst);
         return Reason.None;
     }
 
@@ -97,31 +99,22 @@ public sealed partial class SteamGame
         Int3? At(string name) => Find(name)?.Cell;
 
         // ---- what breaks ----
-        if (Sim.Machines.All.FirstOrDefault(m => m.Broken && m.Entity is { Placement: EntityPlacement.Cells }) is { Entity: { } wreck })
-            return new($"Mend the {SteamDefs.Title(wreck.Def.Name)}", $"The town's fitter does it for {MendCost(wreck)} crowns. Click it, then \"Mend\".", wreck.Cell, () => Mend(wreck), true);
+        if (MendWhatBroke() is { } mend) return mend;
         if (Sim.Networks.Tick == 0) return new("Coal on the fire", "Click the firebox, then \"Shovel coal\".", At("fire"), () => Stoke(Find("fire")!)); // the gauges have not moved yet
+        var below = fires.Where(f => !IsUp(f.Cell)).ToList();
         if (level < 200 && pressure < 25 && OpeningOf("cock") == 0)
-            return new("Fill the boiler by hand", "There is no steam to drive the pump. Open the filling cock: the town main fills a boiler that has no pressure.", At("cock"), Opens("cock", 1000), true);
-        if (OpeningOf("cock") > 0 && (level > 550 || pressure > 150)) return new("Shut the filling cock", "The pump can do it again.", At("cock"), Opens("cock", 0));
-        if (level < Dry && pressure >= 25)
         {
-            // One order, the same as the news gives: less fire and more water, both at once.
-            var hot = fires.Where(f => OpeningAsked(f) > Embers && !IsHeldAt(f)).ToList();
-            bool thirsty = OpeningOf("pump") < 1000 && !IsHeld("pump");
-            if (hot.Count > 0 || thirsty)
-                return new("The boiler runs dry!", "It bursts if it is fired without water. Shut the damper of the firebox and open the pump all the way.", At("pump"), () =>
-                {
-                    if (thirsty && Opens("pump", 1000)() is { IsNone: false } not) return not;
-                    foreach (var fire in hot)
-                        if (SetOpening(fire, Embers) is { IsNone: false } no) return no;
-                    return Reason.None;
-                }, true, Act: "Do both");
-            return new("Wait for water", $"The glass shows {level / 10} %. The pump gives all it has: leave the fire low until a quarter is there again.", At("glass"), Urgent: true);
+            var burning = level >= Dry ? [] : below.Where(f => OpeningAsked(f) > Embers && CoalOn(f) > 0 && !IsHeldAt(f)).ToList(); // it would boil what trickles in, and no town main fills a boiler under steam
+            return new("Fill the boiler by hand", "There is no steam to drive the pump. Open the filling cock: the town main fills a boiler that has no pressure." + (burning.Count > 0 ? " And shut the damper: a fire under an empty boiler bursts it." : ""), At("cock"), () =>
+            {
+                foreach (var fire in burning)
+                    if (SetOpening(fire, Embers) is { IsNone: false } no) return no;
+                return Opens("cock", 1000)();
+            }, true, Act: burning.Count > 0 ? "Do both" : null);
         }
-        if (level < 250 && !IsHeld("pump") && OpeningOf("pump") < 1000 && pressure >= 25)
-            return new("Water!", "The boiler is nearly empty, and it will burst if it runs dry. Open the pump all the way.", At("pump"), Opens("pump", 1000), true);
-        if (level < 250 && pressure >= 25 && fires.All(f => OpeningAsked(f) <= Embers || IsHeldAt(f)))
-            return new("Wait for water", $"The glass shows {level / 10} %. The pump gives all it has: leave the fire low until a quarter is there again.", At("glass"));
+        if (OpeningOf("cock") > 0 && (level > 550 || pressure > 150)) return new("Shut the filling cock", "The pump can do it again.", At("cock"), Opens("cock", 0));
+        if (WaterFor("glass", "pump", below, pressure) is { } water) return water;
+        if (WaterFor("glass_2", "pump_2", fires.Except(below).ToList(), UpperPressure) is { } above) return above;
         // Whoever takes their time on the first morning is not to lose the thread over coal and needle: nothing goes on before this valve is open.
         if (!started && OpeningOf("main") == 0 && pressure >= 120) return OpenMain(started)!;
         foreach (var fire in fires)

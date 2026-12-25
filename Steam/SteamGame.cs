@@ -84,6 +84,7 @@ public sealed partial class SteamGame
         Clock.SetTime(1, _customers.Where(c => c.Signed).Min(c => c.Def.Hours[0].From));
         Clock.Paused = true; // until the first steam arrives; nobody is late on their first morning
         Sim.Networks.Alarm += Tell;
+        Sim.Networks.SegmentDestroyed += Tear;
         _atDawn = Sim.Networks.HeatBooks;
         SetUpSaving();
     }
@@ -307,9 +308,9 @@ public sealed partial class SteamGame
     private void Tell(NetworkAlarm alarm)
     {
         string kind = Sim.Networks.Catalog.Kinds[alarm.Kind].Name.Replace('_', ' ');
-        if (alarm.What == NetworkAlarmKind.Burst) Record($"The {kind} has burst!", alarm.Cell, true);
-        else if (alarm.What == NetworkAlarmKind.Dry) Say($"The {kind} is running dry. Shut the damper and open the pump all the way.", alarm.Cell, true);
-        else if (alarm.What == NetworkAlarmKind.Creaking) Say($"The {kind} creaks. It cannot stand this for long.", alarm.Cell, true);
+        if (alarm.What == NetworkAlarmKind.Burst) TellBurst(alarm, kind);
+        else if (alarm.What == NetworkAlarmKind.Dry) Say($"The {(kind == "boiler" ? BoilerName(alarm.Cell) : kind)} is running dry. Shut the damper and open the pump all the way.", alarm.Cell, true);
+        else if (alarm.What == NetworkAlarmKind.Creaking) Say(kind != "boiler" ? $"The {kind} creaks. It cannot stand this for long." : $"The {BoilerName(alarm.Cell)} creaks. {(alarm.Value < 1000 && Sim.Networks.StateAt(alarm.Cell, alarm.Kind).Dry ? "Its plates are getting hot: it bursts within the hour if it stays dry" : "It cannot stand this for long")}.", alarm.Cell, true);
     }
 
     // ---- the evening ----
