@@ -17,6 +17,7 @@ public partial class PlantMain
     /// <summary>
     /// `-- --play=build|tour|trouble [--shots=folder]` plays by itself and quits, with 0 if all went as it should: builds and starts the small plant, looks around in the finished one,
     /// or lets things go wrong. Runs of this kind save to a file of their own. `--shot=/path.png [--frames=n]` takes a picture and quits.
+    /// `--tell` prints the state of every machine and pipe.
     /// `--finished` begins with the finished plant; `--ahead=seconds` runs on before anything is drawn; `--yaw= --pitch= --zoom= --look=x,y,z` set the view.
     /// </summary>
     private void ReadArguments()
@@ -33,6 +34,12 @@ public partial class PlantMain
                 case "--shot": _shotPath = value; break;
                 case "--frames": _shotFrame = int.Parse(value); break;
                 case "--ahead": _site.Run(Number()); break;
+                case "--tell":
+                    foreach (var m in _sim.Machines.All)
+                        GD.Print($"{m.Entity?.Def.Name} {m.Entity?.Cell} {m.Status} {m.For} cycles={m.Node?.LastCycles}/{m.Node?.Def.MaxCycles} open={m.Node?.Opening} runs={m.RunsDone} reads={(m.Gauge is { } g ? _sim.Networks.Read(g) : 0)}");
+                    foreach (var net in _sim.Networks.Networks)
+                        if (_sim.Networks.TryGetState(net.Id, out var s)) GD.Print($"net {net.Id} {_sim.Networks.Catalog.Kinds[net.Kind].Name} {s.Pressure / 100.0:0.0} bar {s.Celsius} C level {s.Level} speed {s.Speed} wear {s.Wear}");
+                    break;
                 case "--yaw": _camera.Yaw = Number(); break;
                 case "--pitch": _camera.Pitch = Number(); break;
                 case "--zoom": _camera.SizeGoal = _camera.Size = Number(); break;
