@@ -11,7 +11,7 @@ using Temple;
 public partial class TrapsMain
 {
     /// <summary>Marks the events a script makes, to tell them from the real mouse.</summary>
-    private const int ScriptDevice = 77;
+    private const int ScriptDevice = Scripted.Device;
 
     private bool _scripted, _scriptLooks;
     private int _speed = 1, _frames, _shotFrame = 30;
@@ -61,7 +61,7 @@ public partial class TrapsMain
 
     private async Task Run(string play)
     {
-        Input.UseAccumulatedInput = false; // else a move of the real mouse is merged into one of the script's, and changes where it goes
+        Scripted.Begin();
         int code = 1;
         _scriptLooks = true;
         try

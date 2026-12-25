@@ -10,7 +10,7 @@ using Sim;
 // Runs without a hand on the mouse: single pictures, the bot, and whole seasons played by clicks and keys that are sent through the engine.
 public partial class OperaMain
 {
-    private const int ScriptDevice = 77;
+    private const int ScriptDevice = Scripted.Device;
     private bool _scripted;
     private int _speed = 1, _frames, _shotFrame = 30;
     private string _play = "";
@@ -131,7 +131,7 @@ public partial class OperaMain
 
     private async Task Run(string play)
     {
-        Input.UseAccumulatedInput = false; // else a move of the real mouse is merged into one of the script's, and changes where it goes
+        Scripted.Begin();
         int code = 1;
         // Without a window the screen is a stamp of 64 by 64; the clicks need room.
         if (DisplayServer.GetName() == "headless") GetWindow().Size = new Vector2I(1600, 1000);
