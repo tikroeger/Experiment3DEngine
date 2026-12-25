@@ -360,12 +360,12 @@ public partial class BrigadeMain
         if (_game.Sim.Tick == tick) throw new InvalidOperationException("the call does not go on after the menu");
     }
 
-    /// <summary>Larger words leave less room: the panels have to find their places all the same, and so has the longest page.</summary>
+    /// <summary>Small and large words: larger ones leave less room, and the panels have to find their places all the same, and so has the longest page.</summary>
     private async Task LargerWords()
     {
         (_tryAdvice, _toldFirst) = (BrigadeAdvice.Longest, true);
         await Shot("tour-8-longest");
-        foreach (string size in new[] { "Large", "Very large", "Normal" })
+        foreach (string size in new[] { "Small", "Large", "Normal" })
         {
             await Press(Key.Escape);
             await ClickButton("Settings");
