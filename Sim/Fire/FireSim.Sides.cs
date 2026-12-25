@@ -4,10 +4,11 @@ namespace Sim;
 // burns, what the other side feels, and when the fire is through.
 //
 // The state block "fire sides" goes with the block "fire" and is written only while some piece
-// burns on one side or an event about one is still to be told:
+// burns on one side, is charred on one side or an event about one is still to be told:
 //
 //   int count: target, byte side (1 the lower cell's, 2 the upper cell's); strictly ascending
 //   int count: int which of what is due in the block "fire", byte side; strictly ascending
+//   int count: target, byte side of what is charred and does not burn; strictly ascending
 public sealed partial class FireSim
 {
     internal const string SidesKey = "fire sides";
@@ -82,17 +83,18 @@ public sealed partial class FireSim
 
     // ---- saving ----
 
-    private sealed record SavedSides(List<(FireTarget Target, FaceSide Side)> Flames, List<(int Due, FaceSide Side)> Due);
+    private sealed record SavedSides(List<(FireTarget Target, FaceSide Side)> Flames, List<(int Due, FaceSide Side)> Due, List<(FireTarget Target, FaceSide Side)> Scorched);
 
     /// <summary>What the block being loaded says, until the fires of the block "fire" are there too.</summary>
     private SavedSides? _sidesInFile;
 
     private void SaveSides(BinaryWriter w)
     {
-        int flames = 0, due = 0, at = 0;
+        int flames = 0, due = 0, scorched = 0, at = 0;
         foreach (var f in _flames.Values) if (f.Side != FaceSide.Both) flames++;
         foreach (var d in _due) if (d.Info.Side != FaceSide.Both) due++;
-        if (flames + due == 0) return;
+        foreach (var s in _scorched.Values) if (s.Side != FaceSide.Both) scorched++;
+        if (flames + due + scorched == 0) return;
         w.Write(flames);
         foreach (var (t, f) in _flames)
         {
@@ -110,43 +112,56 @@ public sealed partial class FireSim
             }
             at++;
         }
+        w.Write(scorched);
+        foreach (var (t, s) in _scorched)
+        {
+            if (s.Side == FaceSide.Both) continue;
+            Write(w, t);
+            w.Write((byte)s.Side);
+        }
     }
 
     private Action PrepareSides(BinaryReader r, int version)
     {
-        var read = new SavedSides(new(), new());
-        for (int n = Count(6); n > 0; n--)
-        {
-            byte part = r.ReadByte();
-            Require(part is (byte)FirePart.FaceX or (byte)FirePart.FaceY or (byte)FirePart.FaceZ or (byte)FirePart.Entity);
-            FireTarget t;
-            if (part == (byte)FirePart.Entity)
-            {
-                int id = r.ReadInt32();
-                Require(id > 0);
-                t = FireTarget.Make(FirePart.Entity, default, id);
-            }
-            else
-            {
-                long key = r.ReadInt64();
-                var cell = CellKey.Unpack(key);
-                Require(CellKey.Pack(cell) == key && InRange(cell));
-                t = FireTarget.Make((FirePart)part, cell, 0);
-            }
-            Require(read.Flames.Count == 0 || read.Flames[^1].Target.CompareTo(t) < 0);
-            read.Flames.Add((t, Side()));
-        }
+        var read = new SavedSides(new(), new(), new());
+        Targets(read.Flames);
         for (int n = Count(5); n > 0; n--)
         {
             int which = r.ReadInt32();
             Require(which > (read.Due.Count == 0 ? -1 : read.Due[^1].Due));
             read.Due.Add((which, Side()));
         }
+        Targets(read.Scorched);
         return () =>
         {
             _sidesInFile = read;
             PutSides();
         };
+
+        void Targets(List<(FireTarget Target, FaceSide Side)> into)
+        {
+            for (int n = Count(6); n > 0; n--)
+            {
+                byte part = r.ReadByte();
+                Require(part is (byte)FirePart.FaceX or (byte)FirePart.FaceY or (byte)FirePart.FaceZ or (byte)FirePart.Entity);
+                FireTarget t;
+                if (part == (byte)FirePart.Entity)
+                {
+                    int id = r.ReadInt32();
+                    Require(id > 0);
+                    t = FireTarget.Make(FirePart.Entity, default, id);
+                }
+                else
+                {
+                    long key = r.ReadInt64();
+                    var cell = CellKey.Unpack(key);
+                    Require(CellKey.Pack(cell) == key && InRange(cell));
+                    t = FireTarget.Make((FirePart)part, cell, 0);
+                }
+                Require(into.Count == 0 || into[^1].Target.CompareTo(t) < 0);
+                into.Add((t, Side()));
+            }
+        }
 
         int Count(int size)
         {
@@ -168,12 +183,14 @@ public sealed partial class FireSim
         }
     }
 
-    /// <summary>Called when either of the two blocks is in place, whichever is first. A side of something that does not burn is passed over.</summary>
+    /// <summary>Called when either of the two blocks is in place, whichever is first. A side of something that neither burns nor is charred is passed over.</summary>
     private void PutSides()
     {
         if (_sidesInFile is not { } sides) return;
         foreach (var (t, side) in sides.Flames)
             if (_flames.TryGetValue(t, out var f)) f.Side = side;
+        foreach (var (t, side) in sides.Scorched)
+            if (_scorched.TryGetValue(t, out var s)) _scorched[t] = s with { Side = side };
         foreach (var due in _due)
             foreach (var (which, side) in sides.Due)
                 if (due.InFile == which) due.Info = due.Info with { Side = side };

@@ -240,7 +240,7 @@ public sealed partial class FireSim
             _fireproof.AddRange(boxes);
             foreach (var (t, f) in flames) _flames[t] = f;
             _nearStale = true;
-            foreach (var (t, mat, gone) in scorched) _scorched[t] = (mat, gone);
+            foreach (var (t, mat, gone) in scorched) _scorched[t] = (mat, gone, FaceSide.Both);
             PutSides();
             FlamesChanged();
             if (!_anyFuel) return; // nothing here burns: nothing to wait for either

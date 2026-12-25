@@ -161,7 +161,14 @@ public readonly record struct FireInfo(FireTarget Target, Int3 Cell, ushort Mate
 
 /// <summary>Something that has burnt in part and does not burn now, as <see cref="FireSim.Charred"/> lists it.</summary>
 /// <param name="Burnt">Units of it that are gone, as from <see cref="FireSim.BurntOf"/>.</param>
-public readonly record struct Charred(FireTarget Target, int Burnt);
+public readonly record struct Charred(FireTarget Target, int Burnt)
+{
+    /// <summary>
+    /// The side of a thin piece that is charred, if the fire (the last one, if there were several) went out before it
+    /// had come through (<see cref="Flammability.BurnsThrough"/>). Both for everything else.
+    /// </summary>
+    public FaceSide Side { get; init; }
+}
 
 /// <summary>Why a fire went out before its fuel was used up.</summary>
 public enum FireEnd : byte

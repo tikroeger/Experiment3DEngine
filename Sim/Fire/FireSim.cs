@@ -79,7 +79,7 @@ public sealed partial class FireSim
 
     private readonly SortedDictionary<FireTarget, Flame> _flames = new();
     /// <summary>What has burnt in part and does not burn now, with how much of it is gone. Not for fill, whose amount says it.</summary>
-    private readonly SortedDictionary<FireTarget, (ushort Mat, int Burnt)> _scorched = new();
+    private readonly SortedDictionary<FireTarget, (ushort Mat, int Burnt, FaceSide Side)> _scorched = new();
     /// <summary>What was put out lately, with the steps for which it will not burn.</summary>
     private readonly SortedDictionary<FireTarget, int> _damp = new();
     /// <summary>Fires that water, snow or sand has come to since the last step.</summary>
@@ -363,7 +363,7 @@ public sealed partial class FireSim
                 bool there = t.Part == FirePart.Entity
                     ? _world.Entities.Get(t.EntityId) is { Removing: false }
                     : Resolve(t, out _, out ushort mat, out _, out _) && mat == s.Mat;
-                if (there) list.Add(new(t, s.Burnt));
+                if (there) list.Add(new(t, s.Burnt) { Side = s.Side });
             }
             return list;
         }
@@ -591,7 +591,7 @@ public sealed partial class FireSim
         var info = Info(t, f, there ? units : 0, there ? CellOf(t, f, entity) : f.Cell, entity);
         // A thing that somebody has picked up is not there to burn, but it is as charred as before.
         bool kept = there || t.Part == FirePart.Entity && _world.Entities.Get(t.EntityId) is { Removing: false };
-        if (kept && t.Part != FirePart.Fill && f.Burnt > 0) _scorched[t] = (f.Mat, f.Burnt);
+        if (kept && t.Part != FirePart.Fill && f.Burnt > 0) _scorched[t] = (f.Mat, f.Burnt, info.Side);
         bool held = there && IsHeld(entity);
         // In the hand nothing around it is hot: put out by command, it may be lit again at once.
         if (held && why == FireEnd.Doused) _damp[t] = DampSteps;

@@ -339,6 +339,31 @@ public class FireWallTests
     }
 
     [Fact]
+    public void WhatWentOutBeforeItWasThroughIsCharredOnThatSideAlsoAfterALoad()
+    {
+        var sim = Flat(out var door, wall: "panel");
+        var (t, wall, both) = (FireTarget.Of(door), FireTarget.Face(new(5, 1, 4), Axis.X), FireTarget.Face(new(5, 3, 1), Axis.X));
+        sim.Fire.Ignite(t, Inside);
+        sim.Fire.Ignite(wall, new(5, 1, 4));
+        sim.Fire.Ignite(both);
+        FireScenes.Steps(sim, 12);
+        foreach (var target in new[] { t, wall, both }) Assert.True(sim.Fire.Extinguish(target));
+        FaceSide Side(Simulation s, FireTarget of) => s.Fire.Charred.Single(c => c.Target == of).Side;
+        foreach (var s in new[] { sim, Load(Save(sim)) })
+        {
+            Assert.Equal((FaceSide.Negative, FaceSide.Positive, FaceSide.Both), (Side(s, t), Side(s, wall), Side(s, both)));
+            Assert.Equal(Save(sim), Save(s));
+        }
+        // With both of them gone nothing is left to say.
+        sim.World.Entities.Remove(door);
+        sim.World.SetFace(new(5, 1, 4), Axis.X, sim.World.Materials.Id("steel"));
+        sim.Fire.ExtinguishAll();
+        foreach (var c in sim.Fire.Charred)
+            if (c.Side != FaceSide.Both) sim.World.SetFace(c.Target.Cell, Axis.X, sim.World.Materials.Id("steel"));
+        Assert.DoesNotContain(sim.World.CollectState(), b => b.Key == "fire sides");
+    }
+
+    [Fact]
     public void SeveralEventsStillToBeToldKeepTheirSides()
     {
         var sim = Flat(out var door, wall: "panel");
@@ -362,6 +387,11 @@ public class FireWallTests
     public void ADamagedBlockOfSidesIsRefusedAndChangesNothing()
     {
         var sim = Flat(out var door);
+        var beside = FireTarget.Face(new(5, 3, 4), Axis.X);
+        sim.World.SetFace(beside.Cell, Axis.X, sim.World.Materials.Id("panel"));
+        sim.Fire.Ignite(beside, new(5, 3, 4));
+        FireScenes.Steps(sim, 8);
+        sim.Fire.Extinguish(beside);
         sim.Fire.Ignite(FireTarget.Of(door), Inside);
         var blocks = sim.World.CollectState();
         var good = blocks.Single(b => b.Key == "fire sides").Bytes;
