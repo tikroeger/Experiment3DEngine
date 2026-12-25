@@ -106,7 +106,7 @@ public partial class BrigadeMain
             else if (play == "lost") await PlayToLose();
             else if (play == "tour") await PlayTour();
             else throw new ArgumentException($"There is no script '{play}'");
-            GD.Print($"brigade script '{play}': {_game.Result}");
+            GD.Print($"brigade script '{play}' went as it should");
             code = 0;
         }
         catch (Exception e)

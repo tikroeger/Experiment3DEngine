@@ -15,7 +15,7 @@
       "storeys": 2,
       "hose": 34, "tank": 60,
       "people": [4, 6],
-      "rooms": 1, "pieces": 3, "hot": 280, "burning": 80,
+      "rooms": 1, "pieces": 4, "hot": 300, "burning": 150,
       "openDoors": 35, "lockedDoors": 0, "mistakes": 10
     },
     {

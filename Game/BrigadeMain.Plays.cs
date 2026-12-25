@@ -284,7 +284,11 @@ public partial class BrigadeMain
         while (!_game.Over && _game.Seconds < 1200) await Frames(1);
         await Frames(10);
         await Shot("lost-9-end");
-        if (_game.Result is not { } r || r.Standing > 65) throw new InvalidOperationException($"the house still stands: {_game.Result}");
+        if (_game.Result is not { } r || r.Standing > 70 || r.Saved == r.People) throw new InvalidOperationException($"that was not lost: {_game.Result}");
+        if (_game.Lesson == "" || !_game.Story.Any(n => n.Bad)) throw new InvalidOperationException("the end does not say why");
+        GD.Print(r);
+        GD.Print(_game.Lesson);
+        await AnotherTry();
     }
 
     /// <summary>What the other scripts leave out: the choice of a call, the menu, crawling, other floors, a damaged save, the walls.</summary>
@@ -293,8 +297,12 @@ public partial class BrigadeMain
         await Frames(20);
         await Press(Key.F8);
         await Shot("tour-1-calls");
-        await Press(Key.Key1);
-        if (_game.Options.Call != "easy") throw new InvalidOperationException("1 did not choose the easy call");
+        foreach (var (key, call) in new[] { (Key.Key3, "hard"), (Key.Key2, "middle"), (Key.Key1, "easy") })
+        {
+            if (!_sheets.Choosing) await Press(Key.F8);
+            await Press(key);
+            if (_game.Options.Call != call || _sheets.Choosing || !_sheets.Shown) throw new InvalidOperationException($"{key} did not go to the {call} call");
+        }
         await Click(new Vector2(800, 900));
         await Shot("tour-2-easy");
         await Press(Key.Key4);
