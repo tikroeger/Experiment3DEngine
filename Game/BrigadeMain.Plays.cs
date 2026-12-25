@@ -403,10 +403,29 @@ public partial class BrigadeMain
         await Press(Key.Space);
     }
 
+    /// <summary>As a player finds it: the list of calls, with nothing behind it that could be saved or gone back to.</summary>
+    private async Task BeforeAnyCall()
+    {
+        _standIn = true;
+        ShowCalls();
+        bool had = HasSave;
+        ulong written = had ? FileAccess.GetModifiedTime(_savePath) : 0;
+        await Press(Key.Escape);
+        if (!_pause.Open) throw new InvalidOperationException("Esc on the list of calls did not open the menu");
+        await Press(Key.F5);
+        if (_sheets.On != BrigadeSheets.Page.Trouble || HasSave != had || had && FileAccess.GetModifiedTime(_savePath) != written) throw new InvalidOperationException("a call that nobody chose was saved");
+        await Press(Key.Enter);
+        if (_sheets.On != BrigadeSheets.Page.Calls) throw new InvalidOperationException("the list of calls did not come back");
+        await ClickButton("2   Tallow Street 12");
+        if (_standIn || _sheets.On != BrigadeSheets.Page.Arrival) throw new InvalidOperationException("the button did not go to the call");
+        await Press(Key.Enter);
+    }
+
     /// <summary>What the other scripts leave out: the choice of a call, the menus, crawling, other floors, a damaged save, the walls.</summary>
     private async Task PlayTour()
     {
         await Frames(20);
+        await BeforeAnyCall();
         await Press(Key.F8);
         await Shot("tour-1-calls");
         foreach (var (key, call) in new[] { (Key.Key3, "hard"), (Key.Key2, "middle"), (Key.Key1, "easy") })
