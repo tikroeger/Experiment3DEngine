@@ -10,7 +10,7 @@ using Godot;
 public sealed class SteamSigns
 {
     /// <summary>A machine in good order of which nothing has been told.</summary>
-    private static readonly Dictionary<string, float> Usual = new() { ["speed"] = 0.75f, ["air"] = 0.5f, ["level"] = 0.65f };
+    private static readonly Dictionary<string, float> Usual = new() { ["speed"] = 0.75f, ["air"] = 0.5f, ["level"] = 0.65f, ["served"] = 0.8f };
     private readonly Dictionary<string, float> _told = new();
 
     /// <summary>Angle of its shaft in radians.</summary>
@@ -118,6 +118,7 @@ public sealed partial class SteamModel : Node3D
             Joints(signs, puffs);
             Mouths(signs, puffs);
             Exhausts(signs, puffs);
+            Wafts(signs, puffs);
         }
         if (puffs == null || signs.Fire <= 0.02f || _stacks.Count == 0 || _time - _puffed < 0.22f) return;
         _puffed = _time;
@@ -164,6 +165,26 @@ public sealed partial class SteamModel : Node3D
     {
         _exhausts.Add(at);
         return this;
+    }
+
+    /// <summary>Where steam wafts off while "served" says that warmth comes: thin and seldom with little of it, white and thick with plenty.</summary>
+    public SteamModel Steams(Vector3 at, float radius)
+    {
+        _wafts.Add((at, radius));
+        return this;
+    }
+
+    private readonly List<(Vector3 At, float Radius)> _wafts = new();
+    private float _wafted;
+
+    private void Wafts(SteamSigns signs, SoftPuffs puffs)
+    {
+        float served = Mathf.Clamp(signs["served"], 0, 1);
+        if (_wafts.Count == 0 || served < 0.03f || _time < _wafted) return;
+        _wafted = _time + 0.75f - 0.5f * served;
+        int i = 0;
+        foreach (var (at, radius) in _wafts)
+            puffs.Add(GlobalTransform * (at + new Vector3(radius * Mathf.Sin(_time * 3.7f + i++), 0, radius * Mathf.Cos(_time * 2.9f + i))), new Color(0.90f, 0.88f, 0.84f, 0.07f + 0.20f * served), radius * (0.9f + 0.6f * served), 0.45f + 0.35f * served, 2.2f);
     }
 
     private readonly List<Vector3> _exhausts = new();

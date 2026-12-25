@@ -99,6 +99,9 @@ public sealed partial class SteamView : Node3D
         if (m.Node is not { } node) return;
         Go("opening", node.Opening / 1000f, 0.9f);
 
+        // How much of what it can use comes: for those who live by steam and shaft.
+        if (node.Def.MaxCycles > 0) Go("served", node.LastCycles / (float)node.Def.MaxCycles, 0.4f);
+
         // What has no shaft of its own, such as a pump with a motor, turns while it works.
         if (s.Shaft == null && node.Def.MaxCycles > 0)
         {
