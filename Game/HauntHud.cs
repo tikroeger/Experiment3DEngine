@@ -212,7 +212,8 @@ public partial class HauntHud : Control
         else
         {
             text += $"His name: {Lead(_game.HisName)}\n\n";
-            text += string.Join("\n\n", known.Select(k => $"{Lead(Papers.All[k].Title)}\n{(k == "rent_book" ? Papers.All[k].Text.Replace("\n\n", "\n") : Papers.All[k].Text.Split("\n\n")[^1])}"));
+            // Of all but the rent book only the line that matters, or the page would grow higher than the picture.
+            text += string.Join("\n", known.Select(k => k == "rent_book" ? $"{Lead(Papers.All[k].Title)}\n{Papers.All[k].Text.Replace("\n\n", "\n")}\n" : $"{Lead(Papers.All[k].Title + ":")} {Papers.All[k].Text.Split("\n\n")[^1]}"));
         }
         _sheet.Show("Notebook", text, 860, ("Go on", "play", CloseSheet));
     }
@@ -254,7 +255,7 @@ public partial class HauntHud : Control
             case "key":
                 return state.Flag("key_left") ? ("Take his key", "He put it down where he stood.", "") : ("Get his key", "He has it on him, and only a mirror shows him.", "");
             case "room":
-                return doorThere ? ("Go in at the fourth door", "It is there now, in the back passage.", "passage") : ("Find the fourth door in the back passage", comeBack, "passage");
+                return doorThere ? ("Go in at the fourth door", "It is there now, in the back passage." + (state.Flag("expected") ? " Whoever has his key should go." : ""), "passage") : ("Find the fourth door in the back passage", comeBack, "passage");
             case "settle":
                 return ("Call him by his name and give back his key", doorThere ? "Lay it on the table in his room, behind the fourth door in the back passage." : "The fourth door in the back passage is gone. " + comeBack, "passage");
             default:

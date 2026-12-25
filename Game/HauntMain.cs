@@ -274,7 +274,9 @@ public partial class HauntMain : Node3D
         {
             var zone = _world.Zones[room];
             var box = zone.Boxes[0];
-            _marks.Rooms.Add((new Vector3((box.Min.X + box.Max.X + 1) / 2f, box.Min.Y, (box.Min.Z + box.Max.Z + 1) / 2f + (room == "kitchen" ? 2.4f : 0)), zone.Data.Text(HauntKeys.Label) ?? room, room == _hud.GoalRoom));
+            // Beside the kitchen table, and in the corner of the hall where the three do not stand at first.
+            var aside = room switch { "kitchen" => new Vector3(0, 0, 2.4f), "hall" => new Vector3(1.5f, 0, 1.6f), _ => Vector3.Zero };
+            _marks.Rooms.Add((aside + new Vector3((box.Min.X + box.Max.X + 1) / 2f, box.Min.Y, (box.Min.Z + box.Max.Z + 1) / 2f), zone.Data.Text(HauntKeys.Label) ?? room, room == _hud.GoalRoom));
         }
         // The way into the story is pointed out; what the rent book speaks of only to those who get nowhere.
         var next = _game.Advice.Thing is { Length: > 0 } name && (_adviceGiven || name == HauntDefs.RoomKey || !_game.Story.State.Flag("book_read")) && _game.Find(name) is { } thing ? Outer(thing) : null;
