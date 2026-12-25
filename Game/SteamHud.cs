@@ -428,8 +428,10 @@ public sealed partial class SteamHud : Control
         if (hand)
         {
             var row = Entry($"Take on {SteamGame.Helper}", $"{_game.Level.Wage} a day", true, false, () => HandAsked?.Invoke());
-            row.TooltipText = "Four hands: one can stoke while the other is down in the yard.";
             _shopRows.AddChild(row);
+            var about = Ui.RichText(Inner, Ui.Small);
+            about.Text = Ui.Tint(C.Dim, "Sees to the yard: engines, bearings, ash. Ada stays up at the fire.");
+            _shopRows.AddChild(about);
         }
         _shop.ResetSize();
         _right.ResetSize();

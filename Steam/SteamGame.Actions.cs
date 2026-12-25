@@ -57,10 +57,10 @@ public sealed partial class SteamGame
         if (!CanHire && !CanHireAnother) return NotNow;
         bool first = _workers.Count == 0;
         var agent = Sim.Spawn(first ? Stoker : Helper, World.Markers[first ? "stoker" : "fitter"].Cell);
-        Sim.Crew.Enlist(agent);
+        Sim.Crew.Enlist(agent, first ? 0 : YardCrew);
         _workers.Add((agent.Id, Day));
         TendFires();
-        Say(first ? "Ada takes the shovel. She stokes, carries the ashes and sets the valves for you: one thing after the other." : "Emil has come: four hands from now on.", agent.Cell);
+        Say(first ? "Ada takes the shovel. She stokes, carries the ashes and sets the valves for you: one thing after the other." : "Emil has come. The yard is his from now on: engines, bearings, ash. Fire and valves up here stay with Ada.", agent.Cell);
         return Reason.None;
     }
 
@@ -73,17 +73,26 @@ public sealed partial class SteamGame
     /// </summary>
     private const int LowFire = 1, FreshCoal = 2;
 
+    /// <summary>What is hauled down in the yard is a list of its own once there are two: the second hand takes only that, the first only what is up at the fire.</summary>
+    private const int YardCrew = 1;
+    /// <summary>Everything lower than this is down in the yard; the platform is higher.</summary>
+    private const int Platform = 3;
+
+    /// <summary>Whose work is it? With one, everything is theirs; with two, the yard is the second one's.</summary>
+    private Agent? HandFor(Entity thing) => _workers.Count == 0 ? null : Sim.AgentById(_workers[_workers.Count > 1 && thing.Cell.Y < Platform ? 1 : 0].Agent);
+
     /// <summary>Every fire gets its coal and every pan is emptied, also those built later.</summary>
     private void TendFires()
     {
         if (_workers.Count == 0) return;
+        if (_workers.Count > 1 && Sim.AgentById(_workers[1].Agent) is { } second) Sim.Crew.Enlist(second, YardCrew); // in saves from before there was a yard crew as well
         var (coal, ash) = (World.EntityDefs["coal"], World.EntityDefs["ash"]);
         if (Find("coal") is { } box)
             foreach (var fire in Of("firebox").ToList())
                 if (CoalOn(fire.Entity!) <= LowFire && !Sim.Crew.Hauls.Any(h => h.Good == coal.Name && h.To.EntityId == fire.Id)) Sim.Crew.Add(coal, FreshCoal, box, fire.Entity!, 2);
         if (Find("ashes") is { } heap)
             foreach (var pan in Of("ash_pan").ToList())
-                if (Sim.Machines.CountOf(pan.Entity!, ash) is >= AshTrip and var lies && !Sim.Crew.Hauls.Any(h => h.Good == ash.Name && h.From.EntityId == pan.Id)) Sim.Crew.Add(ash, lies, pan.Entity!, heap, 1);
+                if (Sim.Machines.CountOf(pan.Entity!, ash) is >= AshTrip and var lies && !Sim.Crew.Hauls.Any(h => h.Good == ash.Name && h.From.EntityId == pan.Id)) Sim.Crew.Add(ash, lies, pan.Entity!, heap, 1, _workers.Count > 1 ? YardCrew : 0);
     }
 
     // ---- customers and the catalogue ----
