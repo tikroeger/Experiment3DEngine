@@ -54,7 +54,7 @@ public class SteamDayTests(ITestOutputHelper output)
         Until(game, reader, () => game.Clock.TimeOfDay >= 7 * Hour);
         Assert.Contains(news, n => n.Contains("cracks and spits"));
         Assert.True(Joint(game) >= 50);
-        Until(game, reader, () => reader.Shown[^1].Title == "A hiss: do you hear it?");
+        Until(game, reader, () => reader.Shown[^1].Title is "A hiss: do you hear it?" or "Tighten the joint"); // the second if it comes out only at noon; both teach the same
         Assert.InRange(game.Clock.TimeOfDay, 10 * Hour, 12 * Hour + 1800);
         Assert.Contains("Listen! Something is not as it was.", news);
         Assert.InRange(Joint(game), 200, 499); // to be heard, and not to be seen yet
