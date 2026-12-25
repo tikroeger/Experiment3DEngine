@@ -22,7 +22,10 @@ public sealed partial class TideGame
         if (lamps.Where(l => l.Lamp!.IsOn && OilIn(l.Lamp) < 30).Select(l => l.Who).FirstOrDefault() is { } low)
             return Flasks > 0 ? $"{low.First}'s lantern burns low: O pours in a flask of oil" : $"{low.First}'s lantern burns low and there is no oil: look for a can, or light a lamp on a wall";
         if (able.FirstOrDefault(m => Inside(m) && !IsLit(m.Agent.Cell)) is { } dark)
-            return $"{dark.First} stands in the dark and loses nerve: stay by a lantern, or light one (L)";
+            return $"{dark.First} stands in the dark and loses nerve" + (LampOf(dark) is not { } lamp ? $", without a lantern: bring {dark.First} to somebody who has light"
+                : Drowns(lamp) ? ", and the water keeps the lantern out: go where it is less deep"
+                : OilIn(lamp) > 0 ? ": L lights the lantern"
+                : Flasks > 0 ? ": the lantern is dry, O fills and lights it" : $": the lantern is dry and there is no oil. Bring {dark.First} to somebody who has light");
         int done = World.Entities.All.Count(e => e.Get(TideKeys.Searched).AsBool) + Known.Count();
         if (done == 0) return SeaLevel < 1.4 && Party.All(m => m.Agent.Cell.Y >= 4) ? "The cellar goes under first, so look there first: click the cellar door" : "Click on furniture to search it, and on what you find to read it";
         if (Known.Count() is > 0 and < 4 && SeaLevel < 4 && Party.All(m => m.Agent.Cell.Y >= 4) && Find("cellar_door").IsOpen && SeaLevel > 2)

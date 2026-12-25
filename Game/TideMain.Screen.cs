@@ -65,6 +65,13 @@ public partial class TideMain
         await Until("ten seconds", () => _game.Seconds > shut + 10, 20);
         Must(!cellar.IsOpen, "a door that is shut with all three chosen stays shut");
         var ines = _game.Party[0];
+        await Press(Key.Key4);
+        for (int i = 0; i < 2; i++)
+        {
+            await Press(Key.L);
+            await Until("the lantern", Idle, 10);
+        }
+        Must(_game.Party.Take(2).All(m => _game.LampOf(m)!.IsOn) && heard.Contains("Choose one"), "L with all three chosen lights the second lantern and puts none out");
         await ClickGround(new Int3(18, 4, 15));
         await Until("everybody in the cellar", () => Idle() && _game.Party.All(m => m.Agent.Cell.Y < 4), 40);
         Must(_beacon == null, "the mark goes once they are in the cellar");

@@ -228,7 +228,7 @@ public partial class TideHud : Control
         + $"{Key("Left click")}  walk there, or do what the words beside the mouse say      {Key("Right click")}  everything that can be done\n"
         + $"{Key("1  2  3")}  choose Ines, Berit or Emlyn (or click them, or their cards)      {Key("4")}  all three: whoever is chosen comes along\n"
         + $"{Key("N")}  notebook: clues, and who, what and where; click a name there to cross it out or ring it\n"
-        + $"{Key("L")}  light the lantern or put it out      {Key("O")}  pour in a flask of oil      {Key("G")}  set the lantern down\n"
+        + $"{Key("L")}  light a lantern; with one of them chosen, also put it out      {Key("O")}  pour in a flask of oil      {Key("G")}  set the lantern down\n"
         + $"{Key("Right click on a card")}  what this one has with them: set down, light, fill\n"
         + $"{Key("Tab")}  look at the next floor      {Key("Space")}  back to whoever is chosen      {Key("F")}  three times as fast\n"
         + $"{Key("V")}  show where it is light enough      {Key("M")}  mark everything that can be used      {Key("B")}  walls up or down\n"

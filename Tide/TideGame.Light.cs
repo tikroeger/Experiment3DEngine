@@ -26,6 +26,21 @@ public sealed partial class TideGame
     /// <summary>The lamp somebody has in hand, the one that burns first.</summary>
     public Entity? LampOf(Member who) => World.Entities.HeldBy(who.Agent).Where(IsLamp).OrderByDescending(l => l.IsOn).ThenByDescending(OilIn).FirstOrDefault();
 
+    /// <summary>
+    /// Which of the chosen does one of these to the lantern they carry, if one word is meant for all of them: oil goes where
+    /// the least is left, and light to one that is out. With several chosen none is put out: that would leave somebody in the
+    /// dark who only asked for light. What cannot be done comes with the reason; null if there is nothing to be done.
+    /// </summary>
+    public (Member Who, TideAction Action)? WithLantern(IEnumerable<Member> chosen, params string[] verbs)
+    {
+        var able = chosen.Where(m => m.Able).ToList();
+        var bearers = able.Where(m => LampOf(m) != null);
+        if (verbs.Contains(TideVerbs.Fill)) bearers = bearers.OrderBy(m => OilIn(LampOf(m)!));
+        var all = bearers.SelectMany(m => ActionsFor(m, LampOf(m)!).Where(a => verbs.Contains(a.Verb) && (able.Count == 1 || a.Verb != TideVerbs.Douse)).Select(a => (Who: m, Action: a))).ToList();
+        int first = all.FindIndex(a => a.Action.Possible);
+        return all.Count == 0 ? null : all[Math.Max(first, 0)];
+    }
+
     private void SetUpLamps()
     {
         _oil = Rules.Stats.DefinePool(RuleOwner.Game, "oil", Fixed.Of(99), start: Fixed.Of(FlasksAtFirst));

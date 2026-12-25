@@ -250,16 +250,12 @@ public partial class TideMain
         else _hud.Say("That cannot be done any more.");
     }
 
-    /// <summary>Lights or douses, or fills, the lamp of whoever is chosen first and has one.</summary>
+    /// <summary>Lights or douses, or fills, the lantern among those of the chosen that needs it.</summary>
     private void Lamp(params string[] verbs)
     {
-        if (Chosens.FirstOrDefault(m => _game.LampOf(m) != null) is not { } who)
-        {
-            _hud.Say(Leader is { } dark ? $"{dark.First} has no lantern." : "Nobody there has a lantern.");
-            return;
-        }
-        var actions = _game.ActionsFor(who, _game.LampOf(who)!);
-        if ((actions.FirstOrDefault(a => verbs.Contains(a.Verb) && a.Possible) ?? actions.FirstOrDefault(a => verbs.Contains(a.Verb))) is { } action) Do(who, action);
+        if (!Chosens.Any(m => _game.LampOf(m) != null)) _hud.Say(Leader is { } dark ? $"{dark.First} has no lantern." : "Nobody there has a lantern.");
+        else if (_game.WithLantern(Chosens, verbs) is var (who, action)) Do(who, action);
+        else if (verbs.Contains(TideVerbs.Douse)) _hud.Say("Choose one (1 2 3) to put a lantern out.");
     }
 
     // ---- events ----

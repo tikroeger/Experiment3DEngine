@@ -161,6 +161,48 @@ public class TideOrderTests
     }
 
     [Fact]
+    public void One_word_about_the_lanterns_reaches_the_one_that_needs_it()
+    {
+        // Ines's burns, Berit's is out, Emlyn has none.
+        var game = Quiet();
+        var (ines, berit, emlyn) = (game.Party[0], game.Party[1], game.Party[2]);
+        (Member Who, TideAction Action)? L(params Member[] chosen) => game.WithLantern(chosen, TideVerbs.Light, TideVerbs.Douse);
+        (Member Who, TideAction Action)? O(params Member[] chosen) => game.WithLantern(chosen, TideVerbs.Fill);
+        Assert.Null(L(emlyn));
+        Assert.Equal((ines, TideVerbs.Douse), (L(ines)!.Value.Who, L(ines)!.Value.Action.Verb));
+        Assert.Equal((berit, TideVerbs.Light), (L([.. game.Party])!.Value.Who, L([.. game.Party])!.Value.Action.Verb));
+        game.LampOf(berit)!.Set(StateKeys.On, true);
+        Assert.Null(L([.. game.Party])); // both burn: none is put out
+        Assert.Equal(TideVerbs.Douse, L(berit)!.Value.Action.Verb);
+        // Oil to where the least is.
+        game.LampOf(berit)!.Set(TideKeys.Oil, 20);
+        Assert.True(O([.. game.Party]) is { Action.Possible: true } fill && fill.Who == berit);
+        game.LampOf(ines)!.Set(TideKeys.Oil, 10);
+        Assert.Same(ines, O([.. game.Party])!.Value.Who);
+        // Dry: said, and not passed over.
+        foreach (var who in new[] { ines, berit })
+        {
+            game.LampOf(who)!.Set(StateKeys.On, false);
+            game.LampOf(who)!.Set(TideKeys.Oil, 0);
+        }
+        Assert.Contains("dry", L([.. game.Party])!.Value.Action.WhyNot);
+    }
+
+    [Fact]
+    public void Whoever_stands_in_the_dark_is_told_what_helps_just_them()
+    {
+        var game = Quiet();
+        foreach (var who in game.Party) game.Sim.Teleport(who.Agent, new Int3(25 + who.Index, 1, 14));
+        foreach (var lamp in game.World.Entities.All.Where(TideGame.IsLamp)) lamp.Set(StateKeys.On, false);
+        Run(game, 0.2);
+        Assert.Equal("Ines stands in the dark and loses nerve: L lights the lantern", game.Advice());
+        game.LampOf(game.Party[0])!.Set(TideKeys.Oil, 0);
+        Assert.EndsWith("O fills and lights it", game.Advice());
+        game.Sim.PutDownEverything(game.Party[0].Agent);
+        Assert.Contains("without a lantern", game.Advice());
+    }
+
+    [Fact]
     public void The_warnings_come_while_there_is_still_a_way_up()
     {
         // The doors stand open: the way out is as short as it can be.
