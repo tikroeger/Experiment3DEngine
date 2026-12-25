@@ -390,9 +390,12 @@ public partial class OperaMain
         await Frames(2);
     }
 
+    /// <summary>Events come in pixels of the window, whatever the size of words.</summary>
+    private Vector2 OnWindow(Vector2 at) => GetWindow().GetFinalTransform() * at;
+
     private async Task Point(Vector2 at)
     {
-        Input.ParseInputEvent(new InputEventMouseMotion { Device = ScriptDevice, Position = at, GlobalPosition = at });
+        Input.ParseInputEvent(new InputEventMouseMotion { Device = ScriptDevice, Position = OnWindow(at), GlobalPosition = OnWindow(at) });
         await Frames(2);
     }
 
@@ -400,7 +403,7 @@ public partial class OperaMain
     {
         await Point(at);
         foreach (bool pressed in new[] { true, false })
-            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = which, Pressed = pressed, Position = at, GlobalPosition = at });
+            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = which, Pressed = pressed, Position = OnWindow(at), GlobalPosition = OnWindow(at) });
         await Frames(2);
     }
 
