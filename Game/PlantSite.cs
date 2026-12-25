@@ -21,6 +21,9 @@ public sealed class PlantSite
 
     private PlantSite(Simulation sim) => Sim = sim;
 
+    /// <summary>What flies when a boiler goes up.</summary>
+    public const string Plate = "boiler_plate", Shard = "torn_pipe", LostGauge = "lost_gauge", Ember = "glowing_coal";
+
     /// <summary>What there is to build, in the order and under the headings of the list on the screen.</summary>
     public static readonly (string Heading, string[] Things)[] Catalogue =
     {
@@ -49,6 +52,15 @@ public sealed class PlantSite
         defs.Add(new EntityDef("coal") { Carriable = true, Weight = 1, Stack = 50, Bulk = "coal", BulkUnits = 51, Verbs = take });
         defs.Add(new EntityDef("ash") { Carriable = true, Weight = 1, Stack = 50, Bulk = "ash", BulkUnits = 51, Verbs = take });
         foreach (string good in new[] { "iron", "part" }) defs.Add(new EntityDef(good) { Carriable = true, Weight = 1, Stack = 100, Verbs = take });
+        // What is left of a boiler that has gone up, thrown about the yard. The coals burn for the better part of a minute.
+        defs.Add(new EntityDef(Plate) { Carriable = true, Weight = 20, Verbs = take, Flies = new() { Bounce = 30, Noise = 25 } });
+        defs.Add(new EntityDef(Shard) { Carriable = true, Weight = 6, Verbs = take, Flies = new() { Bounce = 40, Noise = 18 } });
+        defs.Add(new EntityDef(LostGauge) { Carriable = true, Weight = 2, Verbs = take, Flies = new() { Bounce = 35, Noise = 12 } });
+        defs.Add(new EntityDef(Ember)
+        {
+            Carriable = true, Weight = 1, FuelUnits = 130, Flies = new() { Bounce = 20 },
+            Burn = new Flammability(400) { FlameC = 600, HeatStepC = 60, OutC = -300, LightRadius = 3, Gives = new[] { new GasYield("smoke", 6) } },
+        });
         defs.Add(new EntityDef("box") { BlocksMovement = true, Verbs = box });
         defs.Add(new EntityDef("arm") { BlocksMovement = true });
         defs.Add(new EntityDef("lathe") { Size = new(2, 1, 1), BlocksMovement = true, Verbs = box });
@@ -63,6 +75,15 @@ public sealed class PlantSite
         {
             Cost = new GoodsAmount[] { new(Money, Prices.TryGetValue(d.Name, out int price) ? price : d.Form is BuildForm.Pipe or BuildForm.Belt ? 1 : 8) },
         };
+        // Gauges can be torn off by a blast; as the engine makes them nothing breaks them.
+        foreach (var (name, reads) in new[]
+        {
+            (PlantMachines.PressureGauge, NetworkQuantity.Pressure), (PlantMachines.WaterGlass, NetworkQuantity.Level), (PlantMachines.Thermometer, NetworkQuantity.Temperature),
+        })
+        {
+            w.EntityDefs.Add(new EntityDef(name) { Verbs = new VerbDef[] { new(VerbNames.Toggle, 0.2, 1) } });
+            sim.Machines.Add(new MachineDef(name) { Reads = reads, HitPoints = 40, FallsApart = true });
+        }
         PlantMachines.AddTo(sim, build: Priced);
         PlantHands.AddTo(sim);
         sim.Machines.Add(new MachineDef("box") { Slots = 6 });
@@ -85,24 +106,51 @@ public sealed class PlantSite
         sim.Building.Bounds = (new(0, 0, 0), new(Size - 1, 12, Size - 1));
         sim.Building.Funds = new BoxFunds(sim, _ => sim.Entities.All.Where(e => e.Get(InstrumentKeys.Name).AsText == "depot"));
         sim.Networks.Alarm += alarm => Shatter(sim, alarm);
+        // Nothing burns in the air; coals flare up where they come down.
+        sim.Flights.Happened += news =>
+        {
+            if (news is { Kind: FlightNewsKind.Landed, Type: Ember, Thing: { } coal }) sim.Fire.Ignite(coal);
+        };
         return new PlantSite(sim);
     }
 
     /// <summary>
-    /// What a boiler that goes up does to the machines around it; the engine leaves that to the game. It is told once for each of the boiler's four cells, so
-    /// what stands close is broken at once and what is a little farther off is damaged for certain and broken only by a second one.
+    /// What a boiler that goes up does to the machines around it, and what it throws about; the engine leaves that to the game. It is told once for each of the
+    /// boiler's four cells, so what stands close is broken at once and what is a little farther off is damaged for certain and broken only by a second one.
+    /// The boiler itself is broken by the engine, since a piece of it has burst.
     /// </summary>
     private static void Shatter(Simulation sim, NetworkAlarm alarm)
     {
         if (alarm.What != NetworkAlarmKind.Burst || sim.Networks.Catalog.Kinds[alarm.Kind].Name != "boiler") return;
         foreach (var m in sim.Machines.All.ToList())
         {
-            if (m.Entity is not { Placement: EntityPlacement.Cells } e || m.Def is not { HitPoints: > 0 } || m.Broken) continue;
+            if (m.Entity is not { Placement: EntityPlacement.Cells } e || m.Def is not { HitPoints: > 0 } def || m.Broken) continue;
             double x = e.Cell.X + e.Size.X / 2.0 - alarm.Cell.X - 0.5, y = e.Cell.Y + e.Size.Y / 2.0 - alarm.Cell.Y - 0.5, z = e.Cell.Z + e.Size.Z / 2.0 - alarm.Cell.Z - 0.5, far = Math.Sqrt(x * x + y * y + z * z);
-            if (far < 2.6) sim.Machines.Hit(e, 100);
-            else if (far < 5) sim.Machines.Hit(e, 15);
+            if (far >= 5 || def.Vessel == "boiler" && Covers(e, alarm.Cell)) continue;
+            var (at, way) = (e.Cell, new Int3((int)(x / Math.Max(far, 0.1) * 5000), 6500, (int)(z / Math.Max(far, 0.1) * 5000)));
+            if (sim.Machines.Hit(e, far < 2.6 ? 100 : 15) && def.FallsApart) Throw(sim, LostGauge, at, way);
+        }
+        // Eight ways around, a different quarter of them for each of its cells; plates far and high, coals close by.
+        int turn = (alarm.Cell.X & 1) + 2 * (alarm.Cell.Z & 1);
+        // From above the water that the boiler loses in the same moment; the view draws them out of the boiler all the same.
+        var top = alarm.Cell + new Int3(0, FliesFrom, 0);
+        for (int i = 0; i < 8; i++)
+        {
+            double angle = (i * 4 + turn) * Math.Tau / 32;
+            string what = i % 4 == 0 ? Plate : i % 4 == 2 ? Shard : Ember;
+            double wide = what == Ember ? 1600 + 350 * ((i + turn) % 4) : 2600 + 700 * ((i + 2 * turn) % 5), high = what == Ember ? 5000 + 500 * turn : 8500 + 900 * ((i + turn) % 4);
+            Throw(sim, what, top, new((int)(Math.Cos(angle) * wide), (int)high, (int)(Math.Sin(angle) * wide)));
         }
     }
+
+    private static bool Covers(Entity e, Int3 cell) =>
+        cell.X >= e.Cell.X && cell.X < e.Cell.X + e.Size.X && cell.Y >= e.Cell.Y && cell.Y < e.Cell.Y + e.Size.Y && cell.Z >= e.Cell.Z && cell.Z < e.Cell.Z + e.Size.Z;
+
+    /// <summary>How many cells above a boiler what it throws begins to fly.</summary>
+    public const int FliesFrom = 3;
+
+    private static void Throw(Simulation sim, string what, Int3 from, Int3 velocity) =>
+        sim.Flights.Launch(what, new Vec3d(from.X + 0.5, from.Y + 0.3, from.Z + 0.5), velocity, cause: "boiler");
 
     // ---- the empty yard ----
 
