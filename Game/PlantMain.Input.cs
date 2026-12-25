@@ -66,6 +66,8 @@ public partial class PlantMain
         return words + (trouble != "" ? "\n" + Ui.Tint(Ui.Colours.Warn, trouble) : m.Runs ? "\n" + Ui.Tint(Ui.Colours.Good, "runs") : MachineView.Rests(m) ? "\n" + Ui.Tint(Ui.Colours.Dim, "rests: nobody wants more") : "") + more;
     }
 
+    private static string Capital(string words) => char.ToUpperInvariant(words[0]) + words[1..];
+
     private static string TitleOf(Entity e) => e.Get(InstrumentKeys.Name) is { Kind: EntityValueKind.Text } name && name.AsText.Replace('_', ' ') != PlantSite.Title(e.Def.Name)
         ? $"{PlantSite.Title(e.Def.Name)} \"{name.AsText}\"" : PlantSite.Title(e.Def.Name);
 
@@ -73,7 +75,7 @@ public partial class PlantMain
     private string SheetOf(Entity? e)
     {
         if (e is not { Alive: true } || _sim.Machines.Of(e) is not { } m) return "";
-        var lines = new List<string> { $"[font_size={Ui.Large}][b]{TitleOf(e)}[/b][/font_size]" };
+        var lines = new List<string> { $"[font_size={Ui.Large}][b]{Capital(TitleOf(e))}[/b][/font_size]" };
         string trouble = MachineView.Trouble(m);
         if (trouble != "") lines.Add(Ui.Tint(Ui.Colours.Warn, trouble));
         else if (m.Runs) lines.Add(Ui.Tint(Ui.Colours.Good, m.Length > 0 ? $"makes {m.Running!.Name}, {m.Progress * 100 / m.Length} %" : "runs"));
@@ -167,7 +169,7 @@ public partial class PlantMain
         }
         if (choices.Count == 0) return;
         string title = TitleOf(e);
-        choices.Insert(0, (char.ToUpperInvariant(title[0]) + title[1..], null));
+        choices.Insert(0, (Capital(title), null));
         _menu.Open(_mouse + new Vector2(16, 12), choices);
     }
 

@@ -73,7 +73,7 @@ public partial class PlantMain : Node3D
     }
 
     /// <summary>The whole of the yard with its boxes, clear of the panels.</summary>
-    private void LookAtAll() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = (215, new Vector3(16, 1, 19.5f), 20.5f, 20.5f);
+    private void LookAtAll() => (_camera.Yaw, _camera.Target, _camera.SizeGoal, _camera.Size) = (215, new Vector3(17.4f, 1, 18.5f), 20.5f, 20.5f);
 
     /// <summary>Another yard, as new, and the view as at the start.</summary>
     private void BeginAnew(PlantSite site)
