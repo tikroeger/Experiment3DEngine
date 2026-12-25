@@ -159,11 +159,13 @@ public sealed partial class MoverSim
     private static InvalidDataException Damaged(string what) => new($"World file has a damaged mover block: {what}");
 
     /// <summary>For a file that comes before anybody has used movers.</summary>
-    internal static void Check(MaterialTable table, BinaryReader r, int version) => Read(table, r, version);
+    /// <returns>The movers that are there, in order of id.</returns>
+    internal static List<Mover> Check(MaterialTable table, BinaryReader r, int version) => Read(table, r, version).Movers.FindAll(m => m.Alive);
 
     private Action Prepare(BinaryReader r, int version)
     {
         var state = Read(World.Materials, r, version);
+        _sim.FileMovers = state.Movers.FindAll(m => m.Alive); // for the hoists of the same file
         return () => Restore(state);
     }
 
@@ -489,6 +491,7 @@ public sealed partial class MoverSim
         foreach (var f in state.Failed) _failed.Enqueue(f);
         _sent.AddRange(state.Sent);
         Link();
+        _sim.HoistsIfAny?.Link();
         // The lamps were put up before the bodies were there.
         if (World.Claims != null) _sim.LightsIfAny?.InvalidateAll();
     }

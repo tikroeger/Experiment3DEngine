@@ -184,6 +184,7 @@ public sealed partial class MoverSim
         m.BuiltInto.Clear();
         for (int i = 0; i < m.FaceState.Length; i++) if (m.FaceState[i] == Mover.Owned) m.FaceState[i] = Mover.Whole;
         m.Alive = false;
+        _sim.HoistsIfAny?.Lose(m);
         _movers.Remove(m.Id);
         _ids.Remove(m.Id);
         _byName.Remove(m.Name);
@@ -245,7 +246,7 @@ public sealed partial class MoverSim
     /// </summary>
     public bool GoTo(Mover m, string stop)
     {
-        if (!Holds(m) || !m.Running) return false;
+        if (!Holds(m) || !m.Running || m.Hoist is { ByWeight: true }) return false;
         int i = m.StopIndex(stop);
         if (i < 0) return false;
         GoTo(m, i);
@@ -254,11 +255,12 @@ public sealed partial class MoverSim
 
     private void GoTo(Mover m, int point)
     {
-        if (m.Spec.Schedule != MoverSchedule.OnDemand) return;
+        if (m.Spec.Schedule != MoverSchedule.OnDemand || m.Hoist is { ByWeight: true }) return;
         if (m.InGrid && m.At == point) return;
         if (m.Requests.Contains(point)) return;
         m.Requests.Add(point);
         m.Retry = 0;
+        m.Hoist?.CallOther(m);
     }
 
     /// <summary>Sets a stopped mover going again.</summary>
@@ -288,50 +290,52 @@ public sealed partial class MoverSim
     /// Turns a mover round. On the way it goes back to the stop it came from last (one that is
     /// called on demand forgets its other calls); at a stop, one on a schedule sets out the other
     /// way next. It starts from standstill, and runs afterwards even if it was stopped. False
-    /// if it is called on demand and at a stop.
+    /// if it is called on demand and at a stop, or hangs on a rope where the weight decides (<see cref="Sim.Hoist.ByWeight"/>).
     /// </summary>
     public bool Reverse(Mover m)
     {
-        if (!Holds(m)) return false;
+        if (!Holds(m) || m.Hoist is { ByWeight: true }) return false;
         bool onDemand = m.Spec.Schedule == MoverSchedule.OnDemand;
         if (m.InGrid && onDemand) return false;
         // In the middle of a cell what it pushes stays with it until it is on whole cells again:
         // it may be turned round once more before that, and does not look ahead in between.
         if (!m.BetweenCells) LetGoOfPushed(m);
-        m.Heading = -m.Heading;
         m.Running = true;
+        bool jammed = m.Docking;
+        TurnRound(m);
+        if (!m.InGrid && onDemand)
+        {
+            m.Requests.Clear();
+            int k = m.Offset > 0 ? m.Toward : m.At;
+            if (jammed && m.Next(k, m.Heading) is var back and >= 0) k = back;
+            while (!m.Points[k].IsStop) k = m.Next(k, m.Heading);
+            m.Requests.Add(k);
+            m.Hoist?.CallOther(m);
+        }
+        Tell();
+        return true;
+    }
+
+    /// <summary>The other way from here, from standstill, wherever it is; it looks at its way anew.</summary>
+    private void TurnRound(Mover m)
+    {
+        m.Heading = -m.Heading;
         m.Velocity = 0;
         m.Retry = 0;
         m.BlockedBy = null;
         m.CrushWait = 0;
         _sim.TrapsIfAny?.ClosesAnew(m);
         m.Looked = (-1, -1);
-        bool jammed = m.Docking;
         m.Docking = false;
-        if (!m.InGrid)
-        {
-            if (m.Offset > 0)
-            {
-                long length = m.SegmentLength;
-                bool aligned = !m.BetweenCells;
-                var before = m.Origin;
-                (m.At, m.Toward) = (m.Toward, m.At);
-                m.Offset = length - m.Offset;
-                // Exactly half way the nearest cell is the one ahead, which is now the other one.
-                if (m.Origin != before) Hop(m, m.Origin - before);
-                else if (!aligned) Reclaim(m);
-            }
-            if (onDemand)
-            {
-                m.Requests.Clear();
-                int k = m.Offset > 0 ? m.Toward : m.At;
-                if (jammed && m.Next(k, m.Heading) is var back and >= 0) k = back;
-                while (!m.Points[k].IsStop) k = m.Next(k, m.Heading);
-                m.Requests.Add(k);
-            }
-        }
-        Tell();
-        return true;
+        if (m.InGrid || m.Offset == 0) return;
+        long length = m.SegmentLength;
+        bool aligned = !m.BetweenCells;
+        var before = m.Origin;
+        (m.At, m.Toward) = (m.Toward, m.At);
+        m.Offset = length - m.Offset;
+        // Exactly half way the nearest cell is the one ahead, which is now the other one.
+        if (m.Origin != before) Hop(m, m.Origin - before);
+        else if (!aligned) Reclaim(m);
     }
 
     /// <summary>Changes the top speed, in mm/s (1 to <see cref="MoverSpec.MaxSpeed"/>).</summary>
@@ -369,7 +373,7 @@ public sealed partial class MoverSim
     public const string CallVerb = "call";
 
     private static Reason WhyNoCall(Simulation sim, Agent agent, Entity target, Entity? with) =>
-        CalledBy(sim, target) is { Mover.Running: true } ? Reason.None : Reason.OutOfService;
+        CalledBy(sim, target) is { Mover.Running: true } call && call.Mover.Hoist?.Comes(call.Mover, call.Stop) != false ? Reason.None : Reason.OutOfService;
 
     private static void CallFor(Simulation sim, Agent agent, Entity target, Entity? with)
     {
@@ -509,6 +513,11 @@ public sealed partial class MoverSim
                 _anyInsists = false;
                 foreach (var m in _movers.Values) // nothing calls out, so they stay the same
                 {
+                    if (m.Hoist is { } hoist)
+                    {
+                        if (hoist.First == m) StepHoist(hoist, ref errors); // both ends of the rope at once
+                        continue;
+                    }
                     _insisted = m.Insists;
                     m.Insists = 0;
                     if (!Resting(m)) StepMover(m);

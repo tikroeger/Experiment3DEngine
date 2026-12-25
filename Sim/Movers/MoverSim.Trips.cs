@@ -344,6 +344,7 @@ public sealed partial class MoverSim
                 if (agent.Path != null || agent.Cell != t.Landing) return Replan(agent, ref t); // pushed aside
                 if (!m.Running) return Replan(agent, ref t);
                 if (++t.Waited > MaxTripWait) return GiveUp(agent, t, Reason.WaitedTooLong);
+                if (t.Waited % HeldUpWait == 0 && !Serves(m, agent, t.From, t.To)) return Replan(agent, ref t);
                 if (!m.InGrid || m.At != t.From)
                 {
                     t.Again = 0;
@@ -403,6 +404,7 @@ public sealed partial class MoverSim
                 {
                     if (!m.Running) return Replan(agent, ref t);
                     if (++t.Waited > MaxTripWait) return GiveUp(agent, t, Reason.WaitedTooLong);
+                    if (t.Waited % HeldUpWait == 0 && !Serves(m, agent, m.At, t.To)) return Replan(agent, ref t);
                     if (AnotherWay(agent, ref t, m)) return true;
                     GoTo(m, t.To);
                     return true;
@@ -435,7 +437,7 @@ public sealed partial class MoverSim
     /// <summary>It stands at, or on, a mover that is held up: is there a way without that one? Then it takes it.</summary>
     private bool AnotherWay(Agent agent, ref Trip t, Mover m)
     {
-        if (m.BlockedBy == null || t.Replans >= MaxReplans) return false;
+        if (m.BlockedBy == null && m.Hoist?.OtherOf(m)?.BlockedBy == null || t.Replans >= MaxReplans) return false;
         if (t.Waited % HeldUpWait != 0 || !System.Numerics.BitOperations.IsPow2(t.Waited / HeldUpWait)) return false;
         var standing = _sim.StandingOf(agent);
         var spots = t.Job is { } job ? _sim.SpotsOf(agent, job) : null;

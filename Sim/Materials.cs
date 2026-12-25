@@ -96,6 +96,14 @@ public sealed record MaterialDef(
     /// </summary>
     public int Insulation { get => _insulation; init => _insulation = ThermalSim.CheckInsulation(value); }
 
+    public const int MaxUnitWeight = 1_000_000;
+    private readonly int _unitWeight;
+    /// <summary>
+    /// Fill: what one of the 255 units of a cell weighs, in grams, for what has to lift it (<see cref="MoverSim.LoadOf"/>). 0, the default: as good as nothing.
+    /// Goods that are a measure of the material (<see cref="EntityDef.Bulk"/>) and have a weight come before it.
+    /// </summary>
+    public int UnitWeight { get => _unitWeight; init => _unitWeight = value is >= 0 and <= MaxUnitWeight ? value : throw new ArgumentOutOfRangeException(nameof(value)); }
+
     /// <summary>Fill: what it turns into above a temperature (snow to water).</summary>
     public PhaseChange? Melt { get; init; }
     /// <summary>Fill: which gas it turns into above a temperature (water to steam).</summary>
@@ -311,14 +319,14 @@ public sealed class MaterialTable
         {
             WadeLimit = 100, Shallow = (0.58f, 0.70f, 0.90f), Melt = new(0, "water", Units: 4, Yield: 1, Rate: 2),
             Soak = new("water", Units: 1, Yield: 4, BelowC: 0),
-            Floats = true, Quenches = true,
+            Floats = true, Quenches = true, UnitWeight = 975,
         });
-        t.Add(new("sand", MaterialKind.Granular, 0.88f, 0.78f, 0.52f, Repose: 110) { Shallow = (0.72f, 0.62f, 0.40f), Quenches = true });
+        t.Add(new("sand", MaterialKind.Granular, 0.88f, 0.78f, 0.52f, Repose: 110) { Shallow = (0.72f, 0.62f, 0.40f), Quenches = true, UnitWeight = 6_300 });
         // 1 unit of water boils into 8 units of steam, and 8 units of steam condense into 1 of water.
         t.Add(new("water", MaterialKind.Liquid, 0.16f, 0.38f, 0.74f)
         {
             Shallow = (0.42f, 0.66f, 0.86f), Boil = new(100, "steam", Units: 1, Yield: 8, Rate: 8),
-            Quenches = true,
+            Quenches = true, UnitWeight = 3_900,
         });
         t.Add(new("steam", MaterialKind.Gas, 0.92f, 0.94f, 0.96f)
         {
@@ -326,7 +334,7 @@ public sealed class MaterialTable
         });
         t.Add(new("smoke", MaterialKind.Gas, 0.22f, 0.22f, 0.24f) { Buoyancy = 80, Dissipation = 12 });
         // What broken stone and brick leave behind: a coarse granular fill that piles steeply.
-        t.Add(new("rubble", MaterialKind.Granular, 0.47f, 0.45f, 0.44f, Repose: 200) { Shallow = (0.40f, 0.38f, 0.37f) });
+        t.Add(new("rubble", MaterialKind.Granular, 0.47f, 0.45f, 0.44f, Repose: 200) { Shallow = (0.40f, 0.38f, 0.37f), UnitWeight = 5_900 });
         // Brittle: for windows as thin walls. Breaks at a tap and leaves nothing.
         t.Add(new("glass", MaterialKind.Solid, 0.70f, 0.85f, 0.90f)
         {

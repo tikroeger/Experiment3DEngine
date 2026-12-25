@@ -249,7 +249,7 @@ public sealed partial class TrapSim
         {
             if (!sensor.Rules.People || head && !sensor.Rules.Crossed || sensor.Who == agent.Id || StepsOver != null && _world.Ask(StepsOver, agent, sensor.Entity)) continue;
             sensor.People = true;
-            if (!head && sensor.Rules.Weight != null) sensor.Bodies += Math.Max(0, BodyWeight != null ? _world.Ask(BodyWeight, agent) : PersonWeight + _world.Entities.CarriedWeight(agent));
+            if (!head && sensor.Rules.Weight != null) sensor.Bodies += Math.Max(0, _sim.WeightOf(agent));
             if (sensor.Who < 0) sensor.Who = agent.Id;
         }
     }
