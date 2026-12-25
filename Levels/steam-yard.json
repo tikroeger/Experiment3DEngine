@@ -46,7 +46,7 @@
       ]
     },
     {
-      "name": "boiler", "title": "Second boiler", "called": "a second boiler", "about": "Twice the steam, and up to twice the coal. The old engine cannot use all of it; a new one can.",
+      "name": "boiler", "title": "Second boiler", "called": "a second boiler", "about": "Twice the steam for up to twice the coal, and it holds the needle through a rush. The old engine cannot use all of it; a new one can.",
       "pieces": [
         { "thing": "firebox", "at": "6,3,7", "turn": 2, "name": "fire_2" },
         { "thing": "boiler", "at": "6,4,7" },

@@ -39,6 +39,8 @@ public partial class HoistsMain : Node3D
     private string _said = "";
     private double _saidFor;
 
+    private static string ReadLevel() => File.ReadAllText(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "Levels", HoistsSite.LevelName));
+
     public override void _Ready()
     {
         Ui.Use(UiStyle.Plant, this);
@@ -59,7 +61,7 @@ public partial class HoistsMain : Node3D
         ReadArguments();
     }
 
-    private HoistsSite NewSite() => _iron ? HoistsSite.New(SteamHall.AddMaterials, "stokehold", "yard_brick", "hall_boards") : HoistsSite.New();
+    private HoistsSite NewSite() => _iron ? HoistsSite.New(ReadLevel(), SteamHall.AddMaterials, "stokehold", "yard_brick", "hall_boards") : HoistsSite.New(ReadLevel());
 
     private void Begin(HoistsSite site)
     {

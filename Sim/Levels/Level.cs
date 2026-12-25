@@ -141,8 +141,8 @@ public sealed class Level
     /// lying on top of its highest layer (a roof), wherever the fragment has one.
     /// Materials go by name, so a fragment with a material table of its own arrives as what
     /// it was. An object whose type is an entity type of this level's world and covers more
-    /// than one cell keeps covering the turned cells; a type the world does not know is
-    /// taken to stand in one cell.
+    /// than one cell keeps covering the turned cells, and so do the movers and hoists of <see cref="LevelMovers"/>;
+    /// any other type the world does not know is taken to stand in one cell.
     ///
     /// Throws <see cref="ArgumentException"/> if it does not fit, a name is taken, a
     /// material is missing here or an object would come to lie outside the level; in that case nothing has been changed. Fill that would land
@@ -192,6 +192,7 @@ public sealed class Level
         IEnumerable<KeyValuePair<string, string>> Data(LevelObject o)
         {
             var data = NamedData.Renamed(o.Data, RenameRef);
+            if (transform.Mirror) LevelMovers.Mirror(o.Type, data);
             return own.Count == 0 ? data : LevelTraps.Renamed(o, data, RenameThing);
         }
 
@@ -327,7 +328,7 @@ public sealed class Level
     /// </summary>
     private (Int3 Extent, bool Turns) Extent(LevelObject o)
     {
-        if (!World.EntityDefs.TryGet(o.Type, out var def)) return (Int3.Zero, false);
+        if (!World.EntityDefs.TryGet(o.Type, out var def)) return LevelMovers.Knows(o.Type) ? (LevelMovers.Extent(o), true) : (Int3.Zero, false);
         if (def.FaceMounted && o.Face is { } side)
         {
             // A row of faces from the object's cell on: along x on a north or south side, along z on an east or west one.

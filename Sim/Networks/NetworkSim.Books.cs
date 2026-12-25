@@ -169,9 +169,10 @@ public sealed partial class NetworkSim
     /// the machines did on the last step and what is in them, which is saved, and foresees nothing: a dynamo that has stood still for long counts until what is left in its outlet is drawn.
     /// </summary>
     /// <param name="every">Of a wire: how many steps the slowest of those that feed it takes from one cycle to the next. In between it may seem that there is nothing.</param>
-    internal int SupplyAt(NetworkNode node, int port, out int every)
+    /// <param name="most">The same of all machines on it that are switched on and open, whether they feed it just now or not; 0 if there are none.</param>
+    internal int SupplyAt(NetworkNode node, int port, out int every, out int most)
     {
-        every = 1;
+        (every, most) = (1, 0);
         Settle();
         if (_orderDirty) RebuildOrder();
         if (node.Segs[port] < 0 || _segs[node.Segs[port]] is not { } seg) return 0;
@@ -180,9 +181,12 @@ public sealed partial class NetworkSim
         for (int i = wire.OutStart; i < wire.InStart; i++)
         {
             var (feeds, p) = (_order[i].Node, _order[i].Port);
-            if (!feeds.Enabled || feeds.Levels[p] == 0 && (i >= wire.StoStart || feeds.LastCycles == 0)) continue;
+            if (!feeds.Enabled) continue;
+            int steps = i < wire.StoStart ? StepsForOne(feeds) : 0;
+            most = Math.Max(most, steps);
+            if (feeds.Levels[p] == 0 && (i >= wire.StoStart || feeds.LastCycles == 0)) continue;
             fed = true;
-            if (i < wire.StoStart) every = Math.Max(every, StepsForOne(feeds));
+            every = Math.Max(every, steps);
         }
         return fed ? 1000 : 0;
     }
@@ -195,11 +199,18 @@ public sealed partial class NetworkSim
         return node.Segs[port] >= 0 && _segs[node.Segs[port]] is { } seg && _nets[seg.Net] is { Spins: false, Fluid: null };
     }
 
-    /// <summary>How many steps a machine takes from one cycle to the next, as it is set.</summary>
+    /// <summary>
+    /// How many steps a machine takes from one cycle to the next, as it is set and as slow as faults make it; while it is still getting going, at most. 0 if it is shut. Faults are
+    /// not in the save of the networks but set again before the first step after a load, so this is for the step only.
+    /// </summary>
     private static int StepsForOne(NetworkNode node)
     {
-        long share = (long)node.Throttle * node.Opening;
-        return node.Def.Period <= 1 || share == 0 ? 1 : (int)Math.Min(((long)node.Def.Period * NetworkNode.Wide + share - 1) / share, int.MaxValue);
+        var def = node.Def;
+        if (node.Throttle == 0 || node.Opening == 0) return 0;
+        if (KeepsNoPace(node)) return 1;
+        int aim = AimOf(node);
+        long due = (long)aim * def.MaxCycles / Math.Max(1, def.Period); // what comes to it in a step; see Paced
+        return due == 0 ? 0 : (int)((FullPace + due - 1) / due) + (node.Pace < aim ? def.Rises : 0);
     }
 
     private int ReadingAt(NetworkNode node, int p)

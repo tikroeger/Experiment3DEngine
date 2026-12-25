@@ -142,7 +142,7 @@ public sealed partial class Simulation
     }
 
     /// <summary>Goes by the rules of turn-based mode: everybody while it lasts, except bystanders who carry on.</summary>
-    private bool InTurns(Agent agent) => Mode == TimeMode.TurnBased && (agent.TakesTurns || _bystanders == BystanderRule.StandStill);
+    internal bool InTurns(Agent agent) => Mode == TimeMode.TurnBased && (agent.TakesTurns || _bystanders == BystanderRule.StandStill);
 
     /// <summary>Lives on as in real time while others take turns.</summary>
     private bool IsFreeBystander(Agent agent) => Mode == TimeMode.TurnBased && !InTurns(agent);

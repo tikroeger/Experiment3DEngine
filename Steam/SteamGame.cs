@@ -64,7 +64,7 @@ public sealed partial class SteamGame
         Sim.Building.Funds = Purse;
         Sim.Building.Unlocked = (_, def) => IsUnlocked(def.Name);
         Sim.Building.TakeDownRule = (_, thing) => thing.Entity is { } e && e.Get(Given).AsBool ? BelongsToTheWorks : Reason.None;
-        if (LevelPlant.Spawn(Sim, map, (_, e) => e.Set(Given, true)) is { Count: > 0 } left) throw new InvalidDataException($"{Level.Map}: nobody knows what a {left[0].Type} is");
+        if (LevelPlant.Spawn(Sim, map, (_, e) => e.Set(Given, true), LevelMovers.Register(new(), Sim)) is { Count: > 0 } left) throw new InvalidDataException($"{Level.Map}: nobody knows what a {left[0].Type} is");
         _customers = Level.Customers.Select(c => new Customer(c, Level.Offers.First(o => o.Customer == c.Name))).ToList();
         foreach (var c in _customers)
         {
@@ -199,7 +199,7 @@ public sealed partial class SteamGame
                 _burnt.Remove(fire.Id);
                 // With a stoker it is no task for the player, but what it costs to have sent the stoker elsewhere.
                 if (_workers.Count == 0) Record("The last coal has burnt, and the boiler lives on what heat it still holds. Put coal on, and open the damper.", fire.Entity!.Cell, true);
-                else Record($"A fire has burnt down: nobody was there to stoke. {Sim.Agents.First().Name} puts coal on as soon as there is time.", fire.Entity!.Cell);
+                else Record($"A fire has burnt down: nobody was there to stoke. {Stoker} puts coal on as soon as there is time.", fire.Entity!.Cell);
             }
         }
     }
@@ -275,7 +275,7 @@ public sealed partial class SteamGame
     {
         string kind = Sim.Networks.Catalog.Kinds[alarm.Kind].Name.Replace('_', ' ');
         if (alarm.What == NetworkAlarmKind.Burst) Record($"The {kind} has burst!", alarm.Cell, true);
-        else if (alarm.What == NetworkAlarmKind.Dry) Say($"The {kind} is running dry. Shut the fire down, then pump.", alarm.Cell, true);
+        else if (alarm.What == NetworkAlarmKind.Dry) Say($"The {kind} is running dry. Shut the damper and open the pump all the way.", alarm.Cell, true);
         else if (alarm.What == NetworkAlarmKind.Creaking) Say($"The {kind} creaks. It cannot stand this for long.", alarm.Cell, true);
     }
 
