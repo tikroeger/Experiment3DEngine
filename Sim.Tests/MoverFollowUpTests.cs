@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Text;
 using Sim;
 using static Sim.Tests.MoverTestWorld;
 
@@ -223,6 +225,35 @@ public class MoverFollowUpTests
         Assert.Null(sim.UnderWayTo(a));
     }
 
+    /// <summary>A platform that pushes comes through where somebody is on the way to the lift: the order ends there, and they are told.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WhoIsPushedOnTheWayToALiftIsToldThatTheOrderIsOver(bool work)
+    {
+        int cut = 0;
+        for (int delay = 0; delay < 240; delay += 8)
+        {
+            var (sim, _) = Lift();
+            var pusher = sim.Movers.Add(new MoverSpec("pusher", MoverBody.Block(new(1, 2, 3), sim.World.Materials.Id("wood")),
+                new MoverPoint[] { new(new(3, 1, 1), "north"), new(new(3, 1, 12), "south") }) { OnAgent = MoverRule.Push, MaxHoldTicks = 0 })!;
+            var a = sim.Spawn("a", new(0, 1, 7));
+            Assert.True(sim.Movers.GoTo(pusher, "south"));
+            Run(sim, delay);
+            var news = new List<string>();
+            sim.Movers.TripFailed += (x, _, why) => news.Add($"walk {why}");
+            sim.WorkFailed += (x, _, why) => news.Add($"work {why}");
+            sim.WorkCompleted += (_, _) => news.Add("done");
+            Assert.True(work ? sim.OrderShovelUpstairs(a) : sim.OrderMove(a, new(12, 6, 5)));
+            for (int i = 0; i < 6000 && news.Count == 0 && (a.Job != null || sim.UnderWayTo(a) != null || a.Path != null); i++) sim.Step();
+            Run(sim, 5);
+            if (work || a.Cell != new Int3(12, 6, 5)) Assert.Single(news); // there, or told why not
+            else Assert.Empty(news);
+            if (news.Count > 0 && news[0] != "done") cut++;
+        }
+        Assert.True(cut > 0);
+    }
+
     // ---- a deck that was part of the way ----
 
     /// <summary>
@@ -351,6 +382,40 @@ public class MoverFollowUpTests
             Assert.True(new Int3(5, 6, 2) + (a.Cell - lift.Origin) == route!.Ride!.Then!.Cells[0], $"seed {seed}: on {a.Cell - lift.Origin}, said {route.Ride.Then.Cells[0]}, costs {string.Join(", ", costs)}");
         }
         Assert.True(costly > 40, $"{costly} of {rides}");
+    }
+
+    // ---- old files ----
+
+    /// <summary>
+    /// A file of 64dda27, which wrote trips in the layout before this one (version 5): in the second round somebody is getting on the lift to clear
+    /// snow upstairs, somebody waits upstairs to come down, and somebody is walking to the lift. They all get where they got to there.
+    /// </summary>
+    [Fact]
+    public void AFileOfTheVersionBeforeWithTripsInItGoesOn()
+    {
+        using var save = typeof(MoverFollowUpTests).Assembly.GetManifestResourceStream("movers-64dda27.save")!;
+        using var copy = new MemoryStream();
+        save.CopyTo(copy);
+        byte[] file = copy.ToArray();
+        using var plain = new MemoryStream();
+        using (var unpack = new GZipStream(new MemoryStream(file), CompressionMode.Decompress)) unpack.CopyTo(plain);
+        byte[] key = Encoding.UTF8.GetBytes(MoverSim.StateKey);
+        Assert.Equal(5, BitConverter.ToInt32(plain.ToArray(), plain.ToArray().AsSpan().IndexOf(key) + key.Length));
+
+        var sim = Load(file);
+        Assert.Equal((TimeMode.TurnBased, 2), (sim.Mode, sim.Round));
+        Assert.Equal((TripStage.Boarding, TripStage.Waiting, TripStage.Walking),
+            (sim.Movers.TripOf(By(sim, "worker"))?.Stage, sim.Movers.TripOf(By(sim, "down"))?.Stage, sim.Movers.TripOf(By(sim, "far"))?.Stage));
+        Assert.True(By(sim, "worker").Job?.Away);
+        Assert.Equal(Save(sim), Save(Load(Save(sim))));
+        var news = new List<string>();
+        sim.Movers.TripFailed += (x, _, why) => news.Add($"{x.Name} {why}");
+        sim.WorkFailed += (x, _, why) => news.Add($"{x.Name} {why}");
+        sim.WorkCompleted += (x, _) => news.Add($"{x.Name} done");
+        for (int i = 0; i < 6000; i++) Next(sim);
+        Assert.Equal(new[] { "worker done" }, news);
+        Assert.Equal((new Int3(12, 6, 5), new Int3(14, 6, 11), new Int3(2, 1, 2), new Int3(12, 6, 8)),
+            (By(sim, "walker").Cell, By(sim, "worker").Cell, By(sim, "down").Cell, By(sim, "far").Cell));
     }
 }
 
