@@ -124,9 +124,9 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     {
         _without = without;
         int wade = agent.WadeBonus;
-        if (!Nav.IsStandable(World, start, ignoreFill: true)) return null;
+        if (agent.Spirit == null && !Nav.IsStandable(World, start, ignoreFill: true)) return null;
         if (start == goal) return new Way(new List<Int3> { start });
-        if (!Nav.IsStandable(World, goal, wadeBonus: wade)) return null;
+        if (!Nav.IsStandable(World, goal, wadeBonus: wade, mover: agent)) return null;
         Expanded = 0;
         _enclosed = null;
         bool closed = Flood(agent, start, goal, Nav.PenCheckCells, out bool onFoot);
@@ -248,7 +248,7 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     {
         var m = hub.Mover;
         int wade = agent.WadeBonus;
-        if (!Nav.IsStandable(World, outside, ignoreFill: !gettingOff, wadeBonus: wade)) return false;
+        if (!Nav.IsStandable(World, outside, ignoreFill: !gettingOff, wadeBonus: wade, mover: agent)) return false;
         if (m.InGrid && m.At == hub.Point)
             return gettingOff ? Nav.CanStep(World, deck, outside, false, wade, agent) : Nav.CanStep(World, outside, deck, false, wade, agent);
 
