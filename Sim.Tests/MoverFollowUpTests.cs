@@ -204,6 +204,25 @@ public class MoverFollowUpTests
         Assert.Equal((1, 1), (told, toldLater));
     }
 
+    [Fact]
+    public void WhoHasToStepAsideForSomethingFallingWhileWaitingIsToldToo()
+    {
+        var (sim, lift) = Lift(with: s => s with { Speed = 200 }); // it takes its time
+        var a = sim.Spawn("a", new(3, 1, 5));
+        _ = sim.Falls;
+        Assert.True(sim.Movers.GoTo(lift, "up"));
+        Until(sim, () => lift.InGrid && lift.At == 1);
+        Assert.True(sim.OrderMove(a, new(12, 6, 5)));
+        Until(sim, () => sim.Movers.TripOf(a)?.Stage == TripStage.Waiting);
+        var news = new List<string>();
+        sim.Movers.TripFailed += (x, _, why) => news.Add($"{x.Name} {why}");
+        Assert.NotNull(sim.World.Entities.Spawn("crate", a.Cell + new Int3(0, 4, 0)));
+        Until(sim, () => news.Count > 0, 300);
+        Run(sim, 60);
+        Assert.Equal(new[] { $"a {Reason.Cancelled}" }, news);
+        Assert.Null(sim.UnderWayTo(a));
+    }
+
     // ---- a deck that was part of the way ----
 
     /// <summary>
