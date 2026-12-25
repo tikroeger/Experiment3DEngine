@@ -96,7 +96,7 @@ public sealed partial class MoverSim
     public event Action<MoverEvent>? Happened;
     /// <summary>
     /// An agent whose order led through a mover has given it up on the way, without another order:
-    /// where it was going, and why. <see cref="Reason.WaitedTooLong"/>, or that there is no way (any more).
+    /// where it was going, and why. <see cref="Reason.WaitedTooLong"/>, that there is no way (any more), or <see cref="Reason.Falling"/>.
     /// Of an agent on its way to a job <see cref="Simulation.WorkFailed"/> tells the same.
     /// </summary>
     public event Action<Agent, Int3, Reason>? TripFailed;

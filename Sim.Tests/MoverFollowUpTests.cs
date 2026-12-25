@@ -143,6 +143,66 @@ public class MoverFollowUpTests
         if (stairs) Assert.Equal(new Int3(12, 6, 5), a.Cell);
         else Assert.Equal(new[] { $"a {Reason.Unreachable}" }, news);
     }
+
+    // ---- what a fall ends ----
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void WhoseLiftIsRemovedUnderThemIsToldThatTheOrderIsOver(bool turns, bool work)
+    {
+        var (sim, lift) = Lift();
+        var a = sim.Spawn("a", new(3, 1, 5));
+        if (turns) { sim.EnterTurnMode(); TurnOf(sim, a); }
+        var goal = new Int3(12, 6, 5);
+        Assert.True(work ? sim.OrderShovelUpstairs(a) : sim.OrderMove(a, goal));
+        for (int i = 0; i < 2000 && !(sim.Movers.TripOf(a)?.Stage == TripStage.Riding && a.Y > 3); i++) Next(sim);
+        Assert.False(lift.InGrid);
+        var copy = Load(Save(sim));
+        var news = new List<string>[] { new(), new() };
+        foreach (var (s, k) in new[] { (sim, 0), (copy, 1) })
+        {
+            s.Movers.TripFailed += (x, to, why) => news[k].Add($"walk {x.Name} {to == goal} {why}");
+            s.WorkFailed += (x, _, why) => news[k].Add($"work {x.Name} {why}");
+            s.Movers.Remove(s.Movers.Find("lift")!);
+        }
+        for (int i = 0; i < 300; i++)
+        {
+            Next(sim);
+            Next(copy);
+            if (news[0].Count > 0 && i % 20 == 0) Assert.Equal(Save(sim), Save(copy));
+        }
+        Assert.Equal(news[0], news[1]);
+        // In real time it looks for another way in the same tick, before it falls, and finds none.
+        Assert.Equal((work ? "work a " : "walk a True ") + (!turns ? Reason.Unreachable : work ? Reason.Cancelled : Reason.Falling), Assert.Single(news[0]));
+        Assert.Equal(1, a.Cell.Y);
+        Assert.Null(sim.UnderWayTo(a));
+    }
+
+    /// <summary>The news waits in a queue of the movers: a save in between holds it.</summary>
+    [Fact]
+    public void ThatAFallHasEndedAnOrderIsToldAfterALoadToo()
+    {
+        var (sim, lift) = Lift();
+        var a = sim.Spawn("a", new(3, 1, 5));
+        sim.EnterTurnMode();
+        TurnOf(sim, a);
+        Assert.True(sim.OrderMove(a, new(12, 6, 5)));
+        for (int i = 0; i < 2000 && !(sim.Movers.TripOf(a)?.Stage == TripStage.Riding && a.Y > 3); i++) Next(sim);
+        int told = 0, toldLater = 0;
+        byte[]? file = null;
+        sim.Movers.TripFailed += (_, _, _) => told++;
+        sim.Falls.Started += _ => file ??= Save(sim);
+        sim.Movers.Remove(lift);
+        for (int i = 0; i < 100 && told == 0; i++) Next(sim);
+        Assert.NotNull(file);
+        var later = Load(file!);
+        later.Movers.TripFailed += (_, _, why) => { Assert.Equal(Reason.Falling, why); toldLater++; };
+        for (int i = 0; i < 200; i++) Next(later);
+        Assert.Equal((1, 1), (told, toldLater));
+    }
 }
 
 internal static class MoverFollowUpOrders

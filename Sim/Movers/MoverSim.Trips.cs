@@ -440,6 +440,13 @@ public sealed partial class MoverSim
         return false;
     }
 
+    /// <summary>Something has happened to the agent that ends its trip. Told with <see cref="TripFailed"/>, unless it was for a job: the end of that is told by whoever takes it.</summary>
+    internal void EndTrip(Agent agent, Reason why)
+    {
+        if (_trips.TryGetValue(agent.Id, out var t) && t.Job == null && !t.ForWork) GiveUp(agent, t, why);
+        Forget(agent);
+    }
+
     /// <summary>A trip that came to nothing, to be told: with <see cref="TripFailed"/>, or by the end of the job it was for.</summary>
     private struct GivenUp
     {

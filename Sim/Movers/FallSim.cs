@@ -316,7 +316,7 @@ public sealed partial class FallSim
     {
         long y = Units(a.Y);
         _sim.DropPath(a);
-        _sim.MoversIfAny?.Forget(a);
+        _sim.MoversIfAny?.EndTrip(a, Reason.Falling);
         _agents[a.Id] = new Faller { Id = a.Id, From = a.Cell, Cell = a.Cell, FromY = y, Y = y };
         Note(Kind.Started, a, null, a.Cell, a.Cell);
     }
@@ -556,7 +556,7 @@ public sealed partial class FallSim
                 break;
             }
             if (free is not { } aside) continue;
-            _sim.MoversIfAny?.Forget(a);
+            _sim.MoversIfAny?.EndTrip(a, Reason.Cancelled);
             _sim.ForceStep(a, aside);
         }
         return clear;
