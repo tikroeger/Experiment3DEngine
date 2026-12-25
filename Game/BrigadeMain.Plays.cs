@@ -41,16 +41,20 @@ public partial class BrigadeMain
         _sheets.ShowArrival(_game);
         await Frames(20);
         await Shot("good-1-arrival");
-        await Click(new Vector2(800, 900));
+        await Press(Key.Enter);
         if (_sheets.Shown) throw new InvalidOperationException("the sheet did not go away");
         await Shot("good-2-street");
         await Press(Key.H);
         await Shot("good-3-help");
-        await Click(new Vector2(800, 900));
+        await Press(Key.Enter);
 
         // The first orders, all while time stands still.
         if (!_paused || _game.Seconds > 1) throw new InvalidOperationException("time does not wait for the first orders");
         await Press(Key.Key1);
+        await Point(new Vector2(800, 500));
+        if (!_hud.Next.Contains("Jory: click the brass nozzle", StringComparison.Ordinal) || _hud.Next.Contains("Pell", StringComparison.Ordinal)) throw new InvalidOperationException($"the next order is not shown alone: {_hud.Next}");
+        await Point(new Vector2(60, 60));
+        await Shot("good-3-orders");
         Advised("Jory: click the brass nozzle", "Press 2 for Pell, then click the red hydrant", "Press 3 for Magda, then press O", "Press 4 for Finn, then click the house");
         await Press(Key.Key2);
         Advised("Press 1 for Jory, then click the brass nozzle", "Pell: click the red hydrant");
@@ -87,6 +91,12 @@ public partial class BrigadeMain
                 await LookAt(FeetOf(carrier.Agent));
                 await Shot("good-6-carry");
             }
+            if (_game.Residents.FirstOrDefault(p => p.OnlySaid && p.SaidAt != null) is { } said && _shotsTaken.Add("said"))
+            {
+                await ShowFloorOf(said.SaidAt!.Value);
+                await LookAt(new Vector3(said.SaidAt.Value.X, said.SaidAt.Value.Y, said.SaidAt.Value.Z));
+                await Shot("good-6-said");
+            }
             if (!saved && _game.Seconds > 60)
             {
                 saved = true;
@@ -102,10 +112,10 @@ public partial class BrigadeMain
         await AnotherTry();
     }
 
-    /// <summary>The list of first orders says who has to be chosen, and only as long as they are not.</summary>
+    /// <summary>With the mouse on it the box at the top left lists all first orders. It says who has to be chosen, and only as long as they are not.</summary>
     private void Advised(params string[] lines)
     {
-        string advice = BrigadeAdvice.FirstOrders(_game, _selected, _paused);
+        string advice = _hud.Next;
         foreach (string line in lines) if (!advice.Contains(line, StringComparison.Ordinal)) throw new InvalidOperationException($"the list of first orders does not say '{line}': {advice}");
     }
 
@@ -270,7 +280,7 @@ public partial class BrigadeMain
     {
         _sheets.ShowArrival(_game);
         await Frames(20);
-        await Click(new Vector2(800, 900));
+        await Press(Key.Enter);
         await Press(Key.Space);
         // Magda opens every door there is, and nobody shuts one.
         await Press(Key.Key5);
@@ -303,19 +313,129 @@ public partial class BrigadeMain
         await AnotherTry();
     }
 
-    /// <summary>What the other scripts leave out: the choice of a call, the menu, crawling, other floors, a damaged save, the walls.</summary>
+    /// <summary>A save from elsewhere (<c>--save=</c>), as after an update of the game: it loads, and the call goes on.</summary>
+    private async Task PlayLoad()
+    {
+        await Frames(20);
+        var before = _game;
+        await Press(Key.F9);
+        if (_game == before || !_paused || _sheets.Shown) throw new InvalidOperationException("the save did not load");
+        double then = _game.Seconds;
+        GD.Print($"loaded {_game.Call.Name}, night {_game.Options.Seed}, at {then:0.0} s: {_game.Searched.Count} rooms searched, {_game.Residents.Count(p => p.State == PersonState.Safe)} safe, {_game.Sim.Fire.BurningCount} fires, {_game.Standing}% stands");
+        await Shot("load-1");
+        await Press(Key.Space);
+        if (!await Until(() => _game.Seconds > then + 10, 20)) throw new InvalidOperationException("the call does not go on");
+        await Shot("load-2");
+    }
+
+    /// <summary>
+    /// Escape, the menu, its settings and its help, by mouse and by key. The call waits as long as any of them is open, and goes on after.
+    /// </summary>
+    private async Task ThroughTheMenu()
+    {
+        if (_paused) throw new InvalidOperationException("time has to run to see whether the menu stops it");
+        await Press(Key.Escape);
+        if (!_pause.Open) throw new InvalidOperationException("Esc did not open the menu");
+        long tick = _game.Sim.Tick;
+        await Shot("tour-6-pause");
+        await ClickButton("Settings");
+        await ClickButton("Back");
+        await ClickButton("Help");
+        if (_pause.Open || _sheets.On != BrigadeSheets.Page.Help) throw new InvalidOperationException("the menu did not open the help");
+        await Frames(20);
+        await Press(Key.P); // P puts the help away as well
+        await Press(Key.P);
+        await Press(Key.H); // as written beside its row
+        if (_pause.Open || _sheets.On != BrigadeSheets.Page.Help) throw new InvalidOperationException("H in the menu did not open the help");
+        await Press(Key.Escape);
+        await Press(Key.Escape);
+        if (!_pause.Open) throw new InvalidOperationException("Esc did not open the menu again");
+        long passed = _game.Sim.Tick - tick;
+        await Press(Key.Escape);
+        if (Covered) throw new InvalidOperationException("Esc did not close the menu");
+        // Between one page and the next there are a few frames in which the call may go on.
+        if (passed > 40) throw new InvalidOperationException($"the call went on behind the menu for {passed} ticks");
+        tick = _game.Sim.Tick;
+        await Frames(20);
+        if (_game.Sim.Tick == tick) throw new InvalidOperationException("the call does not go on after the menu");
+    }
+
+    /// <summary>Small and large words: larger ones leave less room, and the panels have to find their places all the same, and so has the longest page.</summary>
+    private async Task LargerWords()
+    {
+        (_tryAdvice, _toldFirst) = (BrigadeAdvice.Longest, true);
+        await Shot("tour-8-longest");
+        foreach (string size in new[] { "Small", "Large", "Normal" })
+        {
+            await Press(Key.Escape);
+            await ClickButton("Settings");
+            await ClickButton(size);
+            await ClickButton("Back");
+            await Press(Key.Escape);
+            if (size == "Normal") break;
+            await Press(Key.H);
+            await Frames(4);
+            GD.Print($"words {size}: picture {_hud.GetViewportRect().Size}, help {_sheets.PageAt.Size}, {string.Join(", ", _hud.Panels().Select(p => $"{p.Name} {p.At}"))}");
+            await Press(Key.Escape);
+            await Shot($"tour-8-{size.ToLowerInvariant().Replace(' ', '-')}");
+        }
+        (_tryAdvice, _toldFirst) = (null, false);
+    }
+
+    /// <summary>The button "Search" with nothing under the mouse but itself, and then a click on a room; Escape and the right button leave it.</summary>
+    private async Task SearchByButton(int who)
+    {
+        string burning = _game.Setup.Burning[0][..2];
+        var room = _world.Zones.All.First(z => z.HasTag("room") && !z.Name.StartsWith(burning, StringComparison.Ordinal) && !_game.Searched.Contains(z.Name));
+        await Press(Key.Space);
+        await Press(Key.Key1 + who);
+        await ShowFloorOf(room.Bounds.Min);
+        await ClickAction("Search");
+        if (!_seeking) throw new InvalidOperationException("the button did not ask for a room");
+        await Press(Key.Escape);
+        if (_seeking || _pause.Open) throw new InvalidOperationException("Esc did not leave the choice of a room, and only that");
+        await ClickAction("Search");
+        await LookAt(new Vector3(room.Bounds.Min.X + 1.5f, room.Bounds.Min.Y, room.Bounds.Min.Z + 1.5f));
+        await Point(_camera.UnprojectPosition(new Vector3(room.Bounds.Min.X + 1.5f, room.Bounds.Min.Y + 0.02f, room.Bounds.Min.Z + 1.5f)));
+        await Shot("tour-7-search");
+        await Click(_mouse);
+        if (_seeking || _game.People[who].Task is not { Kind: TaskKind.Search } task || task.Zone != room.Name) throw new InvalidOperationException($"the click did not name {room.Name}: {_game.People[who].Task}");
+        await Press(Key.Space);
+    }
+
+    /// <summary>As a player finds it: the list of calls, with nothing behind it that could be saved or gone back to.</summary>
+    private async Task BeforeAnyCall()
+    {
+        _standIn = true;
+        ShowCalls();
+        bool had = HasSave;
+        ulong written = had ? FileAccess.GetModifiedTime(_savePath) : 0;
+        await Press(Key.Escape);
+        if (!_pause.Open) throw new InvalidOperationException("Esc on the list of calls did not open the menu");
+        await Press(Key.F5);
+        if (_sheets.On != BrigadeSheets.Page.Trouble || HasSave != had || had && FileAccess.GetModifiedTime(_savePath) != written) throw new InvalidOperationException("a call that nobody chose was saved");
+        await Press(Key.Enter);
+        if (_sheets.On != BrigadeSheets.Page.Calls) throw new InvalidOperationException("the list of calls did not come back");
+        await ClickButton("2   Tallow Street 12");
+        if (_standIn || _sheets.On != BrigadeSheets.Page.Arrival) throw new InvalidOperationException("the button did not go to the call");
+        await Press(Key.Enter);
+    }
+
+    /// <summary>What the other scripts leave out: the choice of a call, the menus, crawling, other floors, a damaged save, the walls.</summary>
     private async Task PlayTour()
     {
         await Frames(20);
+        await BeforeAnyCall();
         await Press(Key.F8);
         await Shot("tour-1-calls");
         foreach (var (key, call) in new[] { (Key.Key3, "hard"), (Key.Key2, "middle"), (Key.Key1, "easy") })
         {
-            if (!_sheets.Choosing) await Press(Key.F8);
+            if (_sheets.On != BrigadeSheets.Page.Calls) await Press(Key.F8);
             await Press(key);
-            if (_game.Options.Call != call || _sheets.Choosing || !_sheets.Shown) throw new InvalidOperationException($"{key} did not go to the {call} call");
+            if (_game.Options.Call != call || _sheets.On != BrigadeSheets.Page.Arrival) throw new InvalidOperationException($"{key} did not go to the {call} call");
         }
-        await Click(new Vector2(800, 900));
+        await ClickButton("Begin");
+        if (_sheets.Shown) throw new InvalidOperationException("the button did not put the sheet away");
         await Shot("tour-2-easy");
         await Press(Key.Key4);
         await ShowFloorOf(new Int3(12, 1, 12));
@@ -335,6 +455,9 @@ public partial class BrigadeMain
         await Press(Key.B);
         await Press(Key.R);
         await Shot("tour-5-upstairs");
+        await ThroughTheMenu();
+        await LargerWords();
+        await SearchByButton(3);
         await Press(Key.F5);
         using (var file = FileAccess.Open(_savePath, FileAccess.ModeFlags.ReadWrite))
         {
