@@ -51,11 +51,20 @@ public sealed partial class World
     {
         var scope = new ActingScope(this, _acting);
         _acting = agent;
+        _scopes++;
         return scope;
     }
 
     internal readonly struct ActingScope(World world, Agent? before) : IDisposable
     {
-        public void Dispose() => world._acting = before;
+        public void Dispose()
+        {
+            world._acting = before;
+            world._scopes--;
+        }
     }
+
+    private int _scopes;
+    /// <summary>Is a change being made or told? All that is told is told in the name of nobody, and what agents do in theirs.</summary>
+    internal bool UnderWay => _scopes > 0 || _holding > 0 || _raisingHeld;
 }

@@ -397,6 +397,7 @@ public sealed partial class Simulation
             return;
         }
         Dispatch(EndTurnNow);
+        ReachSavePoint();
     }
 
     /// <summary>How many ended turns may wait: one for each agent in the order (before the first round, that will be in it), counting the one just ending.</summary>
