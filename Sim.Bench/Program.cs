@@ -352,3 +352,4 @@ DangerBench.Run();
 NavBench.Run(null);
 NpcBench.Run();
 CarriedLightBench.Run();
+SoundBench.Run();

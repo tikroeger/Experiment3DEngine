@@ -395,7 +395,7 @@ public sealed partial class IceSim
     private void ShowBooks()
     {
         _world.Ice = _lids.Count > 0 || _sheets.Count > 0 ? this : null;
-        _world.NoteGroundChange(); // one walks on it
+        _world.NoteWayChange(); // one walks on it
     }
 
     // ---- the step ----
