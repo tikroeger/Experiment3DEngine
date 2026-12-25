@@ -36,7 +36,7 @@ public static partial class SteamScenery
                 break;
             default:
                 var place = At(1.14f, 0.62f, 0.96f);
-                Put(root, Bales(0.62f, (0, 0, 0, piece * 53 % 13 - 6)), place.X, place.Z, 0, place.Y);
+                Put(root, Bales(0.62f, true, (0, 0, 0, piece * 53 % 13 - 6)), place.X, place.Z, 0, place.Y);
                 break;
         }
         return root;
