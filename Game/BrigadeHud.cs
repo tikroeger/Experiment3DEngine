@@ -18,7 +18,9 @@ public partial class BrigadeHud : Control
 
     /// <summary>How long bad news stays before the next message may take its place.</summary>
     private const double NewsFor = 2.2;
-    private const float NextWide = 350;
+    private const float NextWide = 350, NextNarrow = 300, StateWide = 540, StateNarrow = 410;
+    /// <summary>With words set very large there is less room beside each other than the panels like to have.</summary>
+    private const float Roomy = 1300;
 
     private BrigadeGame _game = null!;
     private RichTextLabel _next = null!, _inside = null!, _hint = null!;
@@ -60,9 +62,6 @@ public partial class BrigadeHud : Control
         AddChild(_nextBox);
 
         _state = new StateBar { Game = _game, Hud = this, MouseFilter = MouseFilterEnum.Ignore };
-        _state.SetAnchorsPreset(LayoutPreset.CenterTop);
-        _state.Position = new Vector2(-StateBar.Wide / 2, Ui.Margin);
-        _state.Size = new Vector2(StateBar.Wide, 84);
         AddChild(_state);
 
         AddChild(Plan);
@@ -157,14 +156,22 @@ public partial class BrigadeHud : Control
             UpdateNews();
         }
         _state.QueueRedraw();
-        PlaceCards();
         UpdateInside();
+        PlacePanels();
     }
 
-    /// <summary>Two by two at the bottom left; above the buttons if words are set so large that both do not fit side by side.</summary>
-    private void PlaceCards()
+    /// <summary>The cards two by two at the bottom left, or above the buttons if both do not fit side by side; the rest along the top.</summary>
+    private void PlacePanels()
     {
         var room = GetViewportRect().Size;
+        bool roomy = room.X >= Roomy;
+        _state.Size = new Vector2(roomy ? StateWide : StateNarrow, 84);
+        _state.Position = new Vector2(roomy ? (room.X - StateWide) / 2 : Ui.Margin + NextNarrow + 24 + Ui.Gap, Ui.Margin);
+        if (_next.CustomMinimumSize.X is var now && now != (roomy ? NextWide : NextNarrow))
+        {
+            _next.CustomMinimumSize = new Vector2(roomy ? NextWide : NextNarrow, 0);
+            _nextBox.ResetSize();
+        }
         const float wide = 2 * CrewCard.Wide + Ui.Gap;
         float bottom = room.Y - Ui.Margin - (Ui.Margin + wide + Ui.Gap > _bar.Position.X ? _bar.Size.Y + Ui.Gap : 0);
         for (int i = 0; i < _cards.Count; i++)
@@ -174,6 +181,12 @@ public partial class BrigadeHud : Control
         }
         Plan.Position = new Vector2(room.X - Ui.Margin - Plan.Size.X, Ui.Margin);
         _insideBox.Position = Plan.Position + new Vector2(0, Plan.Size.Y + 4);
+
+        // A long message goes below whatever it would cover.
+        float top = _state.Position.Y + _state.Size.Y + 14;
+        if (_toast.Position.X < _nextBox.GetRect().End.X + Ui.Gap) top = Math.Max(top, _nextBox.GetRect().End.Y + Ui.Gap);
+        if (_toast.GetRect().End.X > Plan.Position.X - Ui.Gap) top = Math.Max(top, (_insideBox.Visible ? _insideBox : (Control)Plan).GetRect().End.Y + Ui.Gap);
+        _toast.OffsetTop = _toast.OffsetBottom = top;
     }
 
     /// <summary>Under the plan: those who are known by name and still in there, and where. The number of the floor is the one on the plan.</summary>
@@ -222,7 +235,6 @@ public partial class BrigadeHud : Control
     /// <summary>Time, how much of the house stands, and the water.</summary>
     private partial class StateBar : Control
     {
-        public const float Wide = 580;
         public required BrigadeGame Game;
         public required BrigadeHud Hud;
 
@@ -233,16 +245,17 @@ public partial class BrigadeHud : Control
             int s = (int)Math.Max(0, Game.Seconds);
             Ui.Write(this, new Vector2(16, 36), $"{s / 60}:{s % 60:00}", Ui.Large, C.Text, bold: true);
             Ui.Write(this, new Vector2(16, 66), Hud.Pace, Ui.Small, C.Accent, bold: true);
-            Bar(104, "House", $"{Game.Standing}% stands", (Game.Standing - BrigadeGame.LostBelow) / (100f - BrigadeGame.LostBelow), Game.Standing > 80 ? C.Good : Game.Standing > 60 ? C.Warn : C.Bad);
+            const float first = 100;
+            float wide = (Size.X - first - 16 - 20) / 2, second = first + wide + 20;
+            Bar(first, "House", wide > 160 ? $"{Game.Standing}% stands" : $"{Game.Standing}%", (Game.Standing - BrigadeGame.LostBelow) / (100f - BrigadeGame.LostBelow), Game.Standing > 80 ? C.Good : Game.Standing > 60 ? C.Warn : C.Bad);
             string water = Game.OnHydrant ? "hydrant" : $"tank {Game.Tank:0} s";
-            Bar(344, "Water", water, Game.OnHydrant ? 1 : (float)(Game.Tank / Game.Call.Tank), Game.OnHydrant || Game.Tank > 15 ? Water : C.Bad);
+            Bar(second, "Water", water, Game.OnHydrant ? 1 : (float)(Game.Tank / Game.Call.Tank), Game.OnHydrant || Game.Tank > 15 ? Water : C.Bad);
             string below = Game.Standing < BrigadeGame.LostBelow + 15 ? $"lost below {BrigadeGame.LostBelow}%" : "";
-            Ui.Write(this, new Vector2(104, 70), below, Ui.Small, C.Bad);
-            Ui.Write(this, new Vector2(344, 70), $"hose {Game.HoseUsed:0} of {Game.Call.Hose} m", Ui.Small, C.Dim);
+            Ui.Write(this, new Vector2(first, 70), below, Ui.Small, C.Bad);
+            Ui.Write(this, new Vector2(second, 70), $"hose {Game.HoseUsed:0} of {Game.Call.Hose} m", Ui.Small, C.Dim);
 
             void Bar(float x, string name, string text, float part, Color color)
             {
-                const float wide = 220;
                 Ui.Write(this, new Vector2(x, 30), name, Ui.Body, C.Dim);
                 Ui.WriteRight(this, new Vector2(x + wide, 30), text, Ui.Body, C.Text);
                 Ui.DrawBar(this, new Rect2(x, 41, wide, 10), part, color);

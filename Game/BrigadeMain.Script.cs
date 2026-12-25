@@ -154,6 +154,7 @@ public partial class BrigadeMain
 
     private async Task Point(Vector2 at)
     {
+        at *= GetWindow().ContentScaleFactor; // as the window counts, whatever the size of words
         Input.ParseInputEvent(new InputEventMouseMotion { Device = ScriptDevice, Position = at, GlobalPosition = at });
         await Frames(2);
     }
@@ -161,6 +162,7 @@ public partial class BrigadeMain
     private async Task Click(Vector2 at, MouseButton which = MouseButton.Left)
     {
         await Point(at);
+        at *= GetWindow().ContentScaleFactor;
         foreach (bool pressed in new[] { true, false })
             Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = which, Pressed = pressed, Position = at, GlobalPosition = at });
         await Frames(2);

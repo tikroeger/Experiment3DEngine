@@ -99,7 +99,7 @@ public partial class BrigadeSheets : Control
     {
         string Row(string key, string what) => $"[cell]{Ui.Key(key)}    [/cell][cell]{what}      [/cell]";
         Show(Page.Help, "Help",
-            "[b]Click[/b] to walk, or to do what the words beside the mouse say. [b]Right click[/b] for everything that can be done there.\n\n"
+            "[b]Click[/b] to walk, or to do what the words beside the mouse say. [b]Right click[/b] for everything that can be done there.\n"
             + "[table=4]"
             + Row("1 2 3 4", "choose somebody; Shift: one more") + Row("5", "all four")
             + Row("F", "search the room under the mouse") + Row("L", "get out, with whoever they lead or carry")
@@ -111,14 +111,14 @@ public partial class BrigadeSheets : Control
             + Row("B", "walls up or down") + Row("W A S D", "move the view")
             + Row("Q E", "turn the view") + Row("Z X, wheel", "tilt; nearer or farther")
             + Row("F5  F9", "save, load") + Row("F8", "another call")
-            + "[/table]\n\n"
+            + "[/table]\n"
             + $"{Lead("Hose:")} whoever has the nozzle points it with a [b]right click[/b]. A second one helps: choose them and click the one with the nozzle. The tank is soon empty; connect the hydrant.\n"
             + $"{Lead("Doors")} hold fire and smoke back for minutes while they are shut. The crew feel each door first. If it is {Ui.Tint(C.Bad, "hot")} they stop; send them again and they go. Magda breaks a locked one in three seconds, the others need nine.\n"
             + $"{Lead("Smoke")} fills the stairs from above, until the hatch is open. Boards that flicker red are about to fall.\n"
             + $"{Lead("People:")} adults walk if they dare, children and the unconscious are carried. A {Ui.Key("?")} in a room: somebody is said to be there. Neighbours do not know everything, and children hide: search.\n"
-            + $"{Lead("No way down?")} Open or smash a window and jump into the sheet. It hurts.\n\n"
+            + $"{Lead("No way down?")} Open or smash a window and jump into the sheet. It hurts.\n"
             + Small(Ui.Tint(C.Dim, $"{game.Call.Title}, night {game.Options.Seed}")),
-            900, ("Go on", "play", () => Closed?.Invoke()));
+            1040, ("Go on", "play", () => Closed?.Invoke()));
     }
 
     public void AskEnd(BrigadeGame game)

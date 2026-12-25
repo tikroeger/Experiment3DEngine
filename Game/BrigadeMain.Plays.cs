@@ -362,6 +362,25 @@ public partial class BrigadeMain
         if (_game.Sim.Tick == tick) throw new InvalidOperationException("the call does not go on after the menu");
     }
 
+    /// <summary>Larger words leave less room: the panels have to find their places all the same, and so has the longest page.</summary>
+    private async Task LargerWords()
+    {
+        foreach (string size in new[] { "Large", "Very large", "Normal" })
+        {
+            await Press(Key.Escape);
+            await ClickButton("Settings");
+            await ClickButton(size);
+            await ClickButton("Back");
+            await Press(Key.Escape);
+            if (size == "Normal") break;
+            await Press(Key.H);
+            await Frames(4);
+            GD.Print($"words {size}: picture {_hud.GetViewportRect().Size}, help {_sheets.PageAt.Size}, {string.Join(", ", _hud.Panels().Select(p => $"{p.Name} {p.At}"))}");
+            await Press(Key.Escape);
+            await Shot($"tour-8-{size.ToLowerInvariant().Replace(' ', '-')}");
+        }
+    }
+
     /// <summary>The button "Search" with nothing under the mouse but itself, and then a click on a room; Escape and the right button leave it.</summary>
     private async Task SearchByButton(int who)
     {
@@ -417,6 +436,7 @@ public partial class BrigadeMain
         await Press(Key.R);
         await Shot("tour-5-upstairs");
         await ThroughTheMenu();
+        await LargerWords();
         await SearchByButton(3);
         await Press(Key.F5);
         using (var file = FileAccess.Open(_savePath, FileAccess.ModeFlags.ReadWrite))
