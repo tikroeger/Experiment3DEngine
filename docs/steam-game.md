@@ -59,9 +59,9 @@ Room for a story: a customer is a load with a day curve and a mood, and nothing 
 | 7 | Turbine floor over the condenser cellar, bunkers above the grates | Coal is lifted once by a belt and then falls: bunker, grate, ash belt. A turbine is served from its floor, its condenser from below | Ash tunnel under the grates |
 | 8 | The player's own | All of it | – |
 
-Levels 2 to 8 are a plan **(t)**. Ladders, steep stairs, gratings, hatches, crawlways and work places at a height can be used (`Levels/storeys.level` shows how); hoists are still to come. One may carry 10 kg on a ladder, 20 on steep stairs, 5 crawling, and a scuttle is 25 kg. So from level 2 on **the short way is for people and tools, the long one for coal, and a hoist joins the two**: where to put it is a choice with a price.
+**Only levels 1 and 2 are built.** Till, 2026-12-25: "Lets stop with level 1 and 2, and playtest those already." Levels 3 to 8 are not being built or planned any further for now; what stands here about them is an idea **(t)**. Ladders, steep stairs, gratings, hatches, crawlways and work places at a height can be used (`Levels/storeys.level` shows how); hoists are still to come. One may carry 10 kg on a ladder, 20 on steep stairs, 5 crawling, and a scuttle is 25 kg. So from level 2 on **the short way is for people and tools, the long one for coal, and a hoist joins the two**: where to put it is a choice with a price.
 
-**Order of building:** 1, then 2 (planned in [steam-level-2.md](steam-level-2.md)), 3, 5, 7, then 4, 6 and 8. Each is played by PLAYTESTER and by a bot before the next begins.
+**Order of building:** 1, then 2 ([steam-level-2.md](steam-level-2.md)); then nothing until Till says so. (The idea was 3, 5, 7, then 4, 6 and 8.)
 
 ## 4. Money, and what unlocks what
 

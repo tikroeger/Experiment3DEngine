@@ -266,6 +266,21 @@ public partial class SteamMain
         Check(_game.IsBuilt(_game.Set("engine")), $"the engine is not whole; last said: {_hud.LastSaid}");
         await Until("the new engine to turn", () => { FollowCard(); return _sim.Machines.Of(_game.Find("engine_2")!)!.Node!.LastCycles > 0; }, 60);
         await Picture("12-new-engine");
+        // The other works, by the menu.
+        int day = _game.Day;
+        await Press(Key.F8);
+        await Picture("13-works");
+        await ClickButton("Stay here");
+        Check(!Covered && _game.Day == day && _level == "steam-yard", "one cannot stay");
+        await Press(Key.F8);
+        await ClickButton("2. Monday morning");
+        await Picture("14-mill");
+        await ClickButton("Begin");
+        Check(_level == "steam-mill" && _game.Customers.Count == 4 && !Covered, "the mill did not begin");
+        await Picture("15-mill-begins");
+        await Until("the shaft of the mill", () => { FollowCard(); return !_game.Clock.Paused; }, 200);
+        await Press(Key.F5);
+        await Picture("16-mill-runs");
     }
 
     /// <summary>A glance every four seconds of play, however many of them pass in a frame.</summary>

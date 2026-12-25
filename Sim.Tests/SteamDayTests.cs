@@ -234,29 +234,6 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.InRange(WaterInThePipe(other), 0, 200);
     }
 
-    /// <summary>The trial of two places: whichever one is chosen, the yard can be won, and the other place is then no longer offered.</summary>
-    [Theory]
-    [InlineData("boiler", "engine")] [InlineData("boiler_down", "engine_up")] [InlineData("boiler_down", "engine")]
-    public void EveryLayoutOfTheTrialReachesTheGoal(string boiler, string engine)
-    {
-        var game = new SteamGame("steam-places");
-        var bot = new SteamBot(new("layout", ["weavers", "printers", "fair"], [boiler, engine, "regulators"]));
-        while (!game.Done && game.Day < 6)
-        {
-            bot.Act(game);
-            game.Step();
-        }
-        Assert.True(game.Done, $"{boiler}, {engine}: not done on day {game.Day}");
-        Assert.All(new[] { ("boiler", "boiler_down"), ("boiler", "engine_up"), ("engine", "engine_up") }, p => Assert.False(game.IsBuilt(game.Set(p.Item1)) && game.IsBuilt(game.Set(p.Item2))));
-        Assert.DoesNotContain(game.Sets, s => (s.Name.StartsWith("boiler") || s.Name.StartsWith("engine")) && !game.IsBuilt(s) && game.IsOpen(s));
-        using var memory = new MemoryStream();
-        game.Save(memory);
-        memory.Position = 0;
-        var again = new SteamGame("steam-places");
-        again.Load(memory);
-        Assert.True(again.IsBuilt(again.Set(boiler)) && again.IsBuilt(again.Set(engine)));
-    }
-
     /// <summary>A works with heater and regulators and three customers at the busiest hour of day 2: nothing to do for the player but to send Ada.</summary>
     private static SteamGame Busy()
     {
@@ -507,26 +484,6 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.DoesNotContain("heater", game.Question());
         game.SetOpening(game.Find("engine")!, 1000);
         Assert.Contains(game.Shop, s => s.Name == "heater");
-    }
-
-    /// <summary>What stands in the way of the other place is the machine itself, not a valve that was left behind; and a regulator is sold only for what is there.</summary>
-    [Fact]
-    public void AMachineTakenDownMakesRoomAtOnce()
-    {
-        var game = new SteamGame("steam-places");
-        var bot = new SteamBot(new("up", ["weavers", "printers", "fair"], ["engine_up"]));
-        while (game.Phase == SteamPhase.Lost || !game.IsBuilt(game.Set("engine_up")))
-        {
-            Assert.True(game.Day < 5);
-            Assert.False(game.IsOpen(game.Set("third_regulator")));
-            bot.Act(game);
-            game.Step();
-        }
-        Assert.False(game.IsOpen(game.Set("boiler")));
-        var up = game.Find("engine_2")!;
-        Assert.True(game.Sim.Building.TakeDown([game.Sim.Building.At(up.Cell).First(t => t.Entity == up)]).Ok);
-        Assert.NotNull(game.Find("engine_valve"));
-        Assert.True(game.IsOpen(game.Set("boiler")) && game.IsOpen(game.Set("engine")));
     }
 
     [Fact]

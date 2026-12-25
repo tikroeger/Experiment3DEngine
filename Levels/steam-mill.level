@@ -57,6 +57,8 @@ object shaft 5,11,2 facing=e length=13
 // Water from the town, the old steam pump on its pillar, and the filling cock behind the boiler.
 box b 12,1,13
 object town_main 14,1,13 name=town
+// The street's water has pressure enough for the engine floor as well.
+object town_main 10,5,5 name=town_2
 object water_pipe 13,1,13 up=2
 object steam_pump 12,2,13 facing=s name=pump
 object water_pipe 13,1,12

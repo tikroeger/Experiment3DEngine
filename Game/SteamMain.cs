@@ -79,19 +79,24 @@ public partial class SteamMain : Node3D
         AddChild(_layer);
         var above = new CanvasLayer { Layer = 2 };
         AddChild(above);
-        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = () => Load(_savePath), HasSave = () => SaveFile.Exists(_savePath), Help = () => _hud.ShowHelp(), Restart = ChooseWorks, RestartAsks = true });
+        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = () => Load(_savePath), HasSave = () => SaveFile.Exists(_savePath), Help = () => _hud.ShowHelp(), Restart = () => ChooseWorks(back: true), RestartAsks = true });
         ReadArguments();
         _journal = new SteamJournal(_journalPath);
         if (_scripted || _levelGiven) BeginAnew(intro: !_scripted);
-        else ChooseWorks();
+        else
+        {
+            BeginAnew(intro: false);
+            ChooseWorks(back: false);
+        }
     }
 
-    /// <summary>The first page: which of the works to run. Behind it stands the one that was run last.</summary>
-    private void ChooseWorks()
+    /// <summary>The first page: which of the works to run.</summary>
+    /// <param name="back">Something is being played, and one may also stay there.</param>
+    private void ChooseWorks(bool back) => _hud.ShowWorks(back ? () =>
     {
-        BeginAnew(intro: false);
-        _hud.ShowWorks(Works.Select(w => (w.Title, w.About, SaveFile.Exists(PathsOf(w.Level).Save), (Action)(() => Enter(w.Level)))).ToArray());
-    }
+        _hud.CloseSheet();
+        if (_pageShown) ShowEndOfDay();
+    } : null, Works.Select(w => (w.Title, w.About, SaveFile.Exists(PathsOf(w.Level).Save), (Action)(() => Enter(w.Level)))).ToArray());
 
     private void Enter(string level)
     {
@@ -153,7 +158,8 @@ public partial class SteamMain : Node3D
         _stage.AddChild(_pipes = PipeView.Create(_sim, view, puffs, SteamProps.Pipes));
         _stage.AddChild(_machines = MachineView.Create(_sim, _things, _pipes, puffs));
         _machines.FullAt["box"] = SteamGame.CoalAtDawn;
-        _stage.AddChild(IsHouse ? SteamScenery.MillHouse(2, 21, 1, 16, [new(1, 16), new(5, 10, (10, 11)), new(9, 5, (20, 21))], game.Customers.Select(c => c.Def.Cell.X + 0.5f).ToArray()) : SteamScenery.EngineYard(2, 19, 3, 16));
+        _stage.AddChild(IsHouse ? SteamScenery.MillHouse(2, 21, 1, 16, [new(1, 16), new(5, 10, (10, 11)), new(9, 5, (20, 21))], game.Customers.Select(c => c.Def.Cell.X + 0.5f).ToArray(),
+            outletHigh: 11, stairs: [new(3, 11, 1, 5, 11), new(13, 21, 5, 9, 6)], line: (5, 18, 11.5f, 2.5f)) : SteamScenery.EngineYard(2, 19, 3, 16));
         _stage.AddChild(SteamScenery.Worn(game));
         foreach (var at in IsHouse ? [] : Lamps)
         {

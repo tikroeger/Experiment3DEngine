@@ -640,9 +640,10 @@ public sealed partial class SteamHud : Control
     }
 
     /// <summary>The first page: which works to run.</summary>
-    public void ShowWorks(params (string Title, string About, bool Saved, Action Do)[] works) => Page("Banked Fires",
-        "Steam, coal, and people who pay for the power that arrives.\n\n" + string.Join("\n\n", works.Select((w, i) => $"{Strong(C.Accent, $"{i + 1}. {w.Title}")}\n{w.About}{(w.Saved ? "\n" + Ui.Tint(C.Good, "There is a save to go on from.") : "")}")),
-        700, works.Select((w, i) => ($"{i + 1}. {w.Title}", "play", w.Do)).ToArray());
+    /// <param name="stay">Goes back to what is being played; null if nothing is.</param>
+    public void ShowWorks(Action? stay, params (string Title, string About, bool Saved, Action Do)[] works) => Page("Banked Fires",
+        "Steam, coal, and people who pay for the power that arrives." + (stay == null ? "" : " What you have not saved is lost when you begin.") + "\n\n" + string.Join("\n\n", works.Select((w, i) => $"{Strong(C.Accent, $"{i + 1}. {w.Title}")}\n{w.About}{(w.Saved ? "\n" + Ui.Tint(C.Good, "There is a save to go on from.") : "")}")),
+        700, [.. stay == null ? [] : new[] { ("Stay here", "undo-2", stay) }, .. works.Select((w, i) => ($"{i + 1}. {w.Title}", "play", w.Do))]);
 
     public void ShowHelp()
     {

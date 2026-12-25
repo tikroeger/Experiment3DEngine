@@ -1,0 +1,140 @@
+using Sim;
+using Steam;
+using Xunit;
+
+namespace Sim.Tests;
+
+/// <summary>Level 2 of the steam game: a house of three floors, a mill that pays for even speed, and one free place on each floor.</summary>
+public class SteamMillTests
+{
+    private const string Mill = "steam-mill";
+    private static readonly string[] Floors = ["spinning", "weaving", "finishing"];
+
+    /// <summary>Plays until something is so, with a bot and, if wanted, with the second hand as soon as there is one.</summary>
+    private static SteamGame Play(string[] buys, Func<SteamGame, bool> until, bool emil = true, int days = 8)
+    {
+        var game = new SteamGame(Mill);
+        var bot = new SteamBot(new("mill", Floors, buys));
+        while (!until(game) && game.Day <= days && game.Phase != SteamPhase.Lost)
+        {
+            if (emil && game.CanHireAnother) game.Hire();
+            bot.Act(game);
+            game.Step();
+        }
+        return game;
+    }
+
+    /// <summary>Wherever the two big machines stand, the mill can be won, everybody gets to everything, and a save goes on.</summary>
+    [Theory]
+    [InlineData("engine_mid", "boiler")] [InlineData("engine_top", "boiler")] [InlineData("engine_low", "boiler_mid")]
+    public void TheMillCanBeWonWithTheMachinesOnAnyFloor(string engine, string boiler)
+    {
+        var game = Play([engine, boiler, "regulators"], g => g.Done);
+        Assert.True(game.Done, $"{engine}, {boiler}: not done on day {game.Day}");
+        Assert.DoesNotContain(game.Sets, s => (s.Name.StartsWith("boiler") || s.Name.StartsWith("engine")) && !game.IsBuilt(s) && game.IsOpen(s));
+        using var memory = new MemoryStream();
+        game.Save(memory);
+        memory.Position = 0;
+        var again = new SteamGame(Mill);
+        again.Load(memory);
+        Assert.True(again.IsBuilt(again.Set(boiler)) && again.IsBuilt(again.Set(engine)));
+        Assert.Equal(game.Customers.Select(c => (c.Steadily, c.Broken)), again.Customers.Select(c => (c.Steadily, c.Broken)));
+    }
+
+    [Fact]
+    public void NobodyIsToldThatTheyCannotGetSomewhere()
+    {
+        foreach (string[] buys in new[] { new[] { "engine_top", "boiler_mid", "regulators" }, ["engine_low", "boiler_mid"], ["engine_mid", "boiler"] })
+        {
+            var game = new SteamGame(Mill);
+            var bot = new SteamBot(new("mill", Floors, buys));
+            var said = new List<string>();
+            game.News += n => said.Add(n.Text);
+            while (game.Day < 5 && game.Phase != SteamPhase.Lost)
+            {
+                if (game.CanHireAnother) game.Hire();
+                bot.Act(game);
+                game.Step();
+            }
+            Assert.DoesNotContain(said, t => t.Contains("does not get to"));
+        }
+    }
+
+    /// <summary>The shaft is one for all: when it sags, the threads break on every floor that runs, and each costs. A floor that was cut off before has none to lose.</summary>
+    [Fact]
+    public void WhenTheShaftSagsThreadsBreakOnEveryFloorThatRuns()
+    {
+        var game = Play([], g => g.Day == 2 && g.Customers.Count(c => c.Spins) >= 2 && g.Clock.TimeOfDay > 10 * 3600, emil: false);
+        var (first, second) = (game.Customer("carding"), game.Customer("spinning"));
+        Assert.True(first.Spins && second.Spins);
+        game.CutOff(second, true);
+        Assert.False(second.Spins);
+        int before = first.Broken, other = second.Broken;
+        long spent = game.Purse.Today(Entry.Threads);
+        game.Sim.Machines.Of(game.Find("main")!)!.Node!.Opening = 0;
+        for (int i = 0; i < 60 * 60 && first.Broken == before; i++)
+        {
+            game.Sim.Machines.Of(game.Find("main")!)!.Node!.Opening = 0;
+            game.Step();
+        }
+        Assert.Equal((before + 1, other), (first.Broken, second.Broken));
+        int broken = game.Customers.Count(c => c.Signed && c.Broken > 0);
+        Assert.True(game.Purse.Today(Entry.Threads) < spent);
+        Assert.Contains(game.Page.Spent, s => s.What == Entry.Threads);
+        // Once is once: a shaft that stands breaks nothing more.
+        int all = game.Customers.Sum(c => c.Broken);
+        for (int i = 0; i < 60 * 10; i++) game.Step();
+        Assert.InRange(game.Customers.Sum(c => c.Broken), all, all + broken + 1);
+    }
+
+    /// <summary>With two, each stays on their floors: Ada in the cellar, Emil above it, also when he has a fire to stoke there and the coal is down in the cellar.</summary>
+    [Fact]
+    public void EmilStokesTheFireUpstairs()
+    {
+        var game = Play(["boiler_mid"], g => g.Workers.Count == 2 && g.IsBuilt(g.Set("boiler_mid")));
+        var (ada, emil) = (game.Sim.Agents.Single(a => a.Name == SteamGame.Stoker), game.Sim.Agents.Single(a => a.Name == SteamGame.Helper));
+        var fire = game.Find("fire_2")!;
+        game.SetOpening(fire, 1000);
+        for (int i = 0; i < 60 * 20; i++) game.Step(); // whatever was begun before
+        bool stoked = false;
+        for (int i = 0; i < 60 * 60; i++)
+        {
+            game.Step();
+            stoked |= game.CoalOn(fire) > 0;
+            Assert.True(ada.Cell.Y < 5, $"Ada is up at {ada.Cell}");
+        }
+        Assert.True(stoked);
+    }
+
+    /// <summary>Moving a machine costs half of it, and what is in the way of another is the machine itself, not a valve that was left behind.</summary>
+    [Fact]
+    public void AMachineTakenDownMakesRoomAndGivesBackHalf()
+    {
+        var game = Play(["boiler_mid"], g => g.IsBuilt(g.Set("boiler_mid")));
+        Assert.False(game.IsOpen(game.Set("boiler")) || game.IsOpen(game.Set("engine_mid")));
+        Assert.True(game.IsOpen(game.Set("engine_low")) && game.IsOpen(game.Set("engine_top")));
+        long before = game.Purse.Cents;
+        foreach (var name in new[] { "boiler", "firebox" })
+        {
+            var thing = game.Of(name).Select(m => m.Entity!).Single(e => e.Cell.Y >= 5);
+            Assert.True(game.Sim.Building.TakeDown([game.Sim.Building.At(thing.Cell).First(t => t.Entity == thing)]).Ok);
+        }
+        Assert.Equal(before + 50 * (game.Things["boiler"].Cost + game.Things["firebox"].Cost), game.Purse.Cents, 50.0);
+        Assert.NotNull(game.Find("main_2"));
+        Assert.True(game.IsOpen(game.Set("boiler")) && game.IsOpen(game.Set("engine_mid")));
+        Assert.False(game.IsOpen(game.Set("third_regulator")));
+    }
+
+    [Fact]
+    public void WhoeverDoesOnlyWhatTheAdviceSaysGetsThroughTheMill()
+    {
+        var game = new SteamGame(Mill);
+        var bot = new AdviceBot();
+        while (game.Phase != SteamPhase.Lost && !(game.Phase == SteamPhase.Night && (game.Done || game.Day >= 9)))
+        {
+            bot.Act(game);
+            game.Step();
+        }
+        Assert.True(game.Done, $"not done on day {game.Day}, {game.Purse.Crowns} crowns, {string.Join("/", game.Customers.Select(c => c.GotToday * 100 / Math.Max(1, c.WantedToday)))}: {string.Join("; ", bot.Did.TakeLast(12))}");
+    }
+}
