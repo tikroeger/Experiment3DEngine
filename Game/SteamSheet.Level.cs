@@ -39,6 +39,13 @@ public sealed partial class SteamSheet
         _stage!.AddChild(view);
         view.Init(_game.World);
         if (!_plain && _tried.Count == 0) _stage.AddChild(SteamScenery.EngineYard()); // what is tried out stands where the street would be
+        foreach (var engine in _tried.Where(e => e.Def.Name is "condensing_engine" or "condensing_turbine"))
+        {
+            var wall = SteamProps.ShaftOut();
+            wall.Show(new SteamSigns(), 0); // no customer, so no sign on it
+            wall.Position = new(engine.Cell.X + engine.Size.X + 1.5f, 1, engine.Cell.Z + 0.5f);
+            _stage.AddChild(wall);
+        }
         // The cooling water comes from the river, through a box of bricks at the end of each pipe.
         foreach (var condenser in _tried.Where(e => e.Def.Name == "surface_condenser"))
         {
@@ -103,14 +110,14 @@ public sealed partial class SteamSheet
         var c = net.Catalog;
         ushort Kind(string name) => c.KindId(name);
         ushort boiler = c.AddKind(PlantKit.Boiler with { Name = "great_boiler", VolumePerCell = 20_000 });
-        foreach (var (name, long_, boils, z) in new[] { ("condensing_engine", 2, 152, 15), ("condensing_turbine", 3, 184, 22) })
+        foreach (var (name, long_, boils, z) in new[] { ("condensing_engine", 2, 152, 16), ("condensing_turbine", 3, 184, 23) })
         {
             const int x = 5;
             net.AddSegment(new(x - 1, 1, z), boiler);
             net.Put(new(x - 1, 1, z), boiler, "water", 15_000, boils);
             net.AddNode(new NetworkNodeDef(name + "_fire", 20_000, NetworkPortDef.Out("heat", 1) with { UpTo = boils }), new(x - 1, 1, z));
             var engine = sim.Entities.Spawn(name, new Int3(x, 1, z), 0);
-            net.AddSegment(new(x + long_, 1, z), Kind("shaft"));
+            for (int i = 0; i < 2; i++) net.AddSegment(new(x + long_ + i, 1, z), Kind("shaft")); // into a wall, to whoever uses it
             net.AddNode(new NetworkNodeDef(name + "_load", 400, NetworkPortDef.In("rotation", 1) with { From = 250, Full = 300 }), new(x + long_, 1, z));
             int end = x + long_ + 2;
             for (int i = x; i <= end; i++) net.AddSegment(new(i, 2, z), Kind("exhaust_pipe"));

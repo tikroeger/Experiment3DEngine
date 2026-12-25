@@ -130,52 +130,78 @@ public static partial class SteamProps
         }));
         // To the left of the middle: less than the air outside.
         model.With(Needle(new(0, 1.19f, 0.195f), 0.17f), (n, s, t) => Point(n, 0.5f - 0.42f * s["vacuum"] + (0.004f + 0.02f * s.Seen("air_leak")) * Mathf.Sin(t * 7)));
-        return DrawsAir(model, new(-0.94f, 0.5f, 0), 0.34f);
+        return DrawsAir(model, new(-0.94f, 0.52f, 0), 0.34f, tie: 0.72f, drum: 0.445f);
     }
 
     /// <summary>
-    /// Shows "air_leak" at a flange around X: ribbons of red cloth are tied to it. They hang while it is tight, and stand out along the pipe and flutter when it takes in air; then pale streaks run
-    /// into it from all sides as well. Steam blows out of a leak and this goes in, so the two are not taken for one another.
+    /// Shows "air_leak" at a flange around X, at the left end of a drum: ribbons of red cloth are tied around the drum. They lie dark and still down its sides while the joint is tight, and stream over
+    /// the drum towards the gap and flutter when it takes in air; then a pale mist is drawn into it from all sides as well. Steam blows out of a leak and this goes in, so the two are
+    /// not taken for one another.
     /// </summary>
-    private static SteamModel DrawsAir(SteamModel model, Vector3 at, float radius)
+    /// <param name="gap">The middle of the joint, with its <paramref name="radius"/>.</param>
+    /// <param name="tie">So far to the right of it the ribbons are tied, around a drum of <paramref name="drum"/>.</param>
+    private static SteamModel DrawsAir(SteamModel model, Vector3 gap, float radius, float tie, float drum)
     {
-        const int threads = 5;
-        for (int i = 0; i < threads; i++)
+        const float wide = 0.115f, length = 0.60f;
+        foreach (float degrees in new[] { -70f, -20f, 20f, 70f })
         {
-            float angle = Mathf.Lerp(-1.75f, 1.75f, i / (threads - 1f)); // from the top to both sides
-            var way = new Vector3(0, Mathf.Cos(angle), Mathf.Sin(angle));
-            float own = i * 1.7f;
-            var thread = Part($"Thread{i}", b =>
+            float angle = Mathf.DegToRad(degrees), own = degrees * 0.13f;
+            bool low = Mathf.Abs(degrees) > 45;
+            var rests = Part("Ribbon", b =>
             {
-                var cloth = b.Paint(new(0.80f, 0.13f, 0.08f), 0.9f, 0.08f);
-                // A strip in one long wave, broad enough to be seen from above.
-                for (int k = 0; k < 9; k++)
+                const int parts = 9;
+                for (int k = 0; k < parts; k++)
                 {
-                    float slope = 0.026f * 0.75f * Mathf.Cos(k * 0.75f) / 0.045f;
-                    b.Add(ModelKit.Box(cloth, new(0.012f, 0.062f, 0.10f), 0.003f), new(0.026f * Mathf.Sin(k * 0.75f), -0.03f - 0.045f * k, 0), new(0, 0, Mathf.RadToDeg(Mathf.Atan(slope))));
+                    var turn = new Basis(Vector3.Right, angle + Mathf.Sign(angle) * (k + 0.5f) * 0.13f);
+                    b.Place(ModelKit.Box(b.Paint(new(0.36f, 0.07f, 0.05f), 0.95f), new(wide * 0.6f, 0.012f, drum * 0.13f + 0.012f), 0.003f), new(turn, turn * Vector3.Up * (drum + 0.012f)));
                 }
-            }, at + way * (radius + 0.012f));
-            model.With(thread, (n, s, t) =>
+            }, gap + Vector3.Right * (tie - (low ? 0.20f : 0.08f)));
+            model.With(rests, (n, s, _) => n.Visible = s.Seen("air_leak") <= 0);
+            var streams = Part("Drawn", b =>
             {
-                // Hanging it points down; drawn in it lies along the pipe towards the gap.
-                float drawn = Mathf.Clamp(1.6f * s.Seen("air_leak"), 0, 1);
-                n.Rotation = new(0, 0, -(1.35f * drawn + (0.05f + 0.22f * drawn) * Mathf.Sin(t * (2 + 21 * drawn) + own)));
+                // One long wave, flat over the drum; turned over and over it flutters.
+                const int parts = 14;
+                const float step = length / parts, high = 0.032f, bend = 0.72f;
+                for (int k = 0; k < parts; k++)
+                {
+                    float grows = Mathf.Min(1, k / 4f), slope = grows * high * bend * Mathf.Cos(k * bend) / step;
+                    b.Add(ModelKit.Box(b.Paint(new(0.80f, 0.13f, 0.08f), 0.9f, 0.10f), new(step + 0.014f, 0.012f, wide), 0.003f), new(-(k + 0.5f) * step, grows * high * Mathf.Sin(k * bend), 0), new(0, 0, -Mathf.RadToDeg(Mathf.Atan(slope))));
+                }
+            });
+            var at = gap + Vector3.Right * tie;
+            var turned = new Basis(Vector3.Right, angle);
+            model.With(streams, (n, s, t) =>
+            {
+                float seen = s.Seen("air_leak");
+                n.Visible = seen > 0;
+                var flat = new Basis(Vector3.Back, -0.10f - 0.05f * Mathf.Sin(t * 5 + own)).Scaled(new(1, Mathf.Sin(t * (9 + 14 * seen) + own), 1));
+                n.Transform = new(turned * flat, at + turned * Vector3.Up * (drum + 0.03f));
             });
         }
-        const int streaks = 14;
-        for (int i = 0; i < streaks; i++)
+        var soft = new GradientTexture2D
         {
-            float angle = Mathf.Tau * i / streaks, own = i * 0.37f;
+            Fill = GradientTexture2D.FillEnum.Radial, FillFrom = new(0.5f, 0.5f), FillTo = new(0.5f, 0), Width = 64, Height = 64,
+            Gradient = new Gradient { Colors = new[] { new Color(1, 1, 1, 0.7f), new Color(1, 1, 1, 0.28f), new Color(1, 1, 1, 0) }, Offsets = new[] { 0f, 0.4f, 1f } },
+        };
+        const int wisps = 26;
+        for (int i = 0; i < wisps; i++)
+        {
+            float angle = Mathf.Tau * i / wisps, own = i * 0.37f;
             var way = new Vector3(0, Mathf.Cos(angle), Mathf.Sin(angle));
-            var paint = new StandardMaterial3D { AlbedoColor = new(0.92f, 0.94f, 0.96f, 0), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
-            var streak = new MeshInstance3D { Name = $"Streak{i}", Mesh = SoftMesh.Ball(paint, 0.016f, 0.20f, 0.016f, 10), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
-            model.With(streak, (n, s, t) =>
+            var paint = new StandardMaterial3D
             {
-                float seen = s.Seen("air_leak"), on = Mathf.PosMod(t * (0.9f + 1.3f * seen) + own, 1);
+                AlbedoColor = new(0.88f, 0.92f, 0.97f, 0), AlbedoTexture = soft, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled, BillboardKeepScale = true,
+            };
+            var wisp = new MeshInstance3D { Name = $"Wisp{i}", Mesh = new QuadMesh { Size = Vector2.One, Material = paint }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
+            model.With(wisp, (n, s, t) =>
+            {
+                float seen = s.Seen("air_leak"), on = Mathf.PosMod(t * (0.6f + 0.9f * seen) + own, 1);
                 n.Visible = seen > 0;
-                paint.AlbedoColor = paint.AlbedoColor with { A = (0.18f + 0.40f * seen) * Mathf.Sin(on * Mathf.Pi) };
-                var from = at + way * (radius + 0.75f) + Vector3.Right * 0.28f;
-                n.Transform = new(new Basis(Vector3.Right, angle) * new Basis(Vector3.Back, 0.35f), from.Lerp(at + way * (radius + 0.02f), on * on));
+                paint.AlbedoColor = paint.AlbedoColor with { A = (0.20f + 0.35f * seen) * Mathf.Sin(on * Mathf.Pi) };
+                // Wide and slow far out, small and fast at the gap.
+                n.Position = (gap + way * (radius + 0.62f) + Vector3.Right * (i % 2 == 0 ? 0.30f : -0.22f)).Lerp(gap + way * (radius + 0.02f), on * on);
+                n.Scale = Vector3.One * Mathf.Lerp(0.62f, 0.12f, on);
             });
         }
         return model;
