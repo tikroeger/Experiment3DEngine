@@ -323,4 +323,31 @@ public class InstrumentTests
         }
         Assert.True(most > 0, "nothing was ever regulated");
     }
+
+    /// <summary>What the machines read off the networks they have to read in the same step also if the game was saved just before it: that a boiler is empty, that it has burst, what a gauge shows.</summary>
+    [Fact]
+    public void Saved_as_a_boiler_bursts_the_same_step_goes_on()
+    {
+        var sim = Yard();
+        Put(sim, "boiler", new(5, 1, 5));
+        Put(sim, "pressure_gauge", new(5, 1, 4), 2);
+        var files = new List<byte[]>();
+        var ends = new Dictionary<long, byte[]>();
+        sim.AddSystem("between", StepPhase.AfterWorld, 5, _ => files.Add(Bytes(sim)));
+        for (int i = 0; i < 40; i++)
+        {
+            if (i == 20) sim.Networks.Damage(new(5, 1, 5), Kind(sim, "boiler"), 1000);
+            sim.Step();
+            ends[sim.Tick] = Bytes(sim);
+        }
+        Assert.True(sim.Machines.All[0].Broken && files.Count > 5);
+        foreach (var file in files.SkipLast(1))
+        {
+            var twin = Define(new Simulation(new World(MaterialTables.CreateFlammable(), Goods())) { WeatherArea = sim.WeatherArea }, false);
+            twin.AddSystem("between", StepPhase.AfterWorld, 5, _ => { });
+            WorldSerializer.LoadInto(twin.World, new MemoryStream(file));
+            twin.Step();
+            Assert.True(ends[twin.Tick].AsSpan().SequenceEqual(Bytes(twin)), $"saved before {twin.Tick}: {string.Join(", ", twin.Machines.All.Select(m => $"{m.Status} {m.For}"))}");
+        }
+    }
 }

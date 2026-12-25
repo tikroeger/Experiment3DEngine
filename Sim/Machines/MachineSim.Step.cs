@@ -20,6 +20,8 @@ public sealed partial class MachineSim
         _world.BeginChange();
         try
         {
+            // A file saved in the news of the networks or of a fire goes on after their share of the step: they may not have read their part of it yet.
+            if (_all.Exists(static m => m.Own.Length > 0 || m.NodeId >= 0 || IsInstrument(m))) _networks().LoadPendingState();
             // Only after something was laid, taken away or burst has anybody to see whether its own pieces are there.
             bool relaid = false;
             if (_all.Exists(static m => m.Own.Length > 0 || IsInstrument(m)) && _networks() is { HasPendingState: false } nets && nets.TopologyRevision != _topology)

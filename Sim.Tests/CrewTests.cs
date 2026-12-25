@@ -246,6 +246,52 @@ public class CrewTests
         Assert.Equal((0L, 10L), (All(sim, "ore"), All(sim, "coal")));
     }
 
+    /// <summary>A game may save in the news of any part, so after some of them have had their share of the step and others have not: steam, belts, machines, plans and people.</summary>
+    [Fact]
+    public void A_file_written_between_any_two_parts_goes_on_the_same()
+    {
+        var orders = new[] { -25, 0, 15, 25, 35, 45 };
+        var files = new List<(int Order, long Tick, byte[] File)>();
+        Simulation Works(Func<Simulation, int, Action<StepInfo>> between)
+        {
+            var made = New();
+            foreach (int order in orders) made.AddSystem("between " + order, StepPhase.AfterWorld, order, between(made, order));
+            return made;
+        }
+        var sim = Works((s, order) => step =>
+        {
+            if (step.Tick / Simulation.MaterialInterval % 11 == Array.IndexOf(orders, order)) files.Add((order, step.Tick, Bytes(s)));
+        });
+        sim.Entities.Spawn("engine", new(5, 1, 5));
+        sim.Networks.AddSegment(new(5, 1, 4), sim.Networks.Catalog.KindId("steam pipe"));
+        sim.Networks.AddNode(BoilerNode, new(5, 1, 4));
+        var press = sim.Entities.Spawn("press", new(12, 1, 5))!;
+        press.Set("recipe", "plates");
+        sim.Machines.Put(press, sim.Good("ore"), 4);
+        for (int x = 4; x < 14; x++) sim.Belts.Add(new(x, 1, 12), "belt", 1);
+        sim.Entities.Spawn("arm", new(14, 1, 12), 1);
+        var store = Box(sim, new(15, 1, 12), "ore", 0);
+        Hand(sim, "a", new(8, 1, 9));
+        Hand(sim, "b", new(9, 1, 9));
+        // People lay the shaft from the engine to the press, piece by piece, and put ore on the belt.
+        sim.Building.Build(new BuildOrder(sim.Building.Line("shaft", new(8, 1, 6), new(11, 1, 6)).Concat(sim.Building.Line("shaft", new(8, 1, 7), new(11, 1, 7))).ToArray()) { AsPlan = true });
+        sim.Crew.Add(sim.Good("ore"), 6, Box(sim, new(3, 1, 9), "ore", 10), new Int3(5, 1, 12), priority: 1);
+        sim.Steps(260);
+        Assert.Empty(sim.Building.Sites);
+        Assert.True(sim.Machines.Of(press)!.RunsDone > 0, $"press {sim.Machines.Of(press)!.Status} {sim.Machines.Of(press)!.For}");
+        Assert.True(sim.Machines.CountOf(store, sim.Good("ore")) > 0);
+        Assert.Equal(orders.Order(), files.Select(f => f.Order).Distinct().Order());
+
+        foreach (var (order, tick, file) in files)
+        {
+            var other = Works((_, _) => _ => { });
+            WorldSerializer.LoadInto(other.World, new MemoryStream(file));
+            while (other.Tick < sim.Tick) other.Step();
+            try { Same(sim, other); }
+            catch (Exception e) { throw new InvalidOperationException($"saved at {tick} before {order}", e); }
+        }
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]

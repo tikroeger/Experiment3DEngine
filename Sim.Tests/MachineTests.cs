@@ -490,4 +490,22 @@ public class MachineTests
         Assert.Equal(2, sim.Machines.All[0].RunsDone);
         Assert.Equal(11, All(sim, "ore") + 2 * sim.Machines.All[0].RunsDone);
     }
+
+    /// <summary>As when a game saves because something has caught fire: the networks have had their share of the step, the machines not yet.</summary>
+    [Fact]
+    public void A_file_written_between_the_networks_and_the_machines_goes_on_the_same()
+    {
+        var sim = New();
+        sim.Entities.Spawn("engine", new(5, 1, 5));
+        byte[]? file = null;
+        sim.AddSystem("between", StepPhase.AfterWorld, 0, _ => file ??= sim.Tick < 30 ? null : Bytes(sim));
+        while (file == null) sim.Step();
+        var other = New();
+        other.AddSystem("between", StepPhase.AfterWorld, 0, _ => { });
+        WorldSerializer.LoadInto(other.World, new MemoryStream(file));
+        sim.Steps(3);
+        while (other.Tick < sim.Tick) other.Step();
+        Assert.Single(other.Networks.Nodes);
+        Same(sim, other);
+    }
 }

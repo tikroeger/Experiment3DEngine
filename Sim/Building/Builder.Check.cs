@@ -281,8 +281,11 @@ public sealed partial class Builder
     /// Everything a machine would take in or give out if it stood there, side by side: what, which way, through which cell, and whether something
     /// is there for it already. For the picture of what is about to be built. A gauge says what it would read.
     /// </summary>
-    public IReadOnlyList<BuildConnection> Connections(string def, Int3 cell, int rotation = 0) =>
-        _known.TryGetValue(def, out var k) ? Connections(k, new BuildItem(def, cell, rotation), new Along()) : Array.Empty<BuildConnection>();
+    public IReadOnlyList<BuildConnection> Connections(string def, Int3 cell, int rotation = 0)
+    {
+        _ = Nets; // pipes that came with a file count
+        return _known.TryGetValue(def, out var k) ? Connections(k, new BuildItem(def, cell, rotation), new Along()) : Array.Empty<BuildConnection>();
+    }
 
     private static readonly (NetworkSides Side, Int3 Way, NetworkSides Back)[] Ways =
     {
