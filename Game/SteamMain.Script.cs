@@ -1,0 +1,238 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using Sim;
+using Steam;
+
+// Runs without a hand on the mouse: a day played by clicks that go the same way as the player's, pictures, and a bot to watch.
+public partial class SteamMain
+{
+    /// <summary>Marks the events a script makes, to tell them from the real mouse.</summary>
+    private const int ScriptDevice = 77;
+
+    private bool _scripted;
+    private string? _shots;
+    private string _play = "";
+    private SteamBot? _bot;
+    private int _fast = 1;
+
+    /// <summary>
+    /// `-- --play=clicks [--shots=folder] [--fast=n]` plays the first day and a morning with the mouse and quits, with 0 if all went as it should; every picture is also checked for panels
+    /// that cover each other. `-- --bot=greedy|thrifty|cautious [--fast=n]` lets a bot play for one to watch. Such runs save to files of their own.
+    /// </summary>
+    private void ReadArguments()
+    {
+        foreach (string arg in OS.GetCmdlineUserArgs())
+        {
+            string value = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : "";
+            switch (arg.Split('=')[0])
+            {
+                case "--play": _play = value; break;
+                case "--shots": _shots = value; break;
+                case "--fast": _fast = int.Parse(value); break;
+                case "--bot": _bot = new SteamBot(new[] { SteamBot.Greedy, SteamBot.Thrifty, SteamBot.Cautious }.First(p => p.Name == value)); break;
+            }
+        }
+        _scripted = _play != "" || _bot != null;
+        if (_scripted) _savePath = ScriptSave;
+        if (_play != "") Callable.From(() => { _ = Run(); }).CallDeferred();
+    }
+
+    private void RunAutomation()
+    {
+        if (_bot == null) return;
+        _speed = _fast;
+        if (_pageShown && _game.Phase == SteamPhase.Night) NextDay();
+    }
+
+    private async Task Run()
+    {
+        int code = 1;
+        try
+        {
+            await Frames(20);
+            if (_play != "clicks") throw new ArgumentException($"There is no script '{_play}'");
+            await PlayClicks();
+            GD.Print($"steam script '{_play}': done");
+            code = 0;
+        }
+        catch (Exception e)
+        {
+            GD.PrintErr($"steam script '{_play}' FAILED: {e}");
+            await Picture("failed", check: false);
+        }
+        GetTree().Quit(code);
+    }
+
+    // ---- what a hand does ----
+
+    private async Task Frames(int n)
+    {
+        for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    /// <summary>Waits for something of the game, as fast as asked for.</summary>
+    private async Task Until(string what, Func<bool> done, double seconds)
+    {
+        long end = _sim.Tick + (long)(seconds * 60);
+        while (!done())
+        {
+            if (_sim.Tick > end) throw new TimeoutException($"waited too long for: {what}; last said: {_hud.LastSaid}");
+            _speed = _fast;
+            await Frames(1);
+        }
+        _speed = 1;
+        _words = 0;
+        await Frames(3);
+    }
+
+    private async Task Press(Key key)
+    {
+        foreach (bool pressed in new[] { true, false }) Input.ParseInputEvent(new InputEventKey { Device = ScriptDevice, Keycode = key, Pressed = pressed });
+        await Frames(3);
+    }
+
+    /// <summary>Events come in pixels of the window, whatever the size of words.</summary>
+    private Vector2 OnWindow(Vector2 at) => GetWindow().GetFinalTransform() * at;
+
+    private async Task MoveTo(Vector2 at)
+    {
+        Input.ParseInputEvent(new InputEventMouseMotion { Device = ScriptDevice, Position = OnWindow(at), GlobalPosition = OnWindow(at) });
+        await Frames(2);
+    }
+
+    private async Task Click(Vector2 at)
+    {
+        await MoveTo(at);
+        foreach (bool pressed in new[] { true, false })
+            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = MouseButton.Left, Pressed = pressed, Position = OnWindow(at), GlobalPosition = OnWindow(at) });
+        await Frames(3);
+    }
+
+    private async Task ClickButton(string text)
+    {
+        await Frames(3);
+        var found = GetTree().Root.FindChildren("*", "Button", owned: false).Cast<Button>().Where(b => b.Text == text && b.IsVisibleInTree()).ToList();
+        if (found.Count == 0) throw new InvalidOperationException($"There is no button '{text}'");
+        await Click(found[0].GetGlobalRect().GetCenter());
+    }
+
+    private async Task Settle()
+    {
+        for (int i = 0; i < 240 && ((_camera.Focus - _camera.Target).Length() > 0.03f || Mathf.Abs(_camera.Size - _camera.SizeGoal) > 0.03f); i++) await Frames(1);
+        await Frames(3);
+    }
+
+    /// <summary>Looks for a machine with the mouse until it is the one pointed at, and clicks it.</summary>
+    private async Task ClickThing(string name)
+    {
+        var e = _game.Find(name) ?? throw new InvalidOperationException($"There is no '{name}'");
+        await Settle();
+        foreach (float up in new[] { 0f, 0.25f, -0.25f, 0.4f, -0.4f, 0.7f })
+            foreach (float side in new[] { 0f, 0.3f, -0.3f, 0.6f, -0.6f })
+            {
+                await MoveTo(_camera.UnprojectPosition(Middle(e) + new Vector3(side, up, 0)));
+                if (_pointed != e) continue;
+                await Click(_mouse);
+                if (_selected != e) throw new InvalidOperationException($"A click on '{name}' did not choose it");
+                return;
+            }
+        throw new InvalidOperationException($"The mouse does not find '{name}'");
+    }
+
+    private async Task Picture(string name, bool check = true)
+    {
+        await Frames(12);
+        if (check) Apart(name);
+        if (_shots == null || DisplayServer.GetName() == "headless") return;
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        GetViewport().GetTexture().GetImage().SavePng($"{_shots}/{name}.png");
+    }
+
+    /// <summary>No panel covers another or is cut off by the edge.</summary>
+    private void Apart(string when)
+    {
+        var room = new Rect2(Vector2.Zero, GetViewport().GetVisibleRect().Size);
+        var panels = _hud.Panels().ToList();
+        for (int i = 0; i < panels.Count; i++)
+        {
+            if (!room.Encloses(panels[i].At)) throw new InvalidOperationException($"{when}: '{panels[i].Name}' is cut off, {panels[i].At} in {room}");
+            for (int j = 0; j < i; j++)
+                if (panels[i].At.Intersects(panels[j].At)) throw new InvalidOperationException($"{when}: '{panels[i].Name}' {panels[i].At} covers '{panels[j].Name}' {panels[j].At}");
+        }
+    }
+
+    private static void Check(bool ok, string what)
+    {
+        if (!ok) throw new InvalidOperationException(what);
+    }
+
+    // ---- the script ----
+
+    private async Task PlayClicks()
+    {
+        _hud.ShowIntro();
+        await Picture("01-intro");
+        await Press(Key.Enter);
+        Check(!Covered, "Enter did not begin the game");
+        await Press(Key.H);
+        await Picture("02-help");
+        await Press(Key.Escape);
+        await ClickThing("fire");
+        await ClickButton("Shovel coal");
+        Check(_game.CoalOn(_game.Find("fire")!) > SteamGame.ByHand, "no coal came on the grate");
+        await ClickButton("Open");
+        Check(_sim.Machines.Of(_game.Find("fire")!)!.Node!.Opening == 1000, "the damper is not open");
+        await Picture("03-fire");
+        await Until("steam", () => _game.Pressure > 125, 90);
+        await ClickThing("main");
+        await ClickButton("Open");
+        await Until("the first coin", () => _game.Purse.Cents > 4000, 60);
+        GD.Print($"first coin after {_sim.Tick / 60.0:0} s");
+        await Until("somebody to hire", () => { KeepFire(); return _game.CanHire; }, 120);
+        await Picture("04-first-customer");
+        await Press(Key.N);
+        Check(_game.Workers.Count == 1, "nobody was hired");
+        await Until("an offer", () => { KeepFire(); return _game.Customers.Any(_game.IsOffered); }, 120);
+        await Picture("05-offer");
+        await ClickButton("Sign");
+        Check(_game.Customer("copper_2").Signed, "the second copper did not sign");
+        await Until("money for the engine", () => { KeepFire(); return _game.Purse.Free >= _game.CostOf(_game.Set("engine")); }, 400);
+        await ClickButton("Steam engine");
+        await Settle();
+        await Picture("06-chalk");
+        for (int i = 0; i < 3; i++)
+        {
+            Check(_marks.Top != null, "nothing is chalked on the ground");
+            await Click(_camera.UnprojectPosition(_marks.Top!.Value + Vector3.Down * 0.55f));
+            await Until("the piece", () => !_game.IsWaiting(_game.Set("engine")), 20);
+            await Frames(4);
+        }
+        Check(_game.IsBuilt(_game.Set("engine")), $"the engine is not whole; last said: {_hud.LastSaid}");
+        await Picture("07-engine");
+        await Press(Key.F5);
+        long tick = _sim.Tick;
+        await Until("a while", () => _sim.Tick > tick + 600, 20);
+        await Press(Key.F9);
+        Check(_sim.Tick < tick + 300 && _game.IsBuilt(_game.Set("engine")), "the save was not loaded");
+        await Press(Key.C);
+        await Picture("08-pieces");
+        await Press(Key.C);
+        await Press(Key.Key3);
+        Check(_speed == 4, "3 does not make it fast");
+        await Until("the evening", () => { KeepFire(); return _pageShown; }, 500);
+        await Picture("09-page");
+        await ClickButton("Next day");
+        Check(_game.Day == 2 && _game.Phase == SteamPhase.Day, "the next day did not come");
+        await Picture("10-morning");
+    }
+
+    /// <summary>What a player does with the damper and the pump, through the same calls as their buttons.</summary>
+    private void KeepFire()
+    {
+        if (_sim.Tick % 240 > 8 || _game.Phase != SteamPhase.Day) return;
+        var advice = _game.Advise();
+        if (advice.Title is "Coal on the fire" or "Too much steam" or "Open the damper" or "More water" or "Less water" or "Water!") advice.Do?.Invoke();
+    }
+}

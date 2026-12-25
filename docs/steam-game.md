@@ -1,6 +1,6 @@
 # The steam game: design
 
-Working title **Banked Fires** (a banked fire is one kept low through the night). Tiers 0 to 4 of [the survey](steam-1870-1930.md); tier 5 is left out. Status: 2026-12-25. The rules of level 1 exist and are played by bots; there is no picture of it yet. Numbers marked **(t)** are targets to be tested, not results.
+Working title **Banked Fires** (a banked fire is one kept low through the night). Tiers 0 to 4 of [the survey](steam-1870-1930.md); tier 5 is left out. Status: 2026-12-25. Level 1 can be played (`godot-mono --path Game steam.tscn`), without faults and sound, and with plain models for the customers; bots play it too. Numbers marked **(t)** are targets to be tested, not results.
 
 **In a sentence:** you are the engineer. Somebody pays for what your plant delivers, every success brings an offer of more, more needs better machines, and a machine can be *heard* to be unwell before any gauge shows it.
 
@@ -71,10 +71,10 @@ The units agree with the simulation: 1 unit of coal on the grate is 2.5 kg (what
 |---|---|---|---|---|
 | First copper | 150 kg/h of steam | 06:30–12, 13–18 | 14 crowns a tonne | 22 |
 | Second copper | 110 kg/h | the same | 14 | 16 |
-| Mangles | 12 hp (110 kg/h in the first engine with its shaft) | 08–18 | 0.20 crowns per hp-hour | 24 |
+| Mangles | 12 hp (125 kg/h in the first engine with its shaft) | 08–18 | 0.20 crowns per hp-hour | 24 |
 | Bath-house | 300 kg/h | 14–21 | 16 crowns a tonne | 34 |
 
-One old boiler gives about 340 kg/h, so two coppers are easy and a third customer is too much for it: pressure sinks to about one bar and the mangles go short. **The level is done when any three have been served well for a whole day** (95 % of what they wanted). There are three ways, each with 40 crowns at the beginning, and nothing is bought on credit:
+One old boiler gives about 340 kg/h, so two coppers are easy and a third customer is too much for it: pressure sinks to about one bar and the mangles get about 80 %, whenever they were signed. **The level is done when any three have been served well for a whole day** (95 % of what they wanted, and signed before they opened). There are three ways, each with 40 crowns at the beginning, and nothing is bought on credit:
 
 | | Costs | Gives |
 |---|---|---|
@@ -86,9 +86,9 @@ As played by the bots, who react at a glance every 4 s (`Sim.Tests/SteamTests.cs
 
 | Bot | Done after | Purse then | What the last day brought, less coal and wages | Mood of its customers |
 |---|---|---|---|---|
-| greedy | day 3 | 47 | 58 | 100, 100, 100, 100 |
-| thrifty | day 2 | −9 (all of it spent) | 37 | 100, 100, 85 |
-| cautious | day 4 | 79 | 58 | 100, 100, 66, 100 |
+| greedy | day 3 | 34 | 58 | 100, 100, 70, 100 |
+| thrifty | day 3 | 27 | 37 | 100, 100, 100 |
+| cautious | day 4 | 66 | 58 | 100, 100, 62, 100 |
 | forgetful: lets the fire go out on day 1 | by day 5 | – | – | – |
 | does nothing after day 1 | never | grows by 17 a day | 17 | 100, 100 |
 

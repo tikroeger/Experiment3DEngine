@@ -46,6 +46,9 @@ public sealed partial class MachineView : Node3D
     /// <summary>How far the picture is between the last two steps of the world, 0 to 1.</summary>
     public float Between { get; set; } = 1;
 
+    /// <summary>How far the wheel of a machine is drawn turned, in turns; null if it has none on a shaft.</summary>
+    public float? TurnOf(int machine) => _parts.TryGetValue(machine, out var p) && p.Shaft != null ? p.Angle / Mathf.Tau : null;
+
     public static MachineView Create(Simulation sim, EntityView things, PipeView pipes, SoftPuffs puffs)
     {
         // After the EntityView, which may have made the nodes only now.
