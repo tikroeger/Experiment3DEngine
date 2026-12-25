@@ -143,6 +143,68 @@ public class WorksTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>An engine in another size is the same engine for another boiler: it takes and gives that much, and makes as much out of its steam.</summary>
+    [Theory]
+    [InlineData("slide_engine", 3, 8)] [InlineData("slide_engine", 1, 4)] [InlineData("mill_engine", 1, 2)] [InlineData("slide_engine", 2, 1)]
+    public void AnEngineComesInSizes(string name, int part, int of)
+    {
+        foreach (int boils in new[] { 125, 144, 160 })
+        {
+            var whole = Run(PlantKit.WorksEngines.First(e => e.Name == name));
+            foreach (bool open in new[] { false, true })
+            {
+                var sized = Run(PlantKit.InSize(PlantKit.WorksEngines.First(e => e.Name == name), part, of, open));
+                output.WriteLine($"{name} {part}/{of} {(open ? "open" : "pipe")} at {boils} °C, {sized.Bar} hundredths of a bar: {sized.Steam:0.0} steam to {sized.Work:0.0} work a step, whole {whole.Steam:0.0} to {whole.Work:0.0}; turns {sized.Speed} and {whole.Speed}");
+                // All goes by whole units, so a very small one loses up to one of work in every step.
+                Assert.InRange(sized.Steam, whole.Steam * part / of - 1, whole.Steam * part / of + 1);
+                Assert.InRange(sized.Work, whole.Work * part / of - 1, whole.Work * part / of + 1);
+            }
+
+            (double Steam, double Work, int Bar, int Speed) Run(NetworkNodeDef def)
+            {
+                var net = new NetworkSim();
+                net.KeepsBooks = true;
+                var c = net.Catalog;
+                PlantKit.AddTo(c);
+                c.AddNode(def);
+                PlantKit.AddWorksTo(c);
+                ushort first = c.AddKind(PlantKit.WaterTubes with { Name = "endless", VolumePerCell = 1_000_000, Stands = 9000 }), shaft = c.KindId("shaft"), pipe = c.KindId("exhaust_pipe");
+                net.AddSegment(new(-1, 0, 0), first);
+                net.AddSegment(new(1, 0, 0), shaft);
+                net.AddSegment(new(0, 1, 0), pipe);
+                net.AddNode(c.Nodes.First(n => n.Name == "exhaust_head"), new(0, 1, 0));
+                var engine = net.AddNode(def, new(0, 0, 0));
+                net.Put(new(-1, 0, 0), first, "water", 600_000, boils);
+                net.AddNode(new NetworkNodeDef("fire", 200_000, NetworkPortDef.Out("heat", 1) with { UpTo = boils }), new(-1, 0, 0));
+                net.AddNode(new NetworkNodeDef("load", 100_000, NetworkPortDef.In("rotation", 1) with { From = 250, Full = 300 }), new(1, 0, 0));
+                for (int i = 0; i < 900; i++) net.Step();
+                long strokes = engine.TotalCycles, work = 0;
+                for (int i = 0; i < 600; i++) { net.Step(); work -= engine.Flow(1); }
+                var b = net.HeatBooks;
+                Assert.Equal(b.Held, b.Fired + b.Brought - b.Worked - b.ToRooms - b.Vented);
+                return ((engine.TotalCycles - strokes) * def.Ports[0].Amount / 600.0, work / 600.0, net.StateAt(new(-1, 0, 0), first).Pressure, net.StateAt(new(1, 0, 0), shaft).Speed);
+            }
+        }
+    }
+
+    [Fact]
+    public void AnEngineWhoseStrokeDoesNotComeOutWholeIsRefused() =>
+        Assert.Throws<ArgumentException>(() => PlantKit.InSize(PlantKit.WorksEngines.First(e => e.Name == "slide_engine"), 1, 3));
+
+    /// <summary>The kit builds the machine of a name with the game's own node, if there is one: a small slide engine stays a slide engine, with its size on the floor and its shaft at the side.</summary>
+    [Fact]
+    public void AGamesOwnSizeIsWhatGetsBuilt()
+    {
+        var sim = PlantBuildTests.Yard();
+        sim.Networks.Catalog.AddNode(PlantKit.InSize(PlantKit.WorksEngines.First(e => e.Name == "slide_engine"), 3, 8, exhaustToWorld: true));
+        PlantMachines.AddTo(sim, works: true);
+        sim.Building.Funds = null;
+        var engine = PlantBuildTests.Put(sim, "slide_engine", new(10, 1, 10), 0);
+        Assert.Equal(new Int3(3, 2, 1), engine.Def.Size);
+        Assert.Equal(3, sim.Machines.Of(engine)!.Node!.Ports[0].Amount);
+        Assert.True(sim.Building.Connections("slide_engine", engine.Cell, 0).Single(c => c.Role == NetworkPortRole.Output && c.Medium == "steam").World); // its exhaust wants no pipe
+    }
+
     /// <summary>Three cylinders built in a row as a player would, turned to every side: one shaft through all of them, and the steam from one to the next and nowhere past it.</summary>
     [Fact]
     public void ThreeCylindersInARowAreOneEngine()
