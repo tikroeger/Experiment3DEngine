@@ -1231,7 +1231,7 @@ Cells are `x,y,z`, boxes, several divided by `;`, or `@name` of a marker or zone
 
 **Parts of the building.** `slide` takes the blocks out of the cells, or with `side=` the thin walls or floors on that side of them, and makes a mover of them (section 24) with this name and two stops, `home` where they were built and `out`, straight along one axis from there. The first time it is made and sent; after that it is only sent. `move <name> home` brings it back. Until the trap goes off it is ordinary building that can be broken, and what is gone by then does not move. If there is no room for a mover (water in the cells of a wall), all stays as it is. What has been damaged is whole again when it moves: a mover knows only whole and broken parts.
 
-What is mounted on it and has no other hold goes along: a picture on a wall that slides up, a lamp under a trapdoor, a door in it. Only what is on the side that goes first is let go and comes down, or a picture would keep the wall from closing. What a game hangs on it later it fixes with `Movers.Attach`.
+What is mounted on it and has no other hold goes along: a picture on a wall that slides up, a lamp under a trapdoor, a door in it. So does what is on the side that goes first: it is as flat as the wall, which closes flush with the picture in between, and brings it back. (Let go it would lie before the wall and keep it from closing.) Only what juts out over the edge on that side is let go and comes down. What a game hangs on it later it fixes with `Movers.Attach`.
 
 What one name slides is made once, by the trap that goes off first. So all traps that slide the same name have to say the same of it, cells, way, side, speed and `drops`; if not, the level, the scenario or `Traps.Add` is refused with both names.
 

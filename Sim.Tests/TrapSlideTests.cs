@@ -226,8 +226,8 @@ public class TrapSlideTests
 
     /// <summary>A wall of two blocks standing free, with pictures on its four sides: they go along, but for the one ahead, which comes down.</summary>
     [Theory]
-    [InlineData("0,2,0", 4), InlineData("0,0,4", 3), InlineData("0,0,-3", 3), InlineData("4,0,0", 3), InlineData("-2,0,0", 3)]
-    public void What_hangs_on_a_wall_goes_with_it(string by, int along)
+    [InlineData("0,2,0"), InlineData("0,0,4"), InlineData("0,0,-3"), InlineData("4,0,0"), InlineData("-2,0,0")]
+    public void What_hangs_on_a_wall_goes_with_it(string by)
     {
         var w = TrapTests.Room();
         w.SetSolidBox(new(5, 1, 5), new(5, 2, 5), w.Materials.Id("wood"));
@@ -254,14 +254,58 @@ public class TrapSlideTests
         Run(sim, 100);
         Run(other, 100);
         Assert.Equal(MoverTestWorld.Save(sim), MoverTestWorld.Save(other));
-        Assert.Equal(along, pictures.Count(p => p.Placement == EntityPlacement.Face));
-        for (int i = 0; i < 4; i++)
-            if (pictures[i].Placement == EntityPlacement.Face) Assert.Equal(places[i].Cell + way, pictures[i].Cell);
-            else Assert.Equal((EntityPlacement.Cells, 1), (pictures[i].Placement, pictures[i].Cell.Y));
+        for (int i = 0; i < 4; i++) Assert.Equal((EntityPlacement.Face, places[i].Cell + way), (pictures[i].Placement, pictures[i].Cell));
         Assert.Equal((EntityPlacement.Face, new Int3(9, 2, 9)), (stays.Placement, stays.Cell));
         Run(sim, 300);
-        for (int i = 0; i < 4; i++)
-            if (pictures[i].Placement == EntityPlacement.Face) Assert.Equal(places[i].Cell, pictures[i].Cell);
+        for (int i = 0; i < 4; i++) Assert.Equal((EntityPlacement.Face, places[i].Cell), (pictures[i].Placement, pictures[i].Cell));
+    }
+
+    [Theory]
+    [InlineData("1,0,0", FaceSide.Positive), InlineData("4,0,0", FaceSide.Positive), InlineData("-1,0,0", FaceSide.Negative), InlineData("-3,0,0", FaceSide.Negative)]
+    public void A_picture_on_the_side_that_goes_first_does_not_keep_a_wall_from_closing(string by, FaceSide side)
+    {
+        var w = TrapTests.Room();
+        ushort stone = w.Materials.Id("stone");
+        var way = TrapText.ReadTrap(Head + $"slide wall 5,1,5..5,2,5 by={by}\nend", default).Do[0].By;
+        // What it closes against, and no room beside its way.
+        int end = 5 + way.X + Math.Sign(way.X);
+        w.SetSolidBox(new(end, 1, 4), new(end, 3, 6), stone);
+        foreach (int z in new[] { 4, 6 }) w.SetSolidBox(new(Math.Min(5, end), 1, z), new(Math.Max(5, end), 3, z), stone);
+        w.SetSolidBox(new(5, 1, 5), new(5, 2, 5), w.Materials.Id("wood"));
+        var sim = new Simulation(w);
+        var picture = sim.Entities.Create("painting");
+        var at = new Int3(side == FaceSide.Positive ? 6 : 5, 2, 5);
+        Assert.True(sim.Entities.PlaceOnFace(picture, at, Axis.X, side));
+
+        var trap = Add(sim, $"slide wall 5,1,5..5,2,5 by={by} speed=2\nwait 5s\nmove wall home", "trap t\n");
+        sim.Traps.SetOff(trap);
+        Run(sim, 20);
+        var other = MoverTestWorld.Load(MoverTestWorld.Save(sim), () => TrapTests.Room(1));
+        Run(sim, 220);
+        Run(other, 220);
+        Assert.Equal(MoverTestWorld.Save(sim), MoverTestWorld.Save(other));
+        var mover = sim.Movers.Find("wall")!;
+        Assert.True(mover.InGrid && mover.BlockedBy == null, $"{mover.BlockedBy}");
+        Assert.Equal(new Int3(5, 1, 5) + way, mover.Origin);
+        Assert.Equal((EntityPlacement.Face, at + way), (picture.Placement, picture.Cell));
+        Run(sim, 300);
+        Assert.Equal(new Int3(5, 1, 5), mover.Origin);
+        Assert.Equal((EntityPlacement.Face, at), (picture.Placement, picture.Cell));
+    }
+
+    [Fact]
+    public void What_juts_out_ahead_of_a_wall_is_let_go()
+    {
+        var w = TrapTests.Room();
+        w.SetSolidBox(new(5, 1, 5), new(5, 2, 5), w.Materials.Id("wood"));
+        w.SetSolidBox(new(8, 1, 6), new(8, 2, 6), w.Materials.Id("stone")); // the wall gets past it, a banner twice as wide does not
+        var sim = new Simulation(w);
+        var banner = sim.Entities.Create("banner");
+        Assert.True(sim.Entities.PlaceOnFace(banner, new(6, 2, 5), Axis.X, FaceSide.Positive));
+        sim.Traps.SetOff(Add(sim, "slide wall 5,1,5..5,2,5 by=4,0,0 speed=4"));
+        Run(sim, 120);
+        Assert.Equal(new Int3(9, 1, 5), sim.Movers.Find("wall")!.Origin);
+        Assert.Equal((EntityPlacement.Cells, 1), (banner.Placement, banner.Cell.Y));
     }
 
     [Fact]

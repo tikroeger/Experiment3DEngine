@@ -63,7 +63,7 @@ public sealed partial class TrapSim
             {
                 _pressed[mover.Id] = new();
                 foreach (var e in hanging)
-                    if (IsAhead(e, effect.By) || !_sim.Movers.Attach(mover, e)) _sim.Structure.LetGo(e);
+                    if ((IsAhead(e, effect.By) && !LiesFlat(e, mover, effect.By)) || !_sim.Movers.Attach(mover, e)) _sim.Structure.LetGo(e);
                 _sim.Movers.GoTo(mover, Out); // before anybody hears of it, who may throw or load a file
             }
         }
@@ -78,9 +78,21 @@ public sealed partial class TrapSim
         }
     }
 
-    /// <summary>Is a thing on the side of a wall that goes first? There it would keep the wall from closing.</summary>
+    /// <summary>Is a thing on the side of a wall that goes first?</summary>
     private static bool IsAhead(Entity e, Int3 way) => e.Side != FaceSide.Both
         && (e.Axis switch { Axis.X => way.X, Axis.Y => way.Y, _ => way.Z }) is var along and not 0 && along > 0 == (e.Side == FaceSide.Positive);
+
+    /// <summary>
+    /// Has a thing ahead of a mover the body behind all of it? Then it is as flat as that, and has room wherever the
+    /// body has, also between it and what it closes against. What juts out would run into things the body passes.
+    /// </summary>
+    private bool LiesFlat(Entity e, Mover mover, Int3 way)
+    {
+        bool up = way.X + way.Y + way.Z > 0;
+        foreach (var f in _world.Entities.FacesOf(e))
+            if (!mover.FaceAt.ContainsKey(new FaceRef(f.Cell - mover.Origin, f.Axis)) && !mover.SolidAt.ContainsKey((up ? f.Opposite : f.Cell) - mover.Origin)) return false;
+        return true;
+    }
 
     private void Move(TrapEffect effect)
     {
