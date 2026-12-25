@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Sim;
 
 /// <summary>
@@ -13,10 +14,13 @@ public sealed class PlantVoices
     public Dictionary<string, string> VoiceOf { get; } = new(StringComparer.Ordinal)
     {
         ["steam_pump"] = "steam_pump", ["engine"] = "steam_engine", ["open_engine"] = "steam_engine", ["condensing_engine"] = "steam_engine",
+        ["slide_engine"] = "steam_engine", ["fast_engine"] = "steam_engine", ["mill_engine"] = "great_engine", ["high_cylinder"] = "great_engine", ["middle_cylinder"] = "great_engine", ["low_cylinder"] = "great_engine",
+        ["turbine"] = "turbine", ["condensing_turbine"] = "turbine", ["great_turbine"] = "turbine", ["air_pump"] = "shaft_pump", ["flue_fan"] = "fan", ["great_generator"] = "dynamo", ["belt_drive"] = "belt", ["line_belt"] = "belt", ["great_belt"] = "belt", ["furnace"] = "fire",
+        ["cornish_boiler"] = "boiler", ["lancashire_boiler"] = "boiler", ["water_tube_boiler"] = "boiler",
         ["generator"] = "dynamo", ["firebox"] = "fire", ["boiler"] = "boiler", ["safety_valve"] = "safety_valve", ["old_safety_valve"] = "safety_valve", ["whistle"] = "whistle",
     };
     /// <summary>A fault that is heard beside the voice of the machine, on whatever has it, with the voice it has.</summary>
-    public const string Joint = "leaking_joint", JointVoice = "valve_joint", Room = "boiler_house";
+    public const string Joint = "leaking_joint", JointVoice = "valve_joint", Room = "boiler_house", FireVoice = "fire";
 
     /// <summary>Turns a second one sees and hears for each turn a second of the shaft: at 300 a minute the puffs would run into one another.</summary>
     public const double SlowMotion = 0.28;
@@ -24,11 +28,14 @@ public sealed class PlantVoices
     private readonly Simulation _sim;
     private readonly Func<string, IMachineSound, Int3, HeardMachine> _add;
     private readonly Action<HeardMachine> _remove;
-    private readonly Dictionary<int, Speaker> _speakers = new();
+    /// <summary>By the machine; a boiler with its fire inside speaks with two voices.</summary>
+    private readonly Dictionary<(int Machine, bool Inside), Speaker> _speakers = new();
     private readonly Dictionary<int, HeardMachine> _joints = new();
     private readonly Dictionary<int, int> _fires = new();
     private readonly List<int> _gone = new();
-    private readonly ushort? _boiler;
+    private readonly List<(int, bool)> _silent = new();
+    /// <summary>The kinds that hold hot water and may burst.</summary>
+    private readonly ushort[] _boilers;
     private HeardMachine? _room;
     private int _round;
 
@@ -39,11 +46,11 @@ public sealed class PlantVoices
     public PlantVoices(Simulation sim, Func<string, IMachineSound, Int3, HeardMachine> add, Action<HeardMachine> remove)
     {
         (_sim, _add, _remove) = (sim, add, remove);
-        _boiler = sim.Networks.Catalog.TryKindId("boiler", out ushort kind) ? kind : null;
+        _boilers = sim.Networks.Catalog.Kinds.Where(k => k.Blast > 0).Select(k => sim.Networks.Catalog.KindId(k.Name)).ToArray();
     }
 
     /// <summary>The voice of a machine, to put an ear to.</summary>
-    public HeardMachine? Of(int machine) => _speakers.GetValueOrDefault(machine)?.Heard ?? _joints.GetValueOrDefault(machine);
+    public HeardMachine? Of(int machine) => _speakers.GetValueOrDefault((machine, false))?.Heard ?? _joints.GetValueOrDefault(machine);
 
     /// <param name="seconds">Of the game, since the last time: 0 while it waits.</param>
     public void Step(double seconds)
@@ -54,18 +61,25 @@ public sealed class PlantVoices
         foreach (var m in _sim.Machines.All)
         {
             if (m.Entity is not { } e) continue;
-            if (_boiler is { } kind && e.Def.Name == "firebox" && _sim.Networks.NetworkAt(e.Cell + Int3.Up, kind) is >= 0 and var net)
-                _fires[net] = Math.Max(_fires.GetValueOrDefault(net), Burning(m));
+            if (IsFire(m) && m.Node is { } grate)
+                for (int p = 0; p < grate.Def.Ports.Count; p++)
+                    if (grate.Def.Ports[p].Medium == PlantKit.Heat && grate.Connected(p) && BoilerAt(grate.Cell + grate.Def.Ports[p].Offset) is >= 0 and var net)
+                        _fires[net] = Math.Max(_fires.GetValueOrDefault(net), Burning(m));
             if (VoiceOf.TryGetValue(e.Def.Name, out string? voice))
             {
-                if (!_speakers.TryGetValue(m.Id, out var s))
+                Speak(voice, false);
+                if (voice != FireVoice && IsFire(m)) Speak(FireVoice, true);
+                if (voice == "boiler") warm ??= e.Cell;
+            }
+            void Speak(string voice, bool inside)
+            {
+                if (!_speakers.TryGetValue((m.Id, inside), out var s))
                 {
-                    _speakers[m.Id] = s = new Speaker(this, voice);
+                    _speakers[(m.Id, inside)] = s = new Speaker(this, voice);
                     s.Heard = _add(voice, s, e.Cell);
                 }
                 s.Follow(m, e, seconds);
                 s.Round = _round;
-                if (voice == "boiler") warm ??= e.Cell;
             }
             bool leaks = !m.Broken && _sim.Machines.Faults.Value(m, Joint) > 0;
             if (leaks == _joints.ContainsKey(m.Id)) continue;
@@ -73,10 +87,10 @@ public sealed class PlantVoices
             else Silence(_joints, m.Id);
         }
 
-        _gone.Clear();
+        _silent.Clear();
         foreach (var (id, s) in _speakers)
-            if (s.Round != _round) _gone.Add(id);
-        foreach (int id in _gone)
+            if (s.Round != _round) _silent.Add(id);
+        foreach (var id in _silent)
         {
             _remove(_speakers[id].Heard);
             _speakers.Remove(id);
@@ -98,6 +112,16 @@ public sealed class PlantVoices
     {
         _remove(from[id]);
         from.Remove(id);
+    }
+
+    /// <summary>What burns, as against what a firebox warms: it has a grate that takes its time.</summary>
+    private static bool IsFire(Machine m) => m.Node is { } node && (node.Def.Fire != null || node.Def.Name == "firebox");
+
+    private int BoilerAt(Int3 cell)
+    {
+        foreach (ushort kind in _boilers)
+            if (_sim.Networks.NetworkAt(cell, kind) is >= 0 and var net) return net;
+        return -1;
     }
 
     private static int Burning(Machine m) => m.Broken || !m.Runs || m.Node is not { } fire ? 0 : Math.Max(fire.Speed, 100);
@@ -156,13 +180,19 @@ public sealed class PlantVoices
                 case "draws_air": return node?.RunsEmpty ?? 0;
                 // In good order it makes half of what it can at most. Below a quarter it has trouble with what it lifts, unless it was throttled.
                 case "labours": return node is { LastCycles: > 0, RunsEmpty: 0, Opening: >= 500 } ? Math.Clamp((250 - node.Speed) * 4, 0, 1000) : 0;
+                // A thousand is just the air it wants; a fire without a flue has none to tell of, but may be slowed by what lies on its grate.
+                case "starved": return node == null || Burning(_machine) == 0 ? 0 : Math.Clamp(node.Def.Fire == null ? node.Slowed : (900 - node.Air) * 8 / 5, 0, 1000);
+                case "too_much_air": return node?.Def.Fire == null || Burning(_machine) == 0 ? 0 : Math.Clamp((node.Air - 1500) * 3 / 2, 0, 1000);
+                // One hears that it slips, whether it is worn or only asked too much of.
+                case "slipping_belt": return Math.Max(node?.Slips ?? 0, all._sim.Machines.Faults.Value(_machine, name));
                 case "boiling" or "near_limit" or "low_water": break;
                 default: return all._sim.Machines.Faults.Value(_machine, name);
             }
-            if (all._boiler is not { } kind || all._sim.Networks.NetworkAt(_cell, kind) is not (>= 0 and var net) || !all._sim.Networks.TryGetState(net, out var s)) return 0;
+            if (all.BoilerAt(_cell) is not (>= 0 and var net) || !all._sim.Networks.TryGetState(net, out var s)) return 0;
             return name switch
             {
-                "boiling" => (int)(all._fires.GetValueOrDefault(net) * Math.Clamp((s.Celsius - 90) / 10, 0, 1)),
+                // One that is heated from a flue has no fire of its own that would say how hard it boils.
+                "boiling" => (int)(all._fires.GetValueOrDefault(net, 350) * Math.Clamp((s.Celsius - 90) / 10, 0, 1)),
                 "near_limit" => Math.Clamp((s.Strain - 750) * 4, 0, 1000),
                 _ => s.Celsius < 60 ? 0 : Math.Clamp((200 - s.Level) * 5, 0, 1000),
             };

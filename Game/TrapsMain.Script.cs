@@ -55,12 +55,13 @@ public partial class TrapsMain
     {
         _longest = Math.Max(_longest, GetProcessDeltaTime());
         if (_shotPath == null || ++_frames != _shotFrame) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 
     private async Task Run(string play)
     {
+        Input.UseAccumulatedInput = false; // else a move of the real mouse is merged into one of the script's, and changes where it goes
         int code = 1;
         _scriptLooks = true;
         try
@@ -150,7 +151,7 @@ public partial class TrapsMain
     {
         if (zoom is { } size) _camera.SizeGoal = size;
         _camera.CenterOn(place);
-        for (int i = 0; i < 240 && (_camera.Focus - place).Length() > 0.05f; i++) await Frames(1);
+        for (double left = 5; left > 0 && (_camera.Focus - place).Length() > 0.05f; left -= GetProcessDeltaTime()) await Frames(1);
         await Frames(2);
     }
 
@@ -199,8 +200,7 @@ public partial class TrapsMain
         _longest = 0;
         if (_shots == null) return;
         Directory.CreateDirectory(_shots);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"temple-{name}.png"));
+        GetViewport().Picture().SavePng(Path.Combine(_shots, $"temple-{name}.png"));
     }
 
     /// <summary>Waits until the spikes have just gone back.</summary>

@@ -298,10 +298,10 @@ public partial class WorldView : Node3D
         // Godot copies what it is given.
         using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = Variant.CreateFrom(MemoryMarshal.Cast<float, Vector3>(CollectionsMarshal.AsSpan(data.Positions)));
-        arrays[(int)Mesh.ArrayType.Normal] = Variant.CreateFrom(MemoryMarshal.Cast<float, Vector3>(CollectionsMarshal.AsSpan(data.Normals)));
-        arrays[(int)Mesh.ArrayType.Color] = Variant.CreateFrom(_colors.AsSpan(0, vertexCount));
-        arrays[(int)Mesh.ArrayType.Index] = Variant.CreateFrom(CollectionsMarshal.AsSpan(data.Indices));
+        arrays.Put(Mesh.ArrayType.Vertex, Variant.CreateFrom(MemoryMarshal.Cast<float, Vector3>(CollectionsMarshal.AsSpan(data.Positions))));
+        arrays.Put(Mesh.ArrayType.Normal, Variant.CreateFrom(MemoryMarshal.Cast<float, Vector3>(CollectionsMarshal.AsSpan(data.Normals))));
+        arrays.Put(Mesh.ArrayType.Color, Variant.CreateFrom(_colors.AsSpan(0, vertexCount)));
+        arrays.Put(Mesh.ArrayType.Index, Variant.CreateFrom(CollectionsMarshal.AsSpan(data.Indices)));
 
         var mesh = new ArrayMesh();
         mesh.AddTriangles(arrays);

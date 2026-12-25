@@ -100,6 +100,129 @@ public class WorksTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// The shortest way into the open is the best one, as anybody would expect: with an exhaust head an engine runs behind a single cell of pipe as it does behind twelve. With a mere valve at the end it chokes,
+    /// since no more goes into a pipe in a step than there is room for in it.
+    /// </summary>
+    [Theory]
+    [InlineData("slide_engine")] [InlineData("mill_engine")] [InlineData("fast_engine")] [InlineData("low_cylinder")] [InlineData("great_turbine")]
+    public void AShortExhaustWithAHeadDoesNotChokeAnEngine(string name)
+    {
+        var at = new Dictionary<(string Pipe, int Cells, bool Head), int>();
+        foreach (string pipe in new[] { "steam_pipe", "exhaust_pipe" })
+            foreach (int cells in new[] { 1, 4, 12 })
+                foreach (bool head in new[] { true, false })
+                {
+                    var net = new NetworkSim();
+                    net.KeepsBooks = true;
+                    var c = net.Catalog;
+                    PlantKit.AddWorksTo(c);
+                    ushort first = c.AddKind(PlantKit.WaterTubes with { Name = "endless", VolumePerCell = 1_000_000, Stands = 9000 }), kind = c.KindId(pipe), shaft = c.KindId("shaft");
+                    net.AddSegment(new(-1, 0, 0), first);
+                    net.AddSegment(new(1, 0, 0), shaft);
+                    for (int k = 0; k < cells; k++) net.AddSegment(new(-k, 1, 0), kind);
+                    var engine = net.AddNode(c.Nodes.First(n => n.Name == name), new(0, 0, 0));
+                    int boils = name is "great_turbine" ? 190 : 160;
+                    net.Put(new(-1, 0, 0), first, "water", 600_000, boils);
+                    net.AddNode(new NetworkNodeDef("fire", 200_000, NetworkPortDef.Out("heat", 1) with { UpTo = boils }), new(-1, 0, 0));
+                    var end = net.AddNode(head ? c.Nodes.First(n => n.Name == "exhaust_head") : PlantKit.Whistle("vent", 4000), new(1 - cells, 1, 0));
+                    net.AddNode(new NetworkNodeDef("load", 100_000, NetworkPortDef.In("rotation", 1) with { From = 250, Full = 300 }), new(1, 0, 0));
+                    for (int i = 0; i < 600; i++) net.Step();
+                    long strokes = engine.TotalCycles;
+                    for (int i = 0; i < 300; i++) net.Step();
+                    at[(pipe, cells, head)] = (int)(engine.TotalCycles - strokes);
+                    var state = net.StateAt(new(0, 1, 0), kind);
+                    output.WriteLine($"{name} {pipe} {cells} {(head ? "head " : "valve")}: {engine.TotalCycles - strokes} of {300 * engine.Def.MaxCycles}, {net.StateAt(new(1, 0, 0), shaft).Speed} turns, behind {state.Pressure}, water {state.Liquid}, out {end.Flow(0)}");
+                    var b = net.HeatBooks;
+                    Assert.Equal(b.Held, b.Fired + b.Brought - b.Worked - b.ToRooms - b.Vented);
+                }
+        foreach (string pipe in new[] { "steam_pipe", "exhaust_pipe" })
+        {
+            Assert.InRange(at[(pipe, 1, true)], at[(pipe, 12, false)] * 95 / 100, int.MaxValue);
+            Assert.InRange(at[(pipe, 1, true)], at[(pipe, 12, true)] * 95 / 100, at[(pipe, 12, true)] * 105 / 100);
+        }
+    }
+
+    /// <summary>Three cylinders built in a row as a player would, turned to every side: one shaft through all of them, and the steam from one to the next and nowhere past it.</summary>
+    [Fact]
+    public void ThreeCylindersInARowAreOneEngine()
+    {
+        for (int rotation = 0; rotation < 4; rotation++)
+        {
+            var sim = PlantBuildTests.Yard();
+            PlantMachines.AddTo(sim, works: true);
+            sim.Building.Funds = null;
+            var nets = sim.Networks;
+            ushort shaft = nets.Catalog.KindId("shaft"), pipe = nets.Catalog.KindId("steam_pipe");
+            var row = new List<NetworkNode>();
+            var along = Turned(new(1, 0, 0), rotation);
+            var start = new Int3(12, 1, 12);
+            BuildConnection[] Of(string name, Int3 cell) => sim.Building.Connections(name, cell, rotation).ToArray();
+            void Lay(string what, params Int3[] cells) { foreach (var c in cells) Assert.True(sim.Building.Build(new BuildOrder(new BuildItem(what, c))).Ok, $"{what} at {c}"); }
+
+            Int3? exhaust = null, end = null;
+            foreach (string name in new[] { "high_cylinder", "middle_cylinder", "low_cylinder" })
+            {
+                // Where its corner has to be for its shaft to go on from the piece laid last.
+                var corner = start;
+                if (end is { } e) corner = start + (e - Of(name, start).Where(c => c.Medium == "rotation").Select(c => c.Beyond).OrderBy(b => Along(b)).First());
+                var joints = Of(name, corner);
+                Assert.Equal(2, joints.Count(c => c.Medium == "rotation"));
+                var engine = PlantBuildTests.Put(sim, name, corner, rotation);
+                row.Add(sim.Machines.Of(engine)!.Node!);
+                var steam = joints.Where(c => c.Medium == "steam").OrderBy(c => Along(c.Beyond)).ToArray();
+                Assert.Equal(2, steam.Length);
+                // From the top of the one before: over its end, and down to the side of this one.
+                if (exhaust is { } from)
+                {
+                    var over = steam[0].Beyond with { Y = from.Y };
+                    Lay("steam_pipe", from, over);
+                    for (int y = from.Y - 1; y >= steam[0].Beyond.Y; y--) Lay("steam_pipe", over with { Y = y });
+                }
+                else Lay("steam_pipe", steam[0].Beyond);
+                exhaust = steam[1].Beyond;
+                end = joints.Where(c => c.Medium == "rotation").Select(c => c.Beyond).OrderBy(b => Along(b)).Last();
+                Lay("shaft", end.Value);
+            }
+            Lay("steam_pipe", exhaust!.Value);
+            Assert.Single(row.Select(n => nets.NetworkAt(n.Cell + n.Def.Ports[1].Offset, shaft)).Distinct());
+            int[] steamNets = row.SelectMany(n => new[] { 0, 2 }.Select(p => nets.NetworkAt(n.Cell + n.Def.Ports[p].Offset, pipe))).ToArray();
+            Assert.DoesNotContain(-1, steamNets);
+            Assert.Equal((steamNets[1], steamNets[3]), (steamNets[2], steamNets[4]));
+            Assert.Equal(4, steamNets.Distinct().Count());
+
+            int Along(Int3 c) => c.X * along.X + c.Z * along.Z;
+        }
+
+        static Int3 Turned(Int3 o, int turns)
+        {
+            for (int i = 0; i < turns; i++) o = Turning.Cell(o, new(1, 1, 1), 1);
+            return o;
+        }
+    }
+
+    /// <summary>The crankshaft lies across a cylinder that lies: the shaft leaves at the side, however the engine is turned, and never in line with the piston.</summary>
+    [Theory]
+    [InlineData("slide_engine", 1, 1)] [InlineData("mill_engine", 3, 2)]
+    public void ALyingEngineTurnsAShaftAtItsSide(string name, int crank, int beside)
+    {
+        for (int rotation = 0; rotation < 4; rotation++)
+        {
+            var sim = PlantBuildTests.Yard();
+            PlantMachines.AddTo(sim, works: true);
+            sim.Building.Funds = null;
+            var engine = PlantBuildTests.Put(sim, name, new(10, 1, 10), rotation);
+            var shaft = sim.Building.Connections(name, engine.Cell, rotation).Where(c => c.Medium == "rotation").ToArray();
+            Assert.Single(shaft);
+            Assert.True(sim.Building.Build(new BuildOrder(new BuildItem("shaft", shaft[0].Beyond))).Ok);
+            var node = sim.Machines.Of(engine)!.Node!;
+            var port = node.Def.Ports.Single(p => p.Medium == "rotation");
+            Assert.Equal(shaft[0].Beyond, node.Cell + port.Offset);
+            if (rotation == 0) Assert.Equal(new Int3(crank, 0, beside), port.Offset);
+            Assert.True(sim.Networks.NetworkAt(shaft[0].Beyond, sim.Networks.Catalog.KindId("shaft")) >= 0);
+        }
+    }
+
     private double Yield(int boils, bool vacuum, double load, params string[] row)
     {
         var full = new Bench(boils, vacuum, 5000, row);

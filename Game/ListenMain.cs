@@ -5,8 +5,8 @@ using System.Linq;
 using Godot;
 
 /// <summary>
-/// The listening room: two minutes in which one learns how a pump and an engine sound when they are well, and then says of eight machines what
-/// ails them, by ear alone. And a page with a slider for everything, to tune the voices. <c>godot-mono --path Game listen.tscn</c>, with
+/// The listening room: lessons in how a pump and an engine sound when they are well and what each fault adds to it, practice that tells the
+/// answer at once, and a test: of eight machines one says what ails them, by ear alone. And a page with a slider for everything, to tune the voices. <c>godot-mono --path Game listen.tscn</c>, with
 /// <c>-- --seed=7</c> for a certain order. The machines are a few numbers each (<see cref="ListenMachine"/>), no simulation runs here.
 /// </summary>
 public sealed partial class ListenMain : Control
@@ -161,30 +161,10 @@ public sealed partial class ListenMain : Control
         Stop();
         (_test, _then, _silence) = (null, null, 0);
         var page = Page("Listening room", 640);
-        Words(page, "A good engineer hears what is wrong before the gauge shows it. First you hear two machines in good order. Then eight machines run, one after the other, and you say what ails them, if anything does.\n\nIt takes about two minutes. Use headphones if you have some.", 640);
+        Words(page, "A good engineer hears what is wrong before the gauge shows it. You need to know nothing about engines: the lessons play every sound by itself and tell you what to listen for.\n\n[b]Learn[/b] plays two healthy machines and four faults, as long as you like.\n[b]Practise[/b] lets you guess, and tells you the answer at once.\n[b]Test[/b] has faint faults too, and tells you at the end.\n\nUse headphones if you have some.", 640);
         if (!_sounds.CanBeHeard) Words(page, Ui.Tint(C.Warn, "There are no sound files on this computer, so nothing will be heard."), 640);
-        Row(page, Push("Begin", () => ShowWell(0), "play", main: true), Push("Try freely", ShowFree, "settings"), Push("Other games", () => GetTree().ChangeSceneToFile(StartScreen.Path), "log-out"));
-    }
-
-    private static readonly (string Voice, string Text)[] InOrder =
-    {
-        ("steam_pump", "One stroke a second. Each has a soft puff of steam, the dull [b]thud of the water[/b] behind it, and the light clack of the valves."),
-        ("steam_engine", "Two even puffs in every turn, the crosshead sliding between them, and the wheel under it all. Nothing rings, nothing squeaks."),
-    };
-
-    /// <summary>A machine in good order, to compare the others with.</summary>
-    private void ShowWell(int which)
-    {
-        Stop();
-        Run(InOrder[which].Voice);
-        var page = Page(Title(InOrder[which].Voice), 560);
-        Words(page, $"{Ui.Tint(C.Good, "This one is healthy.")} {InOrder[which].Text}", 560);
-        bool last = which == InOrder.Length - 1;
-        Row(page, Push(last ? "I am ready" : "Next", () =>
-        {
-            if (last) StartTest();
-            else ShowWell(which + 1);
-        }, "play", main: true));
+        Row(page, Push("Learn", () => ShowLesson(0), "play", main: true), Push("Practise", StartPractice), Push("Test", StartTest));
+        Row(page, Push("Try freely", ShowFree, "settings"), Push("Other games", () => GetTree().ChangeSceneToFile(StartScreen.Path), "log-out"));
     }
 
     private void StartTest()

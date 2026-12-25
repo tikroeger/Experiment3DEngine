@@ -446,6 +446,8 @@ All games write on the screen with the same parts, so that they read alike and o
 - **Many floors** (`Game/SteamIron.cs`): walks of open grating with real bars, railings, stairs, ladders, posts, a crane, the ribs of a ship; one storey is 4 m (`SteamIron.Storey`), walks take whole cells, a railing 1 m. Machines as high as a house are in `SteamProps.Great.cs`: `StandingEngine` makes a mill engine with a wheel through two floors or a ship's engine from the same parts, `TallBoiler` is fired on the first floor and drops its ashes on the ground. So that one still sees people and gauges from the usual camera (about 30 degrees down): walks are grating and never plate, at most 3 m deep towards the viewer, and what one reads sits at the front of a machine above the walk before it.
 - **Dials.** A green arc shows where the hand should stand (`Dial(..., good:)`), so that one can tell from afar without a number. It must be where the machine really works: the old boiler at 2.3 to 3.8 of its 7 bar.
 - **Vacuum.** `condensing_engine`, `condensing_turbine`, `surface_condenser`, `air_pump` and `electric_air_pump` have models one cell high. The condenser's dial shows the pipe before it. A pipe that holds a vacuum is drawn full while it does its work, not pale as an empty one. `steamsheet.tscn -- --level --vacuum [--ail]` runs both engines on real networks.
+- **Who lives by the steam** (`SteamProps.Wash.cs`): copper, mangle, baths, town main and exhaust heater follow "served", the share of what they can use that comes. A copper steams and its linen rolls, rollers turn, the hand of the meter goes round, the thermometer rises. From the whole level's distance one must see who gets steam, so it rises well above the name tag.
+- **Around a level** (`SteamScenery.cs`): what is only looked at, never in the simulation. `Washhouse(west, east, north, south)` puts a street of setts, two rows of houses, a coal wagon and a drying ground around that rectangle; all moves with these four numbers. Only the north and west sides are high, since the camera looks from the south. The setts lie 6 mm over the map's own floor and leave the rectangle free.
 - **Pictures** wait until the graphics card is ready: on a busy machine the first second after a start is black.
 - **Per game:** a modular kit on the 1 m grid, bought or modelled in Blender. Generated 3D models can fill gaps but need cleanup.
 - **Consistency:** one shared shader and colour palette per game makes mixed sources look like one world.
@@ -520,6 +522,10 @@ Taken on 2026-12-24:
 - **Look:** the block structure should disappear as far as possible; one look per game on top of that.
 - **Scale:** up to 128 × 128 × 32 cells.
 - **Working mode:** the foundation is built by AI; the human directs and playtests. No investment in hand-authoring tools beyond the debug editor.
+
+Taken on 2026-12-25:
+
+- **Height:** every game makes real use of it, not only the steam plant. A level says what its height is for, so that going up or down is a decision in play and not scenery. What there is for it: floors, stairs, ladders, gratings, crawling and work places at a height (sections 4, 9 and 30), and a building cut open upright to look into it.
 
 ## 17. Open questions
 
@@ -1445,6 +1451,10 @@ Measured, as work for a unit of steam with a good vacuum:
 | with a `middle_cylinder` | 14 bar | 4.6 | hardly better than two at 9 bar |
 | `great_turbine` | 14 bar | 5.8 | 3.0 without a vacuum; a minute to get going |
 
+A cylinder that lies has its crankshaft across it: as machines, `slide_engine` and `mill_engine` turn a shaft at their side, along Z, and not in line with the piston. The three cylinders stand in a row over one crankshaft along X, which runs through below each of them; steam comes in at the left above the shaft and leaves at the top over the last cell. Put one piece of shaft between two of them, and the pipe goes from the top of the one over the gap and down into the next. End to end there is no room for it.
+
+**The open end.** In a step no more goes into a pipe than there is room for, so behind a mere valve a very short exhaust chokes an engine: one cell of `steam_pipe` stops it, twelve let it run. `exhaust_head` (`PlantKit.ExhaustHead`, a link that is an `OpenEnd`) is what an engine without a condenser wants at the end of its exhaust, up on the roof: the pipe fills to 0.05 bar, enough for what is warmed by it, and the rest goes straight out into the cell above, however short the pipe is, with some of the water that lies in it. Full of water or ice it is as shut as any pipe.
+
 The `fast_engine` is no thriftier than a slide engine, but there in three seconds: for lamps that all want light at once.
 
 **Boilers** come with their fires in them (`FiredBoiler`: a furnace whose heat goes into the vessel it is built into; `MachineDef` has `Node` and `Vessel` together). They need a flue and a chimney.
@@ -1457,9 +1467,30 @@ The `fast_engine` is no thriftier than a slide engine, but there in three second
 
 `steel_steam_pipe` stands 20 bar and joins the ordinary pipe only through a machine or a valve. A burst boiler is known by the `Blast` of its kind, not by its name.
 
+### Belts, and where the power goes
+
+**A belt** (`NetworkLinkDef.Slips`; `belt_drive`, `line_belt` from a shaft 3 m overhead, `great_belt`, all in the third set; it runs across its two parallel shafts) is a clutch that holds by friction. It pulls with a force and not with a power: at half the speed it carries half. Asked for more it slips: the shaft behind it falls back, what drives it hardly notices, and the difference is lost. `NetworkNode.Slips` (0 to 1000) says how much. Once it slips it has hardly any pull, so less load is not enough: it has to be taken off for a moment (shut the belt, open it again). A gear in its place drags the engine down.
+
+**Where the power goes:** a plant ends at its edge. `PlantKit.Demand(name, medium, most)` is a shaft through the wall, a line on a pole or a pipe under the street; its opening is how much is wanted just now. A shaft that turns too slowly delivers less, so demand that comes all at once is felt by the engine: 150 wanted of one that makes 100 pull it from 299 down to 221 turns.
+
 ### What goes wrong: faults
 
-A fault is data (`FaultDef`), added with `sim.Machines.Faults.Add`; `PlantFaults` has two ready-made, and a game that adds none has none of it. It grows from 0 to 1000 on one machine and is told in stages: **heard** (200), **seen** (500), **broken** (1000).
+A fault is data (`FaultDef`), added with `sim.Machines.Faults.Add`; `PlantFaults` has nine ready-made, and a game that adds none has none of it. It grows from 0 to 1000 on one machine and is told in stages: **heard** (200), **seen** (500), **broken** (1000).
+
+Beside slowing a machine (`Slows`), braking its shaft (`Drags`) and leaking (`Leaks`), a fault can waste what an engine makes of its steam, a fire of its coal or an economiser of the smoke (`Wastes`), and hold back the air at a grate (`Chokes`). Both work through the physics, so the signs are real ones. The four that go with the later machines, each with another way to be found and put right:
+
+| Fault | On | Comes in, at full work | What tells it | Put right |
+|---|---|---|---|---|
+| `choked_grate` | furnaces and fired boilers | 18 minutes | the fire gets less air though the draught is good; smoke | at any time, quickly |
+| `soot` | economiser, superheater | 40 minutes in a hot flue | feed water stays cooler, the flue hotter | at any time |
+| `knock` | engines with pistons | 150 minutes, or 6 when racing | heard twice in every turn; at last the engine is wrecked | engine standing |
+| `scale` | fired boilers | 300 minutes | no sound: more coal, a hotter flue; at worst half the heat is lost | fire out and the boiler below 60 °C |
+
+A fifth, `slipping_belt`, is that of the belts: 90 minutes of running stretch one, 5 minutes of slipping burn it, and then it flies off.
+
+`hot_windings` is that of a dynamo: beyond four fifths of the most it can give (`FaultCause.Loaded`) it gets hot, and burns out after some four minutes at the most. A fault that `Heals` goes away by itself while no cause acts. So one may sell a peak beyond what the machine is made for, if one listens and takes the load off in time.
+
+`MendBelow` on a port for heat is a temperature. So scale is what a second boiler is for.
 
 - **Causes** are data too, add up, and there is no chance in them: `Running` (by the speed of its shaft), `Standing`, `Always`, `RunningEmpty`, `Reading` (something at a port is too high or too low) and `ColdStart` (driven hard while the iron is still cold; `Faults.Warmth` says how warm it is). Each says in how many minutes it alone would take the machine from nothing to broken; `From` and `UpTo` keep it to a part of the way, so a shock can begin a leak that then grows by itself, and never tears the pipe off.
 - **Fair warning:** a definition that could get from heard to broken in less than 40 seconds, with all causes at once, is refused unless it says `Sudden`.
@@ -1995,7 +2026,7 @@ A load slows down by up to 45 %. There are three bags of sand, just enough for t
 
 ## 37. The steam game (Banked Fires)
 
-What it is meant to be, with its levels and numbers, stands in `docs/steam-game.md`; what the steam plants of the time were like in `docs/steam-1870-1930.md`. Here is only how it is built. So far: level 1, without faults and sound. The machines are the models of `SteamProps`, moved by `SteamView`; what has no model yet is a stand-in (`SteamStandIns`).
+What it is meant to be, with its levels and numbers, stands in `docs/steam-game.md`; what the steam plants of the time were like in `docs/steam-1870-1930.md`. Here is only how it is built. So far: level 1, without faults and sound. The machines are the models of `SteamProps`, moved by `SteamView`.
 
 **What is where.** `Steam/` holds the rules, without Godot: `SteamLevel` a level as data, `SteamDefs` the machines the engine's kit does not have, `Customer` and `Purse`, `SteamGame` the day, `.Sets` what is bought as a whole, `.Actions` what a player does beside building, `.Advice` what is worth doing next, `SteamBot` the automatic players and what they buy. `Levels/steam-washhouse.json` has customers, hours, prices and locks, `Levels/steam-washhouse.level` the map. The sandbox `plant.tscn` is a thing of its own and shares only the engine.
 
@@ -2023,7 +2054,7 @@ What a machine sounds like tells the player how it is, before any gauge does. So
 - **Who is heard** is decided by `SoundHall`: the ear is at the point the camera looks at, loudness falls with distance and with zooming out, the side follows the screen. There are 20 players for loops and 20 for beats; what warns goes before what hums, then the louder before the softer. `Focus` puts an ear to one machine: it comes forward, the others go down to a third. While the game waits it is silent.
 - **Danger comes first.** What warns is never turned down, neither by an ear to another machine nor by fast time. A voice can make all that is well step back (`"hushes"`): a boiler near its limit does, because that is the one thing nobody may miss. An ear to a machine lasts ten seconds, then all are as loud as before.
 - **Captions.** `SoundHall.Warnings` lists everything that warns and is within hearing now, with its machine, condition, strength, loudness and side, whether there are sound files or not. The words for it are the `conditions` in `voices.json`.
-- **A real plant** speaks through `PlantVoices`: it goes over the machines of a simulation in every frame, gives each its voice by the name of its type (`VoiceOf`), and takes it away when the machine goes. The rhythm of an engine is that of the wheel one sees (`Drawn`). A condition it does not know by itself is asked of `MachineFaults` by its name, so a new fault needs a line in `voices.json` and no code. In the sandbox, whoever clicks a machine puts an ear to it.
+- **A real plant** speaks through `PlantVoices`: it goes over the machines of a simulation in every frame, gives each its voice by the name of its type (`VoiceOf`), and takes it away when the machine goes. The rhythm of an engine is that of the wheel one sees (`Drawn`). A condition it does not know by itself is asked of `MachineFaults` by its name, so a new fault needs a line in `voices.json` and no code. In the sandbox, whoever clicks a machine puts an ear to it. A boiler with its fire inside speaks with two voices. A fire on a flue sounds `starved` or roars with `too_much_air` by the air it really gets.
 - **Godot** comes in only with `SoundStage` (players, files) and `SoundBuses` (Machines, Alarms, Ambience, Interface, Music into Master, made in code). `SoundStage.AddTo(scene, camera)`, `Add(voice, machine, place)`, `Hall.Paused`, `Hall.Fast`, and it ends with the scene. Runs by script are silent unless given `--sound`. Players without a place are used, because Godot starts those with one only at the next physics step, which would make a beat limp; so the side is one of seven buses.
 - **The files** (`Game/sounds/*.ogg`) are not in the repository, as the terms they were made under do not allow that. Without them everything runs and is silent.
-- **The listening room** (`listen.tscn`, from the start screen) is a test of the voices: eight machines to judge by ear, and a page with a slider for every value in `voices.json`. `-- --play=mix --sound --out=folder` with `--audio-driver Dummy --headless` records all of them to be measured.
+- **The listening room** (`listen.tscn`, from the start screen) teaches the voices and tests them. **Learn** has a page for every healthy machine and every fault, with four strengths to switch between while it runs, the fault by itself, half speed, and a dial of one turn on which every sound lights up when it comes. **Practise** tells the answer at once and lets one compare; **Test** is eight machines to judge by ear, faint faults too. "Try freely" has a slider for every value in `voices.json`. Without the lessons a first listener had 0 of 8 right, and 5 of 8 on the second go: sounds that carry information have to be taught, in the games as well. `-- --play=mix --sound --out=folder` with `--audio-driver Dummy --headless` records all of them to be measured.

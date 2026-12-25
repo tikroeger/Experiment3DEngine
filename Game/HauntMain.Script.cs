@@ -71,7 +71,7 @@ public partial class HauntMain
     private void RunAutomation()
     {
         if (_shotPath == null || ++_frames != _shotFrame) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 
@@ -80,6 +80,7 @@ public partial class HauntMain
 
     private async Task Run(string play)
     {
+        Input.UseAccumulatedInput = false; // else a move of the real mouse is merged into one of the script's, and changes where it goes
         int code = 1;
         try
         {
@@ -161,7 +162,7 @@ public partial class HauntMain
     private async Task LookTo(Vector3 place)
     {
         _camera.CenterOn(place);
-        for (int i = 0; i < 240 && (_camera.Focus - place).Length() > 0.05f; i++) await Frames(1);
+        for (double left = 5; left > 0 && (_camera.Focus - place).Length() > 0.05f; left -= GetProcessDeltaTime()) await Frames(1);
         await Frames(2);
     }
 
@@ -221,8 +222,7 @@ public partial class HauntMain
         if (_shots == null) return;
         Directory.CreateDirectory(_shots);
         await Frames(12);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"haunt-{name}.png"));
+        GetViewport().Picture().SavePng(Path.Combine(_shots, $"haunt-{name}.png"));
     }
 
     /// <summary>No panel lies on another or runs out of the picture.</summary>

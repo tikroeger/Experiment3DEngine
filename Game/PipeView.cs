@@ -377,7 +377,7 @@ public sealed partial class PipeView : Node3D
         using var arrays = shape is PrimitiveMesh p ? p.GetMeshArrays() : shape.SurfaceGetArrays(0);
         var colors = new Color[arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array().Length];
         Array.Fill(colors, look.Color.SrgbToLinear());
-        arrays[(int)Mesh.ArrayType.Color] = colors;
+        arrays.Put(Mesh.ArrayType.Color, colors);
         var mesh = new ArrayMesh();
         mesh.AddTriangles(arrays);
         mesh.SurfaceSetMaterial(0, paint);

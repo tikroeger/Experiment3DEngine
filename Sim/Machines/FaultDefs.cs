@@ -29,6 +29,10 @@ public enum FaultCauseKind : byte
     /// lasts a valve should be open no more than <see cref="FaultCause.At"/>, and an engine run no faster. The colder it is, the more harm. See <see cref="MachineFaults.Warmth"/>.
     /// </summary>
     ColdStart,
+    /// <summary>A belt slips; in proportion to how much (<see cref="NetworkNode.Slips"/>).</summary>
+    Slipping,
+    /// <summary>More is asked of the machine than <see cref="FaultCause.At"/> of the most it can do (<see cref="NetworkNode.Satisfied"/>).</summary>
+    Loaded,
 }
 
 /// <summary>
@@ -54,6 +58,8 @@ public sealed record FaultCause(FaultCauseKind Kind, double Minutes)
     public static FaultCause Standing(double minutes) => new(FaultCauseKind.Standing, minutes);
     public static FaultCause Always(double minutes) => new(FaultCauseKind.Always, minutes);
     public static FaultCause RunningEmpty(double minutes) => new(FaultCauseKind.RunningEmpty, minutes);
+    public static FaultCause Loaded(int at, double minutes) => new(FaultCauseKind.Loaded, minutes) { At = at, Full = 1000 };
+    public static FaultCause Slipping(double minutes) => new(FaultCauseKind.Slipping, minutes);
     public static FaultCause Reading(NetworkQuantity quantity, int port, int at, int full, double minutes) => new(FaultCauseKind.Reading, minutes) { Quantity = quantity, Port = port, At = at, Full = full };
     public static FaultCause ColdStart(int port, int at, double minutes, int warms = 20) => new(FaultCauseKind.ColdStart, minutes) { Port = port, At = at, Full = 1000, Warms = warms };
 }
@@ -79,11 +85,18 @@ public sealed record FaultDef(string Name)
     public int Slows { get; init; }
     /// <summary>Energy a step that it takes out of the machine's shaft at its rated speed: the engine has to work for it.</summary>
     public int Drags { get; init; }
+    /// <summary>What share is lost of what the machine makes of its steam, of the heat of its fire or of the smoke, 0–1000. For engines with an expansion, fires on a flue, and what passes heat on; no other knows what that is.</summary>
+    public int Wastes { get; init; }
+    /// <summary>What share of the air a fire's grate holds back, 0–1000. Only for fires on a flue: another is <see cref="Slows"/>.</summary>
+    public int Chokes { get; init; }
     /// <summary>Units a step that escape at a pressure of 1 bar from the pipe at <see cref="LeakPort"/>.</summary>
     public int Leaks { get; init; }
     public int LeakPort { get; init; }
     /// <summary>At 1000 the machine is broken and stands still until it is repaired (<see cref="JobNames.Repair"/>), which does away with the fault too. Otherwise it goes on as badly as that.</summary>
     public bool Breaks { get; init; }
+
+    /// <summary>Minutes in which it goes away by itself from the worst to nothing, while no cause acts: what is hot cools down. 0: it stays until somebody mends it. What is broken stays broken.</summary>
+    public double Heals { get; init; }
 
     // ---- mending ----
 
@@ -95,7 +108,7 @@ public sealed record FaultDef(string Name)
     public WorkCost MendCost { get; init; } = new(2, 2);
     /// <summary>The machine has to stand still for it.</summary>
     public bool MendStanding { get; init; }
-    /// <summary>The pressure where it leaks (<see cref="LeakPort"/>) has to be down to this; -1: may be anything. Nobody opens a joint under steam.</summary>
+    /// <summary>The pressure where it leaks (<see cref="LeakPort"/>) has to be down to this, or the temperature if that port is one for heat; -1: may be anything. Nobody opens a joint under steam, or climbs into a hot boiler.</summary>
     public int MendBelow { get; init; } = -1;
 
     /// <summary>

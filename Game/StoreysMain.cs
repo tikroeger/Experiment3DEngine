@@ -125,7 +125,7 @@ public partial class StoreysMain : Node3D
         foreach (var view in _people) view.Visible = !_view.IsHidden(view.Agent.Cell);
         _machines.Between = Mathf.Min(1, (_sim.Tick % every + (float)Engine.GetPhysicsInterpolationFraction()) / every);
         if (_shot == null || ++_frames != 60) return;
-        using var picture = GetViewport().GetTexture().GetImage();
+        using var picture = GetViewport().Picture();
         picture.SavePng(_shot);
         GetTree().Quit();
     }

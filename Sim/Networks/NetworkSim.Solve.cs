@@ -93,6 +93,7 @@ public sealed partial class NetworkSim
         _order.Clear();
         _heaters.Clear();
         _links.Clear();
+        _openEnds.Clear();
         _draughty.Clear();
         if (Catalog.AnyPhysical)
             foreach (var net in _nets)
@@ -101,6 +102,7 @@ public sealed partial class NetworkSim
         foreach (var node in _nodes)
         {
             if (node.Def.Link != null) _links.Add(node);
+            if (node.Def.Link is { OpenEnd: true }) _openEnds.Add(node);
             if (node.Heating || node.Def.HeatsTo != null) _heaters.Add(node);
             for (int p = 0; p < node.Segs.Length; p++)
             {

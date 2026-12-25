@@ -63,6 +63,7 @@ public sealed record EntityModel(Func<EntityShape, Node3D> Build)
 public sealed class EntityModels
 {
     private readonly Dictionary<string, EntityModel> _byName = new();
+    private readonly Dictionary<string, EntityModel> _climbs = new(); // made when first asked for
 
     /// <summary>For entities without a "style" value of their own.</summary>
     public Furnishing Style { get; set; } = Furnishing.Cosy;
@@ -73,7 +74,7 @@ public sealed class EntityModels
 
     public void Register(string typeName, EntityModel model) => _byName[typeName] = model;
 
-    public EntityModel For(EntityDef def) => _byName.GetValueOrDefault(def.Name) ?? (def.Climb != null ? ClimbModels.For(def) : def.ReachOver ? ClimbModels.Railing : def.Shape != null ? ShapeModels.Blocks : Fallback);
+    public EntityModel For(EntityDef def) => _byName.GetValueOrDefault(def.Name) ?? (def.Climb != null || def.ReachOver || def.Carries ? _climbs.TryGetValue(def.Name, out var own) ? own : _climbs[def.Name] = ClimbModels.For(def) : def.Shape != null ? ShapeModels.Blocks : Fallback);
 
     public Furnishing StyleOf(Entity e) =>
         e.Get("style") is { Kind: EntityValueKind.Text } name && Styles.TryGetValue(name.AsText, out var style) ? style : Style;

@@ -127,6 +127,10 @@ public sealed class PlantSite
         return new PlantSite(sim);
     }
 
+    /// <summary>Whether this is a vessel that goes up when it bursts, whatever it is called: a boiler of any kind.</summary>
+    public static bool IsBoiler(Simulation sim, MachineDef? def) =>
+        def?.Vessel is { } vessel && sim.Networks.Catalog.TryKindId(vessel, out ushort kind) && sim.Networks.Catalog.Kinds[kind].Blast > 0;
+
     /// <summary>
     /// What a boiler that goes up does to the machines around it, and what it throws about; the engine leaves that to the game. It is told once for each of the
     /// boiler's four cells, so what stands close is broken at once and what is a little farther off is damaged for certain and broken only by a second one.
@@ -134,12 +138,12 @@ public sealed class PlantSite
     /// </summary>
     private static void Shatter(Simulation sim, NetworkAlarm alarm)
     {
-        if (alarm.What != NetworkAlarmKind.Burst || sim.Networks.Catalog.Kinds[alarm.Kind].Name != "boiler") return;
+        if (alarm.What != NetworkAlarmKind.Burst || sim.Networks.Catalog.Kinds[alarm.Kind] is not { Blast: > 0 } kind) return;
         foreach (var m in sim.Machines.All.ToList())
         {
             if (m.Entity is not { Placement: EntityPlacement.Cells } e || m.Def is not { HitPoints: > 0 } def || m.Broken) continue;
             double x = e.Cell.X + e.Size.X / 2.0 - alarm.Cell.X - 0.5, y = e.Cell.Y + e.Size.Y / 2.0 - alarm.Cell.Y - 0.5, z = e.Cell.Z + e.Size.Z / 2.0 - alarm.Cell.Z - 0.5, far = Math.Sqrt(x * x + y * y + z * z);
-            if (far >= 5 || def.Vessel == "boiler" && Covers(e, alarm.Cell)) continue;
+            if (far >= kind.BlastRadius || def.Vessel == kind.Name && Covers(e, alarm.Cell)) continue;
             var (at, way) = (e.Cell, new Int3((int)(x / Math.Max(far, 0.1) * 5000), 6500, (int)(z / Math.Max(far, 0.1) * 5000)));
             if (sim.Machines.Hit(e, far < 2.6 ? 100 : 15) && def.FallsApart) Throw(sim, LostGauge, at, way);
         }

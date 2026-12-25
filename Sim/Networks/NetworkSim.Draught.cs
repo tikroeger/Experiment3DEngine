@@ -58,7 +58,7 @@ public sealed partial class NetworkSim
 
     private static long FanPull(NetworkNode node) => node.Def.Chimney!.Pulls == 0 || !node.Enabled ? 0 : (long)node.Def.Chimney.Pulls * Finely * node.Pace / FullPace;
     /// <summary>Air through a fire at a good draught, in 1/1000 of a unit a step.</summary>
-    private static long OpeningOf(NetworkNode fire) => (long)fire.Def.Fire!.Air * Math.Max(NetworkNode.Wide / 32, fire.Enabled ? fire.Opening : 0) / NetworkNode.Wide;
+    private static long OpeningOf(NetworkNode fire) => (long)fire.Def.Fire!.Air * Math.Max(NetworkNode.Wide / 32, fire.Enabled ? fire.Opening * (1000 - fire.Choked) / 1000 : 0) / NetworkNode.Wide;
     private static long Through(long opening, long draught) => draught <= 0 ? 0 : Root((Int128)opening * opening * draught / (GoodDraught * Finely));
 
     /// <summary>
@@ -129,9 +129,10 @@ public sealed partial class NetworkSim
                 // As much as it is open for, against what it needs as fast as it burns.
                 long needs = (long)fire.Air * Math.Max(node.Pace, FullPace / 20) / FullPace;
                 node.Air = (int)Math.Clamp(Through(OpeningOf(node), draught) * 1000 / Math.Max(1, needs), Smoulders, MostAirThrough);
-                node.Smoke = (int)((1000 - FireAt(node.Air).Burnt) * (long)node.Pace / FullPace);
-                smoke += (long)node.Smoke * fire.Air;
-                burns += fire.Air;
+                // How badly it burns, and not how much smoke that is: a fire that smoulders is slow, and blackest of all.
+                node.Smoke = node.Pace > 0 ? 1000 - FireAt(node.Air).Burnt : 0;
+                smoke += (long)node.Smoke * fire.Air * node.Pace;
+                burns += (long)fire.Air * node.Pace; // in the chimney the fast ones count for more
             }
             for (int k = i; k < end; k++)
                 if (_draughty[k].Node is { Def.Chimney: not null } chimney) (chimney.Air, chimney.Smoke) = (0, burns == 0 || flow == 0 ? 0 : (int)(smoke / burns));
@@ -152,6 +153,7 @@ public sealed partial class NetworkSim
         var fire = node.Def.Fire!;
         long all = (long)cycles * node.Ports[fire.Heat].Amount;
         var (burnt, used) = FireAt(node.Air);
+        used = used * (1000 - node.Wasted) / 1000; // the rest goes up the chimney as well
         if (port == fire.Heat) return (int)(all * used / 1000);
         if (port == fire.Flue) return node.Segs[port] < 0 ? 0 : (int)Math.Min(all * (burnt - used) / 1000, node.Caps[port] - node.Levels[port]);
         return port == fire.Smoke && node.Air >= SmokesBelow ? 0 : cycles * node.Ports[port].Amount;

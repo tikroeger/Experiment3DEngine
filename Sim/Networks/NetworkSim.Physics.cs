@@ -386,6 +386,8 @@ public sealed partial class NetworkSim
             }
             else
             {
+                int straight = part == FluidPart.Gas && _openEnds.Count > 0 && want > 0 ? StraightOut(net, node, p, want) : 0;
+                want -= straight;
                 // One that names no limit fills a pipe as far as it stands, not until it bursts.
                 goes = (int)Math.Min(want, CanEnter(net, part, port.UpTo, node.Cell.Y + port.Offset.Y));
                 if (goes > 0 && port.UpTo == 0)
@@ -394,6 +396,8 @@ public sealed partial class NetworkSim
                     goes = (int)MostToPut(net, part, goes, (int)Math.Clamp(part == FluidPart.Liquid ? each / net.Fluid!.PerLiquid : each - net.Fluid!.Latent, -Substance.Zero, Substance.Hottest));
                 }
                 PutIn(net, goes * PerUnit(node, p), Draw(node, p, goes));
+                (goes, want) = (goes + straight, want + straight);
+                node.Levels[p] += straight; // taken off already
             }
             node.Levels[p] -= goes;
             node.Flows[p] = -goes;
@@ -496,11 +500,55 @@ public sealed partial class NetworkSim
         net.Delivered = given;
     }
 
+    /// <summary>Nodes with a link that is an <see cref="NetworkLinkDef.OpenEnd"/>, in the order of their ids.</summary>
+    private readonly List<NetworkNode> _openEnds = new();
+
+    /// <summary>Hundredths of a bar an open pipe is filled to before the rest goes straight out: enough for what is warmed by it.</summary>
+    private const int OpenEndFills = 5;
+
+    /// <summary>
+    /// What a machine pushes into a pipe with an open end, beyond what fills it: that goes straight out there, without having to find room in the pipe first, and takes water along that lies in it.
+    /// Taken off the machine already; returns how much. Not if the pipe is full of water or ice.
+    /// </summary>
+    private int StraightOut(Net net, NetworkNode node, int p, int want)
+    {
+        var phase = PhaseOf(net);
+        long volume = Volume(net);
+        if (phase.Liquid >= volume - volume / 32 || phase.Ice > 0) return 0;
+        int gone = 0;
+        ushort gas = Catalog.MediumId(net.Fluid!.Def.Gas);
+        foreach (var end in _openEnds)
+        {
+            if (!end.Enabled || end.Segs[0] < 0 || _segs[end.Segs[0]]!.Net != net.Id) continue;
+            int most = (int)Math.Clamp((long)end.Def.Link!.Rate * end.Opening / NetworkNode.Wide - end.Flows[0], 0, want - gone - Math.Min(want - gone, CanEnter(net, FluidPart.Gas, OpenEndFills, node.Cell.Y)));
+            if (most == 0) continue;
+            var before = Sum();
+            var cell = end.Cell + end.Ports[1].Offset;
+            int goes = Math.Clamp(Environment.Emit(cell, Catalog.Mediums[gas], most), 0, most);
+            if (goes == 0) continue;
+            _vented += Draw(node, p, goes);
+            node.Levels[p] -= goes;
+            TotalsFor(gas).Leaked += goes;
+            Warm(cell, goes, phase.Units);
+            long along = Math.Min(goes / 16 / net.Fluid.PerLiquid, CanLeave(net, FluidPart.Liquid));
+            if (along > 0)
+            {
+                TotalsFor(gas).Leaked += along * net.Fluid.PerLiquid; // as spray, not as a puddle
+                _vented += TakeOut(net, FluidPart.Liquid, along);
+            }
+            Enter(end, before);
+            end.Flows[0] += goes;
+            end.Flows[1] -= goes;
+            gone += goes;
+        }
+        return gone;
+    }
+
     // ---- links: valves, clutches, heat exchangers ----
 
     private void StepLink(NetworkNode node)
     {
-        node.Flows[0] = node.Flows[1] = 0;
+        node.Flows[0] = node.Flows[1] = node.Slips = 0;
         var link = node.Def.Link!;
         if (node.Segs[0] < 0 || !node.Enabled) return;
         var a = _nets[_segs[node.Segs[0]]!.Net]!;
@@ -519,7 +567,7 @@ public sealed partial class NetworkSim
             if (!blows) return;
         }
         if (a == b || node.Opening == 0) return;
-        long most = Math.Max(1, (long)link.Rate * node.Opening / NetworkNode.Wide), flow = 0;
+        long most = Math.Max(1, (long)link.Rate * (1000 - node.Wasted) / 1000 * node.Opening / NetworkNode.Wide), flow = 0;
         if (a.Spins)
         {
             if (b is not { Spins: true }) return;
@@ -527,6 +575,11 @@ public sealed partial class NetworkSim
             Int128 forA = Square(a, link.GearFrom) , forB = Square(b, link.GearTo);
             if (forA + forB == 0) return;
             flow = (long)((Int128)(a.Content + b.Content) * forB / (forA + forB)) - b.Content;
+            if (link.Slips)
+            {
+                Belt(flow);
+                return;
+            }
             flow = Math.Clamp(flow, link.OneWay ? 0 : -Math.Min(most, b.Content), Math.Min(most, a.Content));
             if (link.Holds > 0) flow = Math.Min(flow, Math.Max(0, EnergyAt(b, link.Holds) - b.Content));
             a.Content -= flow;
@@ -577,6 +630,27 @@ public sealed partial class NetworkSim
         }
         node.Flows[0] = (int)flow;
         node.Flows[1] = -(int)flow;
+
+        // A belt pulls with a force and not with a power: what goes in is the force times the speed of the one shaft, what comes out times that of the other.
+        void Belt(long wanted)
+        {
+            if (wanted == 0 || wanted < 0 && link.OneWay) return;
+            var (from, to) = wanted > 0 ? (a, b!) : (b!, a);
+            var (turnsFrom, turnsTo) = wanted > 0 ? (link.GearTo, link.GearFrom) : (link.GearFrom, link.GearTo);
+            long asked = Math.Abs(wanted), speed = SpeedOf(from), rated = Catalog.Kinds[from.Kind].RatedSpeed;
+            long grip = Math.Max(1, most * speed / rated), taken = Math.Min(Math.Min(asked, grip), from.Content), given = taken;
+            if (taken < asked && speed > 0)
+            {
+                // From a standstill as well something arrives, or nothing would ever start.
+                long keeps = Math.Clamp((long)SpeedOf(to) * turnsTo * 1000 / (speed * turnsFrom), 100, 1000);
+                node.Slips = (int)(1000 - keeps);
+                given = (taken * keeps + 999) / 1000;
+            }
+            if (link.Holds > 0 && to == b) given = Math.Min(given, Math.Max(0, EnergyAt(b, link.Holds) - b.Content));
+            from.Content -= taken;
+            to.Content += given;
+            (node.Flows[0], node.Flows[1]) = wanted > 0 ? ((int)taken, -(int)given) : (-(int)given, (int)taken);
+        }
 
         Int128 Square(Net net, long turns)
         {
