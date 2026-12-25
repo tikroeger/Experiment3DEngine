@@ -95,8 +95,15 @@ public sealed partial class MoverSim
         if (_trips.TryGetValue(agent.Id, out var old) && (old.Mover, old.From, old.To, old.Landing) == (next.Mover, next.From, next.To, next.Landing))
             (next.Paid, next.DoneRound, next.Tries, next.Replans) = (old.Paid, old.DoneRound, old.Tries, old.Replans);
         if (agent.Cell != next.Landing || trip.Path.Count > 1) next.DoneRound = 0;
-        _sim.WalkOnInTurn(agent, trip.Path, trip.Costs);
+        Walk(agent, ref next, (trip.Path, trip.Costs), next.Landing);
         Take(agent, next);
+    }
+
+    /// <summary>Sets out on a walk. One that the points cut short is the last of the turn: with what is left it would go on another way than was shown.</summary>
+    private void Walk(Agent agent, ref Trip t, (List<Int3> Path, List<int> Costs) walk, Int3 to)
+    {
+        if (walk.Path.Count > 1 && walk.Path[^1] != to && !_sim.IsOccupied(to, agent)) t.DoneRound = _sim.Round;
+        _sim.WalkOnInTurn(agent, walk.Path, walk.Costs);
     }
 
     private int PointsFor(Agent agent, Mover m) => InTurns.RidePoints is { } ask ? Math.Max(0, ask(agent, m)) : 0;
@@ -144,7 +151,7 @@ public sealed partial class MoverSim
                 if (!_sim.After(agent, standing, Reason.None).IsNone) return true;
                 if (walk is not { } w) return LookAgain(agent, ref t);
                 if (w.Path.Count == 1) t.DoneRound = _sim.Round;
-                else _sim.WalkOnInTurn(agent, w.Path, w.Costs);
+                else Walk(agent, ref t, w, t.Landing);
                 return true;
             }
             if (!t.Paid)
@@ -172,7 +179,7 @@ public sealed partial class MoverSim
     {
         if (TriedTooOften(agent, ref t, out bool over)) return !over;
         var job = t.Job;
-        var why = _sim.GoOnInTurn(agent, t.Goal, job, out var walk, out var trip);
+        var why = _sim.GoOnInTurn(agent, t.Goal, job, out var walk, out var to, out var trip);
         if (!On(t)) return true; // the game's terms have seen to the agent
         if (!why.IsNone) return GiveUp(agent, t, why);
         if (trip is { } ride)
@@ -185,7 +192,7 @@ public sealed partial class MoverSim
         }
         if (walk is not { } w) return false; // it is there: the trip is over, and its job can begin
         if (w.Path.Count == 1) t.DoneRound = _sim.Round; // not enough points for a step, or for the work
-        else _sim.WalkOnInTurn(agent, w.Path, w.Costs);
+        else Walk(agent, ref t, w, to);
         return true;
     }
 

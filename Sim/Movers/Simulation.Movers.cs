@@ -93,9 +93,9 @@ public sealed partial class Simulation
     /// An agent in its turn goes on with a trip, to its goal or its job: what it can walk now, or the next ride. Neither if it is
     /// there and can begin. A walk of one cell means that the points do not even reach for a step, or for the work. Moves nobody.
     /// </summary>
-    internal Reason GoOnInTurn(Agent agent, Int3 goal, WorkOrder? job, out (List<Int3> Path, List<int> Costs)? walk, out MoverSim.TurnTrip? trip)
+    internal Reason GoOnInTurn(Agent agent, Int3 goal, WorkOrder? job, out (List<Int3> Path, List<int> Costs)? walk, out Int3 to, out MoverSim.TurnTrip? trip)
     {
-        (walk, trip) = (null, null);
+        (walk, to, trip) = (null, goal, null);
         var goals = new List<Int3> { goal };
         JobDef? def = null;
         if (job != null)
@@ -121,6 +121,7 @@ public sealed partial class Simulation
                 if (points > agent.MaxActionPoints && points > agent.ActionPoints) return After(agent, standing, Reason.NotEnoughPoints);
                 if (points <= agent.ActionPoints) return After(agent, standing, Reason.None);
             }
+            to = there;
             walk = WalkInTurn(agent, standing.Start, there);
             return After(agent, standing, walk == null ? Reason.Unreachable : Reason.None);
         }
