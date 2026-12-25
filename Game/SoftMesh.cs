@@ -36,17 +36,17 @@ public static class SoftMesh
         for (int i = 0; i < shapes.Length; i++)
         {
             mesh.AddBlendShape($"shape{i}");
-            var blend = new Godot.Collections.Array();
+            using var blend = new Godot.Collections.Array();
             blend.Resize((int)Mesh.ArrayType.Max);
             Skin(blend, Smooth(shapes[i], smoothing), indices, sides, squareness);
             blends.Add(blend);
         }
 
-        var arrays = new Godot.Collections.Array();
+        using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         Skin(arrays, Smooth(rings, smoothing), indices, sides, squareness);
         arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, blends);
+        mesh.AddTriangles(arrays, blends);
         mesh.SurfaceSetMaterial(0, material);
         return mesh;
     }

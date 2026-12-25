@@ -659,6 +659,7 @@ public partial class FogView : Node3D
         for (int y = 0; y < _size.Y; y++) layers.Add(Image.CreateEmpty(_size.X, _size.Z, false, format));
         var texture = new Texture2DArray();
         texture.CreateFromImages(layers);
+        GC.KeepAlive(layers); // see Surfaces.AddTriangles
         return texture;
     }
 
