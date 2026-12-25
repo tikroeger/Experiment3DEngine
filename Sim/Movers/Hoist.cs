@@ -90,6 +90,10 @@ public sealed class Hoist
     /// <summary>The node it has last been turned by, -1 for none, and how many of its cycles are counted.</summary>
     internal int NodeId = -1;
     internal long Seen;
+    /// <summary>For how many steps of the world there still counts as being power on the wire. Set in the step only, so that nobody who asks changes anything.</summary>
+    internal int PowerLasts;
+    /// <summary>For how many ticks without power what is in the way still counts.</summary>
+    internal int BlockLasts;
 
     /// <summary>Which stop of the other mover goes with one of the first, and the other way round; -1 for a point that is no stop.</summary>
     private int[] _there = Array.Empty<int>(), _back = Array.Empty<int>();

@@ -143,17 +143,42 @@ public sealed class HoistSim
     /// <summary>Could it go that way now, with so many grams more on the end of the first mover?</summary>
     internal bool CanGo(Hoist h, int way, long more) => way == 0 || Lift(h, Difference(h) + more, way) == 0 || Turns(h, out _, out _, out _);
 
-    /// <summary>Does the shaft turn, or is there power on the wire? If so, what share of its full speed the hoist goes at, 0-1000, and what share of what the node asks for it gets.</summary>
+    /// <summary>
+    /// For how many steps of the world a wire on which there was power still counts as having some, a second: longer if what feeds it takes longer
+    /// from one cycle to the next. So who shares the wire with others is not told yes and no in turns.
+    /// </summary>
+    private const int PowerLasts = 10;
+    /// <summary>However slow what feeds it is.</summary>
+    private const int MostPowerLasts = 6000;
+
+    /// <summary>Counts on how long there is still power. Nothing else may change that.</summary>
+    private void Remember(Hoist h, NetworkNode node)
+    {
+        if (h.PowerLasts > 0) h.PowerLasts--;
+        if (DriveOf(node) is >= 0 and var p && node.Enabled && _sim.Networks.IsWire(node, p) && _sim.Networks.SupplyAt(node, p, out int every) > 0)
+            h.PowerLasts = Math.Max(h.PowerLasts, Math.Clamp(every, PowerLasts, MostPowerLasts));
+    }
+
+    /// <summary>The port that drives a node, -1 if none does.</summary>
+    private static int DriveOf(NetworkNode node)
+    {
+        var ports = node.Def.Ports;
+        for (int p = 0; p < ports.Count; p++)
+            if (ports[p] is { Role: NetworkPortRole.Input, World: false }) return p;
+        return -1;
+    }
+
+    /// <summary>Does the shaft turn, or is there power on the wire, or was there a moment ago? If so, what share of its full speed the hoist goes at, 0-1000, and what share of what the node asks for it gets.</summary>
     private bool Turns(Hoist h, out NetworkNode node, out int speed, out (int Of, int Gets) share)
     {
         (node, speed, share) = (null!, 1000, (1, 1));
         if (_sim.NetworksIfAny is not { } nets || nets.FindNode(h.Spec.Node!) is not { } found) return false;
         node = found;
-        int p = 0;
-        while (p < node.Def.Ports.Count && (node.Def.Ports[p].Role != NetworkPortRole.Input || node.Def.Ports[p].World)) p++;
-        if (p == node.Def.Ports.Count || !node.Enabled || node.Opening == 0) return false;
+        int p = DriveOf(node);
+        if (p < 0 || !node.Enabled || node.Opening == 0) return false;
         var port = node.Def.Ports[p];
-        int reading = nets.SupplyAt(node, p);
+        int reading = nets.SupplyAt(node, p, out _);
+        if (reading == 0 && h.PowerLasts > 0 && h.NodeId == node.Id && nets.IsWire(node, p)) reading = 1000;
         if (reading <= 0 || reading < port.From) return false;
         if (port.Full <= 0) return true;
         speed = (int)Math.Clamp(1000L * reading / port.Full, 1, 1000);
@@ -230,10 +255,11 @@ public sealed class HoistSim
         }
         if (node == null)
         {
-            (h.NodeId, h.Seen) = (-1, 0);
+            (h.NodeId, h.Seen, h.PowerLasts) = (-1, 0, 0);
             return;
         }
-        if (h.NodeId != node.Id) (h.NodeId, h.Seen) = (node.Id, node.TotalCycles);
+        if (h.NodeId != node.Id) (h.NodeId, h.Seen, h.PowerLasts) = (node.Id, node.TotalCycles, 0);
+        Remember(h, node);
         long got = Math.Clamp(node.TotalCycles - h.Seen, 0, MaxPaid / UnitWork);
         h.Seen = node.TotalCycles;
         h.Paid = Math.Min(MaxPaid, h.Paid + got * UnitWork);
@@ -256,7 +282,7 @@ public sealed class HoistSim
     // ---- saving ----
     //
     // The block "simulation.hoists", only written if there are any: int count, then in order of name the spec, whether the brake is on, and of
-    // one with a node the work in hand, the pace, the node's id and its cycles so far. Where the movers are is in their own
+    // one with a node the work in hand, the pace, the node's id and its cycles so far, for how many steps there is still power and for how many ticks what is in the way counts without. Where the movers are is in their own
     // block; whether the two agree is checked when both have been read (Simulation.CheckHoists), before the world is touched.
 
     internal const string StateKey = "simulation.hoists";
@@ -282,10 +308,11 @@ public sealed class HoistSim
             w.Write(h.Braked);
             if (s.Node == null) continue;
             w.Write(h.Paid); w.Write(h.Pace); w.Write(h.NodeId); w.Write(h.Seen);
+            w.Write(h.PowerLasts); w.Write(h.BlockLasts);
         }
     }
 
-    internal sealed record Saved(HoistSpec Spec, bool Braked, long Paid, long Pace, int NodeId, long Seen);
+    internal sealed record Saved(HoistSpec Spec, bool Braked, long Paid, long Pace, int NodeId, long Seen, int PowerLasts, int BlockLasts);
 
     internal static InvalidDataException Damaged(string what) => new($"World file has a damaged hoist block: {what}");
 
@@ -309,9 +336,10 @@ public sealed class HoistSim
             if (all.Count > 0 && StringComparer.Ordinal.Compare(all[^1].Spec.Name, spec.Name) >= 0) throw Damaged("names out of order");
             if (!movers.Add(spec.Mover) || spec.Other != null && !movers.Add(spec.Other)) throw Damaged("a mover on two ropes");
             if (spec.Node != null && !nodes.Add(spec.Node)) throw Damaged("a node that turns two of them");
-            var saved = new Saved(spec, Flag(), 0, 0, -1, 0);
-            if (spec.Node != null) saved = saved with { Paid = r.ReadInt64(), Pace = r.ReadInt64(), NodeId = r.ReadInt32(), Seen = r.ReadInt64() };
+            var saved = new Saved(spec, Flag(), 0, 0, -1, 0, 0, 0);
+            if (spec.Node != null) saved = saved with { Paid = r.ReadInt64(), Pace = r.ReadInt64(), NodeId = r.ReadInt32(), Seen = r.ReadInt64(), PowerLasts = r.ReadInt32(), BlockLasts = r.ReadInt32() };
             if (saved.Paid is < 0 or > MaxPaid || saved.Pace is < 0 or > MoverSpec.MaxSpeed * 60L || saved.NodeId < -1 || saved.Seen < 0) throw Damaged("what the shaft has done");
+            if (saved.PowerLasts is < 0 or > MostPowerLasts || saved.BlockLasts is < 0 or > MoverSim.BlockLasts) throw Damaged("how long there is still power");
             all.Add(saved);
         }
         if (r.BaseStream.Position != r.BaseStream.Length) throw Damaged("more than there should be");
@@ -328,7 +356,7 @@ public sealed class HoistSim
         {
             Reset();
             foreach (var s in state)
-                _hoists.Add(s.Spec.Name, new Hoist(this, s.Spec) { Braked = s.Braked, Paid = s.Paid, Pace = s.Pace, NodeId = s.NodeId, Seen = s.Seen });
+                _hoists.Add(s.Spec.Name, new Hoist(this, s.Spec) { Braked = s.Braked, Paid = s.Paid, Pace = s.Pace, NodeId = s.NodeId, Seen = s.Seen, PowerLasts = s.PowerLasts, BlockLasts = s.BlockLasts });
             Link();
         };
     }
