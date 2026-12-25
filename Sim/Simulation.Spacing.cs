@@ -32,10 +32,10 @@ public sealed partial class Simulation
     /// <summary>Ticks it waits for one that wants to move on.</summary>
     internal const int LongWait = 180;
 
-    private static bool InMiddleOfCell(Agent a) => a.X == a.Cell.X + 0.5 && a.Z == a.Cell.Z + 0.5;
+    internal static bool InMiddleOfCell(Agent a) => a.X == a.Cell.X + 0.5 && a.Z == a.Cell.Z + 0.5;
 
     /// <summary>Is the agent between two cells, on the way to the next one of its path?</summary>
-    private static bool InStep(Agent a) => a.Path != null && !InMiddleOfCell(a);
+    internal static bool InStep(Agent a) => a.Path != null && !InMiddleOfCell(a);
 
     /// <summary>Called at every tick of a walk: does the agent stay where it is because of an ally ahead? Counts how long it has.</summary>
     private bool HoldsBack(Agent agent, Int3 next)

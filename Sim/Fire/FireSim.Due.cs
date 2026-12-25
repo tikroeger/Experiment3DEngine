@@ -21,6 +21,8 @@ public sealed partial class FireSim
         public bool Clear;
         /// <summary>How many events of the fire it was raised inside of. Not saved: after a load it starts from the outside.</summary>
         public int Depth;
+        /// <summary>Which of those in the file it was, while one is loaded; see FireSim.Sides.cs.</summary>
+        public int InFile = -1;
     }
 
     private readonly Queue<Due> _due = new();
@@ -48,6 +50,7 @@ public sealed partial class FireSim
         if (_telling || !_world.IsWhole) return;
         int generation = _generation;
         _telling = true;
+        using var telling = _world.Telling();
         try
         {
             while (_due.TryPeek(out var due))

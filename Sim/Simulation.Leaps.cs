@@ -61,6 +61,7 @@ public static partial class Nav
     /// <summary>
     /// Can one leap from a cell to one two cells further, straight on, over what is between? The body has to pass above it, with no
     /// wall and nothing shut or standing in the way; what is below does not matter. Up or down as far as two steps of a stair go.
+    /// The room above the head is that at half way; where the ends differ in height, a head may brush an edge by some centimetres on the arc.
     /// </summary>
     public static bool CanLeap(World w, Int3 a, Int3 b, bool ignoreFill = false, int wadeBonus = 0)
     {
@@ -98,6 +99,11 @@ public static partial class Nav
         return PassesInto(w, a, over, over.Y, high);
     }
 
+    /// <summary>Is there room for a body in a cell? What it would stand on does not matter, nor does snow or water.</summary>
+    internal static bool HasRoom(World w, Int3 c) =>
+        !w.IsFullSolid(c) && !(w.Blockers is { } blockers && blockers.BlocksCellMovement(c)) && BodyFits(w, c + Int3.Up)
+        && (!IsSlab(w, c) || BodyFits(w, c + Int3.Up + Int3.Up));
+
     /// <summary>The second half: does the body still get into the cell it is to land in? Whether there is a floor is another matter.</summary>
     internal static bool PassesDown(World w, Int3 over, Int3 b) =>
         !w.IsFullSolid(b) && !(w.Blockers is { } blockers && blockers.BlocksCellMovement(b)) && BodyFits(w, b + Int3.Up)
@@ -125,7 +131,7 @@ public sealed partial class Simulation
     /// A tick of a leap, or the beginning of one. False if there is none after all, and no time has passed.
     ///
     /// In the air nobody can turn round. If something comes in the way of the first half they come down where they
-    /// were; if the far side is shut, in the gap. If it is only the floor that is gone there, they get there and fall (<see cref="FallSim"/>).
+    /// were; if the far side is shut, in the gap, or where they were if that is shut too. If it is only the floor that is gone there, they get there and fall (<see cref="FallSim"/>).
     /// </summary>
     private bool StepLeap(Agent agent, Int3 target)
     {
@@ -142,8 +148,7 @@ public sealed partial class Simulation
             }
             if (!Nav.CanGo(World, agent.Cell, target, agent.WadeBonus, agent))
             {
-                if (InTurns(agent)) ReplanTurn(agent);
-                else Replan(agent);
+                GoAnotherWay(agent);
                 return false;
             }
             float from = Nav.FeetHeight(World, agent.Cell);
@@ -163,7 +168,9 @@ public sealed partial class Simulation
         if (t is >= 0.5 and < 0.75 && !Nav.PassesDown(World, leap.Over, leap.To))
         {
             agent.InLeap = null;
-            agent.Cell = leap.Over;
+            // Down into the gap; if that is shut as well, back to where they came from. If all of it is, they stay where they are.
+            if (Nav.HasRoom(World, leap.Over)) agent.Cell = leap.Over;
+            else Place(agent, Nav.HasRoom(World, leap.From) ? leap.From : leap.To);
             TurnBack(agent);
             return true;
         }
@@ -185,7 +192,7 @@ public sealed partial class Simulation
         Advance(agent);
         if (!landed || World.LoadCount != loads || agent.Gone) return true;
         _npcs?.Landed(agent, leap.Rules.Loudness);
-        if (World.LoadCount == loads) Leapt?.Invoke(agent, leap.From, leap.To);
+        if (World.LoadCount == loads) using (World.Telling()) Leapt?.Invoke(agent, leap.From, leap.To);
         return true;
     }
 

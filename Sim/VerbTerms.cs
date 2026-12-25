@@ -98,9 +98,7 @@ public sealed partial class VerbRegistry
     {
         VerbHandler handler = (sim, agent, target, with) =>
         {
-            int loads = sim.World.LoadCount;
             var why = whyNot(sim, agent, target, with);
-            if (sim.World.LoadCount != loads) return sim.Refuse(Reason.Cancelled); // by the game's lock rule
             if (!why.IsNone) return sim.Refuse(why);
             effect(sim, agent, target, with);
             return true;
@@ -199,33 +197,12 @@ public sealed partial class Simulation
     internal Reason After(Agent agent, in Standing before, Reason why) =>
         !agent.Present ? Reason.AgentAway : StandingOf(agent) != before ? Reason.Cancelled : why;
 
-    /// <summary>One of the game's functions failed while an agent was looking for its way, or about to open a door on it.</summary>
-    private bool _doorTermsFailed;
-
-    /// <summary>Terms that order somebody about are asked again from the search for that order, and so on. More than this never ends.</summary>
-    private const int MostNested = 16;
-
     /// <summary>See <see cref="EntityStore.PassageTerms"/>.</summary>
     private int? PassagePoints(Agent mover, Entity door, string verb)
     {
-        if (World.LookingForWay >= MostNested)
-        {
-            _doorTermsFailed = true;
-            throw new InvalidOperationException("The terms for a door give orders that ask for the terms for a door again, without end.");
-        }
         var use = new VerbUse(mover, door, verb, null);
-        World.LookingForWay++; // the search cannot go on in another world
-        try
-        {
-            // That it is locked is no reason here: it will be unlocked by then.
-            if (!(verb == VerbNames.Open && door.IsLocked) && !RefusalOf(use).IsNone) return null;
-            return door.Def.Verb(verb) == null ? 0 : CostOf(use).ActionPoints;
-        }
-        catch
-        {
-            _doorTermsFailed = true;
-            throw;
-        }
-        finally { World.LookingForWay--; }
+        // That it is locked is no reason here: it will be unlocked by then.
+        if (!(verb == VerbNames.Open && door.IsLocked) && !RefusalOf(use).IsNone) return null;
+        return door.Def.Verb(verb) == null ? 0 : CostOf(use).ActionPoints;
     }
 }

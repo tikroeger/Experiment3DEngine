@@ -48,10 +48,10 @@ public sealed partial class Simulation
     /// what is not a number, is nothing; more than 10,000 counts as that. It is added to what known traps cost (<see cref="TrapDef.Avoid"/>).
     ///
     /// Asked in every search for a way: orders and jobs, in real time and in turns, previews, groups, NPCs, the way to a lift. So it has to be quick,
-    /// to change nothing, and to give the same answer for the same state of the game. It changes where people walk,
+    /// to change nothing (to load a file throws), and to give the same answer for the same state of the game. It changes where people walk,
     /// not how fast they are or what a step costs in action points.
     ///
-    /// Before each step the next cell is asked for once more, and if it has become forbidden another way is looked for. For any other change call <see cref="WayCostsChanged"/>.
+    /// Before each step the next cell is asked for once more, also after waiting for somebody or something, and if it has become forbidden another way is looked for. For any other change call <see cref="WayCostsChanged"/>.
     /// Not saved: a game sets it at every start. Null, the default, costs nothing.
     /// </summary>
     public Func<Agent, Int3, float>? WayCost
@@ -65,7 +65,7 @@ public sealed partial class Simulation
     }
 
     /// <summary>
-    /// Everybody who is on their way looks for the best way anew when they reach their next cell. For a game to call when
+    /// Everybody who is on their way looks for the best way anew when they reach their next cell, or set out if they stand waiting in one. For a game to call when
     /// <see cref="WayCost"/> has changed much: a room has caught fire, a street is safe again. Whoever finds no way any more stops there. One search for each of them, so not in every tick.
     /// </summary>
     public void WayCostsChanged()
@@ -92,21 +92,27 @@ public sealed partial class Simulation
         float OfTraps(Agent agent, Int3 cell) => traps!.DangerFor(agent, cell) is var worth && worth == TrapDef.Never ? float.PositiveInfinity : Math.Min(worth, Ways.Most);
         float OfGame(Agent agent, Int3 cell)
         {
-            float cost = game!(agent, cell);
+            float cost = World.Ask(game!, agent, cell);
             return cost > 0 ? float.IsPositiveInfinity(cost) ? cost : Math.Min(cost, Ways.Most) : 0; // not a number: 0
         }
     }
 
-    /// <summary>On reaching a cell: does the agent have to look for a way anew, because of a trap it has learnt of or costs that have changed?</summary>
-    private bool LooksForAnotherWay(Agent agent, Int3 here, Int3 step)
+    /// <summary>On reaching a cell, and on setting out from one after a while: does the agent have to look for a way anew, because of a trap it has learnt of or costs that have changed?</summary>
+    private bool LooksForAnotherWay(Agent agent, Int3 here, Int3 step, bool isGoal)
     {
         bool again = agent.ThinksAgain;
         agent.ThinksAgain = false;
         if (_traps?.ThinksAgain(agent) == true) again = true;
         if (again || World.WayCost is not { } cost) return again;
         float total = 0;
-        return !Ways.Enters(cost, agent, here, step, agent.Next + 2 == agent.Path!.Count, ref total);
+        return !Ways.Enters(cost, agent, here, step, isGoal && !(_movers?.GoalOf(agent) is { } end && end != step), ref total);
     }
+
+    /// <summary>
+    /// Is the agent only going there to get on a lift, and would not go there by itself any more? Nobody has sent it to that cell. It
+    /// stops where it is, and the trip it is on looks for another way to where it was sent (Sim/Movers/MoverSim.Trips.cs).
+    /// </summary>
+    private bool NoLongerBoards(Agent agent, Int3 goal) => World.WayCost != null && _movers?.GoalOf(agent) is { } end && end != goal && Shuns(agent, goal);
 
     private const string WaysKey = "simulation.ways";
 

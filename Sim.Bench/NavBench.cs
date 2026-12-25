@@ -23,6 +23,9 @@ public static class NavBench
         Case(only, "no way: the goal in a small pen", () => Penned(Hall(), 5));
         Case(only, "no way: the goal in the other half", () => Penned(Hall(), 40));
         Case(only, "a house of five floors", () => Searches(House(), 100, 10, 200));
+        Case(only, "small rooms, 480 doors", () => Searches(Rooms(), 60, 20, 200));
+        Case(only, "small rooms, 480 doors, a lock rule", () => Searches(Rooms(rule: true), 60, 20, 200));
+        Case(only, "small rooms, 480 doors, terms for opening", () => Searches(Rooms(terms: true), 60, 20, 200));
         Case(only, "from a floor to the ground and back by lift", Lift);
         Case(only, "turn mode: the way to a far cell", () => Turns(far: true));
         Case(only, "turn mode: all cells within 30 points", () => Turns(far: false));
@@ -106,6 +109,31 @@ public static class NavBench
             int depth = (x * 7 + z * 13) % 90 + (x / 10 + z / 9) % 3 * 40;
             if (w.Entities.At(new(x, 1, z)).Count == 0) w.SetFill(new(x, 1, z), snow, (byte)depth);
         }
+        return sim;
+    }
+
+    /// <summary>Rooms of 3 × 3 with a shut door in every wall. The rules only answer.</summary>
+    private static Simulation Rooms(bool rule = false, bool terms = false)
+    {
+        const int size = 48;
+        var w = new World(MaterialTable.CreateDefault(), Defs());
+        ushort brick = w.Materials.Id("brick");
+        w.SetSolidBox(new(0, 0, 0), new(size - 1, 0, size - 1), brick);
+        for (int line = 3; line < size; line += 3)
+        for (int i = 0; i < size; i++)
+        {
+            for (int y = i % 3 == 1 ? 3 : 1; y <= 3; y++)
+            {
+                w.SetFace(new(line, y, i), Axis.X, brick);
+                w.SetFace(new(i, y, line), Axis.Z, brick);
+            }
+            if (i % 3 != 1) continue;
+            w.Entities.SpawnOnFace("door", new(line, 1, i), Axis.X);
+            w.Entities.SpawnOnFace("door", new(i, 1, line), Axis.Z);
+        }
+        var sim = new Simulation(w);
+        if (rule) w.Entities.UnlockRule = (a, e) => a.Team == 7 || w.Entities.HasKeyFor(a, e);
+        if (terms) sim.Verbs.SetTerms(VerbNames.Open, new VerbTerms { Cost = (_, _, c) => c });
         return sim;
     }
 

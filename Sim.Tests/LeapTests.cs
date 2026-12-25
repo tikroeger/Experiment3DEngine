@@ -196,6 +196,34 @@ public class LeapTests
         Assert.False(a.Moving);
     }
 
+    /// <summary>In the second half the far side and the gap are shut at once: nobody ends up in stone while there is room where they came from.</summary>
+    [Theory]
+    [InlineData(6, 5)]
+    [InlineData(5, 7)]
+    public void IfTheGapIsShutAsWellTheyAreBackWhereTheyWere(int from, int ends)
+    {
+        var sim = Gap();
+        var a = sim.Agents[0];
+        sim.OrderMove(a, new(9, 6, 3));
+        UntilInTheAir(sim, 0.55);
+        Assert.Equal(new Int3(7, 6, 3), a.Cell);
+        sim.World.SetSolidBox(new(from, 6, 2), new(7, 8, 4), sim.World.Materials.Id("stone"));
+        for (int i = 0; i < 100; i++)
+        {
+            sim.Step();
+            Assert.Equal(new Int3(ends, 6, 3), a.Cell);
+            byte[] file = LoadFixTests.Saved(sim.World);
+            var world = NewWorld();
+            _ = new Simulation(world);
+            LoadFixTests.Load(world, file);
+            Assert.Equal(file, LoadFixTests.Saved(world));
+        }
+        Assert.Equal((ends + 0.5, 3.5), (a.X, a.Z));
+        Assert.Null(a.InLeap);
+        Assert.False(a.Moving);
+        if (ends == 5) Assert.True(sim.OrderMove(a, new(2, 6, 3)));
+    }
+
     [Fact]
     public void AnOrderInTheAirCountsFromWhereTheyLandAndOneBeforeItAtOnce()
     {
@@ -240,6 +268,106 @@ public class LeapTests
         Run(sim, 300);
         Assert.Equal(new[] { (3.0, false, 3), (3.0, false, 4), (3.0, false, 5), (12.0, false, 7), (3.0, false, 8), (3.0, false, 9) }, heard);
         Assert.NotNull(brain);
+    }
+
+    /// <summary>Somebody lands after a leap, somebody falls, a thrown stone lands: a guard hears the same of it if the game was saved and loaded the tick before.</summary>
+    [Theory]
+    [InlineData("leap", false), InlineData("leap", true), InlineData("fall", false), InlineData("stone", false)]
+    public void WhatIsHeardOfALandingIsTheSameAfterALoadInAnyTick(string what, bool turns)
+    {
+        static World Empty()
+        {
+            var defs = Defs();
+            defs.Add(new EntityDef("pebble") { Carriable = true, Weight = 0.5, Flies = new FlightRules { Noise = 14 } });
+            return new(MaterialTable.CreateDefault(), defs);
+        }
+        static void Guards(Simulation s) => s.EnableNpcs(1).Register(new NpcArchetype { Name = "guard", Behaviours = new Behaviour[] { new Investigate(), new Idle() } });
+        var w = Empty();
+        ushort stone = w.Materials.Id("stone");
+        w.SetSolidBox(new(0, 0, 0), new(13, 0, 6), stone);
+        w.SetSolidBox(new(0, 5, 0), new(5, 5, 6), stone);
+        w.SetSolidBox(new(7, 5, 0), new(13, 5, 6), stone);
+        var sim = new Simulation(w);
+        sim.Falls.Enabled = true;
+        Guards(sim);
+        var a = sim.Spawn("a", new(4, 6, 3));
+        a.Leap = new LeapRules { Loudness = 20 };
+        a.MaxActionPoints = 40;
+        var guard = sim.Spawn("g", new(13, 6, 6));
+        guard.Team = 1;
+        sim.Factions.Set(1, 0, Relation.Hostile);
+        guard.Facing = Math.PI / 2;
+        sim.Npcs!.Add(guard, sim.Npcs.ArchetypeNamed("guard")!);
+        if (turns) sim.EnterTurnMode();
+        if (what == "stone")
+        {
+            var pebble = sim.Entities.Create("pebble");
+            Assert.True(sim.Entities.GiveTo(a, pebble));
+            Assert.True(sim.OrderThrow(a, pebble, new Int3(9, 6, 3)));
+        }
+        else Assert.True(sim.OrderMove(a, new(what == "leap" ? 7 : 5, 6, 3)));
+        int told = 0;
+        sim.NoiseEmitted += _ => told++;
+        for (int tick = 0; tick < 140; tick++)
+        {
+            if (what == "fall" && tick == 40) w.SetSolidBox(new(0, 5, 0), new(5, 5, 6), MaterialTable.Air);
+            var other = MoverTestWorld.Load(MoverTestWorld.Save(sim), Empty);
+            Guards(other);
+            int before = told, there = 0;
+            other.NoiseEmitted += _ => there++;
+            sim.Step();
+            other.Step();
+            Assert.Equal((tick, told - before), (tick, there));
+            Assert.Equal(MoverTestWorld.Save(sim), MoverTestWorld.Save(other));
+        }
+        Assert.True(told > 0);
+    }
+
+    /// <summary>Somebody stands before the gap, held up by a friend on the far side or with the order just given, and the far side becomes a place they never go.</summary>
+    [Theory]
+    [InlineData(false, true), InlineData(false, false), InlineData(true, false)]
+    public void TheyDoNotLeapIntoWhatHasBecomeForbiddenMeanwhile(bool turns, bool friend)
+    {
+        var sim = Gap();
+        var a = sim.Agents[0];
+        a.MaxActionPoints = 30;
+        bool burns = false;
+        sim.WayCost = (_, c) => burns && c.X is 7 or 8 ? float.PositiveInfinity : 0;
+        Assert.True(sim.OrderMove(a, new(5, 6, 3)));
+        Run(sim, 200);
+        if (turns) sim.EnterTurnMode();
+        if (friend) sim.Spawn("b", new(7, 6, 3));
+        int before = a.ActionPoints;
+        Assert.True(sim.OrderMove(a, new(10, 6, 3)));
+        if (friend) Run(sim, 5);
+        Assert.Equal(friend, a.Waiting);
+        burns = true;
+        for (int i = 0; i < 300; i++)
+        {
+            sim.Step();
+            Assert.Null(a.InLeap);
+        }
+        Assert.Equal((new Int3(5, 6, 3), before, false), (a.Cell, a.ActionPoints, a.Moving));
+    }
+
+    [Theory]
+    [InlineData("wall"), InlineData("floor"), InlineData("ability")]
+    public void ALeapThatNeverBeginsCostsNoPoints(string what)
+    {
+        var sim = Gap();
+        var a = sim.Agents[0];
+        a.MaxActionPoints = 30;
+        sim.EnterTurnMode();
+        Assert.True(sim.OrderMove(a, new(5, 6, 3)));
+        Run(sim, 200);
+        int before = a.ActionPoints;
+        Assert.True(sim.OrderMove(a, new(9, 6, 3)));
+        Assert.Equal(before - a.Leap!.Points, a.ActionPoints);
+        if (what == "wall") sim.World.SetSolidBox(new(6, 6, 0), new(6, 7, 6), sim.World.Materials.Id("stone"));
+        else if (what == "floor") sim.World.SetSolidBox(new(7, 5, 0), new(8, 5, 6), MaterialTable.Air);
+        else a.Leap = null;
+        Run(sim, 200);
+        Assert.Equal((new Int3(5, 6, 3), before, false), (a.Cell, a.ActionPoints, a.Moving));
     }
 
     [Fact]

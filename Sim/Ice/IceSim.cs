@@ -218,7 +218,7 @@ public sealed partial class IceSim
             _liquidOf[ice] = id;
             any = true;
         }
-        _thermal.Looked = any ? Wake : null;
+        _thermal.Looked = any ? OnLookedAt : null;
         bool first = any && !_any;
         _any = any;
         if (first) Needed?.Invoke();
@@ -258,6 +258,12 @@ public sealed partial class IceSim
     {
         _edited = true;
         _world.SetFill(c, mat, (byte)amount);
+    }
+
+    // Most cells that are warm or cold hold nothing. Only a sheet, on the ground, can be where no fill is.
+    private void OnLookedAt(Chunk chunk, int i)
+    {
+        if (chunk.FillAmt[i] != 0 || _sheets.Count > 0) Wake(World.CellAt(chunk.Place, i));
     }
 
     /// <summary>Queues a cell if there is anything in it that could freeze or thaw at its temperature.</summary>
@@ -392,7 +398,11 @@ public sealed partial class IceSim
         ShowBooks();
     }
 
-    private void ShowBooks() => _world.Ice = _lids.Count > 0 || _sheets.Count > 0 ? this : null;
+    private void ShowBooks()
+    {
+        _world.Ice = _lids.Count > 0 || _sheets.Count > 0 ? this : null;
+        _world.NoteWayChange(); // one walks on it
+    }
 
     // ---- the step ----
 
@@ -790,6 +800,7 @@ public sealed partial class IceSim
         if (_telling || !_world.IsWhole) return;
         int generation = _generation;
         _telling = true;
+        using var telling = _world.Telling();
         try
         {
             while (_due.TryDequeue(out var due))

@@ -29,11 +29,20 @@ public sealed partial class MoverSim
             if (m.Wait > 0) { m.Wait--; return; }
             if (!m.Running || !ChooseNext(m)) return;
             if (m.Retry > 0) { m.Retry--; return; }
-            if (AnyoneStepping(m)) // also if it carries nobody: a half block would leave with their feet in it
+            if (AnyoneStepping(m))
             {
-                if (m.Hold < m.Spec.MaxHoldTicks) m.Hold++;
-                else CutShort(m);
-                return;
+                if (m.Hold < m.Spec.MaxHoldTicks) { m.Hold++; return; }
+                CutShort(m);
+                if (StillStepping(m))
+                {
+                    // The way ahead is kept clear as well, or it would have to wait there next.
+                    _front.Clear();
+                    _frontList.Clear();
+                    _sliding.Clear();
+                    if (Pushes(m.Spec.OnAgent)) Structure(m, m.BaseCell, m.Direction);
+                    Insist(m);
+                    return;
+                }
             }
             m.Velocity = 0;
         }
@@ -66,6 +75,7 @@ public sealed partial class MoverSim
                 }
                 m.BlockedBy = null;
                 m.CrushWait = 0;
+                _insisted = 0;
             }
             long take = Math.Min(left, Unit - m.Offset % Unit);
             Advance(m, take);
@@ -187,11 +197,98 @@ public sealed partial class MoverSim
     private bool AnyoneStepping(Mover m)
     {
         var o = m.Origin;
+        var onto = Awaited(m);
+        if (onto.Count == 0) return false;
         var agents = _sim.Agents;
         for (int i = 0; i < agents.Count; i++)
-            if (agents[i].Path != null && Sweep.Of(agents[i]).Meets(m.DeckSet, o, up: 1)) return true;
+            if (agents[i].Path != null && Sweep.Of(agents[i]).Meets(onto, o, up: 1)) return true;
         return false;
     }
+
+    /// <summary>
+    /// The deck cells it waits at for whoever is walking there. One that carries nobody goes from under
+    /// people, so it need not wait, except for those whose feet are in its half blocks.
+    /// </summary>
+    private static HashSet<Int3> Awaited(Mover m) => m.Spec.Carries ? m.DeckSet : m.SlabDeck;
+
+    // From the moment a mover insists it waits for nothing but steps that have begun, and no step may begin that it
+    // would have to wait for, whoever gave the order and however often. So the wait is over when the longest of those
+    // steps is. The one thing let through is a step off the deck or out of its way, for half a second.
+
+    /// <summary>For how many ticks an agent is kept from beginning a step by <see cref="KeepsOut"/> at most: whoever it waits for may have stopped for good in the middle of theirs.</summary>
+    private const int MostKeptOut = 300;
+
+    /// <summary>For how many ticks people may still set out off the deck, or out of the way, of a mover that insists.</summary>
+    internal const int LeaveTicks = 30;
+
+    /// <summary>Does any mover insist? Nearly always none does, and then a walk costs nothing more.</summary>
+    private bool _anyInsists;
+
+    /// <summary>For how long the mover whose turn it is has been insisting so far.</summary>
+    private int _insisted;
+
+    /// <summary>It waits for one more tick, and what it has found to be ahead of it is kept clear.</summary>
+    private void Insist(Mover m)
+    {
+        m.Insists = Math.Min(_insisted, LeaveTicks) + 1;
+        KeepNothingClear(m);
+        m.KeepClear.UnionWith(_front);
+        m.KeepClearFaces.AddRange(_sliding);
+    }
+
+    private static void KeepNothingClear(Mover m)
+    {
+        m.KeepClear.Clear();
+        m.KeepClearFaces.Clear();
+    }
+
+    /// <summary>
+    /// Is the agent in the middle of a step? One in the middle of its cell stands there, whatever it has been told to do
+    /// next. (Not one that takes turns: nothing holds it back, and its step is paid for.)
+    /// </summary>
+    private bool Stepping(Agent a) => a.Path != null && a.Held == 0 && (!Simulation.InMiddleOfCell(a) || _sim.TakesTurnsNow(a));
+
+    /// <summary>After it has held the door for long enough: is there anybody it still has to wait for?</summary>
+    private bool StillStepping(Mover m)
+    {
+        var o = m.Origin;
+        var deck = Awaited(m);
+        var agents = _sim.Agents;
+        for (int i = 0; i < agents.Count; i++)
+        {
+            var a = agents[i];
+            if (a.TakenOut || a.Path is not { } path) continue;
+            if (Stepping(a) ? BodyOf(a).Meets(deck, o, up: 1) : _insisted < LeaveTicks && deck.Contains(a.Cell - o) && !deck.Contains(path[a.Next] - o)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// May an agent in the middle of its cell not set out for the next one, because a mover that would go on now is only
+    /// waiting for those who are already walking there? Without this somebody would always be on their way through in a crowd,
+    /// and a wall never close. In turns nobody else walks, and a step is paid for.
+    /// </summary>
+    internal bool KeepsOut(Agent agent, Int3 to)
+    {
+        if (!_anyInsists || agent.Cell == to || agent.Held >= MostKeptOut || _sim.TakesTurnsNow(agent)) return false;
+        var stand = Sweep.Standing(agent);
+        var step = Sweep.Step(World, agent, to);
+        foreach (int id in _ids)
+        {
+            var m = _movers[id];
+            if (m.Insists == 0 || !m.Running) continue;
+            bool mayLeave = m.Insists <= LeaveTicks;
+            if (m.InGrid && Awaited(m) is { Count: > 0 } deck && step.Meets(deck, m.Origin)
+                && !(mayLeave && deck.Contains(agent.Cell - m.Origin) && !deck.Contains(to - m.Origin))) return true;
+            if (InWay(m, step) && !(mayLeave && InWay(m, stand) && !InWay(m, Sweep.Standing(World, to)))) return true;
+        }
+        return false;
+
+        static bool InWay(Mover m, Sweep body) => body.Meets(m.KeepClear, Int3.Zero) || body.CutBy(m.KeepClearFaces) != null;
+    }
+
+    /// <summary>The cells an agent is in, those of its step included if it is in the middle of one.</summary>
+    private Sweep BodyOf(Agent a) => Stepping(a) ? Sweep.Of(a) : Sweep.Standing(a);
 
     /// <summary>
     /// The cells an agent's body is in or passes through in the step it is taking, feet to head. An
@@ -204,14 +301,42 @@ public sealed partial class MoverSim
         public static Sweep Of(Agent a)
         {
             if (a.TakenOut) return new Sweep(0, 0, 0, -1, -1, -1);
+            return Of(a, a.Path is { } path && a.Held == 0 ? path[a.Next] : a.Cell); // (one that is held back stands)
+        }
+
+        /// <summary>In the middle of its cell, whatever it is about to do.</summary>
+        public static Sweep Standing(Agent a) => a.TakenOut ? new Sweep(0, 0, 0, -1, -1, -1) : Of(a, a.Cell);
+
+        private static Sweep Of(Agent a, Int3 to)
+        {
             var c = a.Cell;
             const double r = 0.3;
-            var to = a.Path is { } path ? path[a.Next] : c;
             double tx = to.X + 0.5, tz = to.Z + 0.5;
             return new Sweep(
                 Math.Min(c.X, Down(Math.Min(a.X, tx) - r)), Math.Min(Math.Min(c.Y, to.Y), Down(a.Y)), Math.Min(c.Z, Down(Math.Min(a.Z, tz) - r)),
                 Math.Max(c.X, Down(Math.Max(a.X, tx) + r)), Math.Max(Math.Max(c.Y, to.Y) + 1, Down(a.Y + 1.8)), Math.Max(c.Z, Down(Math.Max(a.Z, tz) + r)));
             static int Down(double v) => (int)Math.Floor(v);
+        }
+
+        /// <summary>A whole step from the middle of its cell to that of another: every cell <see cref="Of(Agent)"/> can name on the way.</summary>
+        public static Sweep Step(World w, Agent a, Int3 to)
+        {
+            var from = a.Cell;
+            double end = Nav.FeetHeight(w, to), low = Math.Min(a.Y, end), high = Math.Max(a.Y, end);
+            return new Sweep(
+                Math.Min(from.X, to.X), Math.Min(Math.Min(from.Y, to.Y), (int)Math.Floor(low)), Math.Min(from.Z, to.Z),
+                Math.Max(from.X, to.X), Math.Max(Math.Max(from.Y, to.Y) + 1, (int)Math.Floor(high + 1.8)), Math.Max(from.Z, to.Z));
+        }
+
+        /// <summary>Somebody standing in a cell.</summary>
+        public static Sweep Standing(World w, Int3 c) => new(c.X, c.Y, c.Z, c.X, Math.Max(c.Y + 1, (int)Math.Floor(Nav.FeetHeight(w, c) + 1.8)), c.Z);
+
+        /// <summary>The first of these faces that lies inside the body.</summary>
+        public FaceRef? CutBy(List<FaceRef> faces)
+        {
+            foreach (var f in faces)
+                if (Contains(f.Cell) && Contains(f.Opposite)) return f;
+            return null;
         }
 
         public bool Contains(Int3 c) => c.X >= X0 && c.X <= X1 && c.Y >= Y0 && c.Y <= Y1 && c.Z >= Z0 && c.Z <= Z1;
@@ -228,8 +353,8 @@ public sealed partial class MoverSim
     }
 
     /// <summary>
-    /// It has waited long enough: everyone stops on the cell they are stepping onto. Those that
-    /// end up on the deck go on to where they wanted at the next stop.
+    /// It has waited long enough. Whoever takes turns, whom <see cref="KeepsOut"/> does not hold back, stops on the cell they are
+    /// stepping onto. All others end their step too, and if they stand on the deck then, they come along with the way they still have to go.
     /// </summary>
     private void CutShort(Mover m)
     {
@@ -238,13 +363,33 @@ public sealed partial class MoverSim
         for (int i = 0; i < agents.Count; i++)
         {
             var a = agents[i];
-            if (a.TakenOut || a.Path is not { } path || path.Count == a.Next + 1) continue;
-            bool onto = m.DeckSet.Contains(path[a.Next] - o);
-            if (!onto && !m.DeckSet.Contains(a.Cell - o)) continue;
-            if (!onto) continue; // stepping off: this step frees the deck, let it walk on
-            var goal = a.Goal;
-            _sim.CutToStep(a);
-            if (m.Spec.Carries && goal is { } g && a.Work == null && !_sim.TakesTurnsNow(a) && !m.DeckSet.Contains(g - o)) CarryOnLater(a, g);
+            // (Stepping off frees the deck: let it walk on.)
+            if (!a.TakenOut && a.Path is { } path && path.Count > a.Next + 1 && m.DeckSet.Contains(path[a.Next] - o) && _sim.TakesTurnsNow(a)) _sim.CutToStep(a);
+        }
+    }
+
+    /// <summary>It leaves, now: whoever stands on the deck and was about to walk on comes along, and does so at the next stop. Whoever was about to step onto it looks again.</summary>
+    private void TakeAlong(Mover m)
+    {
+        var deck = Awaited(m);
+        if (deck.Count == 0) return;
+        var o = m.Origin;
+        var agents = _sim.Agents;
+        for (int i = 0; i < agents.Count; i++)
+        {
+            var a = agents[i];
+            if (a.TakenOut || a.Path is not { } path || Stepping(a)) continue;
+            if (!deck.Contains(a.Cell - o))
+            {
+                if (a.Held == 0 && path[a.Next] != a.Cell && Sweep.Step(World, a, path[a.Next]).Meets(deck, o)) a.Held = 1;
+            }
+            else if (m.Spec.Carries && _agentOn.GetValueOrDefault(a.Id) == m.Id)
+            {
+                var goal = a.Goal;
+                Simulation.StayPut(a);
+                if (goal is { } g && (a.Work != null || g != a.Cell)) CarryOnLater(a, g);
+            }
+            else if (a.Held == 0) a.Held = 1; // it stays, on what is left there
         }
     }
 
@@ -355,7 +500,11 @@ public sealed partial class MoverSim
 
         bool leaving = m.InGrid;
         string? stop = m.CurrentStop;
-        if (leaving) TakeOutOfGrid(m, withFill: true);
+        if (leaving)
+        {
+            TakeAlong(m);
+            TakeOutOfGrid(m, withFill: true);
+        }
         SetClaims(m, claimed: false);
         CollectClaims(m, o, step: true);
         ClaimCells(m);
@@ -468,17 +617,20 @@ public sealed partial class MoverSim
 
         // Who has got off since it was last looked at stays behind.
         for (int i = m.InGrid ? m.Agents.Count - 1 : -1; i >= 0; i--)
-            if (_sim.MoverAgent(m.Agents[i].Id) is not { Path: null } on1 || !m.DeckSet.Contains(on1.Cell - o)) DropAgent(m, m.Agents[i].Id);
+            if (_sim.MoverAgent(m.Agents[i].Id) is not { } on1 || !Boards(on1) || !m.DeckSet.Contains(on1.Cell - o)) DropAgent(m, m.Agents[i].Id);
 
         var agents = _sim.Agents;
         for (int i = 0; i < agents.Count; i++)
         {
             var a = agents[i];
             var offset = a.Cell - o;
-            if (a.Path != null || a.TakenOut || !m.DeckSet.Contains(offset) || (MoverAtStop(a.Cell) ?? m) != m || _sim.FallingIfAny?.IsFalling(a) == true) continue;
+            if (!Boards(a) || a.TakenOut || !m.DeckSet.Contains(offset) || (MoverAtStop(a.Cell) ?? m) != m || _sim.FallingIfAny?.IsFalling(a) == true) continue;
             if (!_agentOn.TryGetValue(a.Id, out int on)) SeatAgent(m, a, offset);
             else if (on == m.Id) Reseat(m, a);
         }
+
+        // At a stop whoever is about to walk on counts as well: see TakeAlong.
+        bool Boards(Agent a) => a.Path == null || (m.InGrid && !Stepping(a));
 
         if (store.Count == 0) return;
         // Entities standing on the deck with all of their feet, and those standing on them.
@@ -614,13 +766,21 @@ public sealed partial class MoverSim
         }
 
         var agents = _sim.Agents;
+        bool walking = false;
         for (int i = 0; i < agents.Count; i++)
         {
             var a = agents[i];
             if (_agentOn.TryGetValue(a.Id, out int on) && on == m.Id && m.Agents.Exists(t => t.Id == a.Id)) continue;
-            bool inFront = Sweep.Of(a).Meets(_front, Int3.Zero);
-            var pinched = inFront ? default(FaceRef?) : Pinched(a);
-            if (!inFront && pinched == null) continue;
+            var body = BodyOf(a);
+            bool inFront = body.Meets(_front, Int3.Zero);
+            var pinched = inFront ? default(FaceRef?) : body.CutBy(_sliding);
+            if (!inFront && pinched == null)
+            {
+                // About to step in front of it: that one looks first whether it still can.
+                if (a.Held == 0 && a.Path is { } way && !Stepping(a) && way[a.Next] != a.Cell && Sweep.Step(World, a, way[a.Next]) is var step
+                    && (step.Meets(_front, Int3.Zero) || step.CutBy(_sliding) != null)) a.Held = 1;
+                continue;
+            }
             if (_sim.FallingIfAny?.IsFalling(a) == true) return StepResult.Wait; // it will be past in a moment
             var block = new MoverBlock(MoverObstacle.Agent, pinched?.Cell ?? a.Cell, a.Id);
             if (m.Spec.OnAgent == MoverRule.Stop) return Hold(m, block, crush: false);
@@ -628,10 +788,15 @@ public sealed partial class MoverSim
             // Pushing starts from a standstill in the middle of a cell.
             if (a.Path != null)
             {
-                _sim.CutToStep(a);
+                // One in the middle of its cell stands there, and is dealt with at once: by the next tick it may have been
+                // told to walk again, and then the mover would wait for it for ever. Unless it is about to get out of the way.
+                if (Stepping(a) || (a.Held == 0 && _insisted < LeaveTicks && Sweep.Standing(World, a.Path[a.Next]) is var there
+                    && !there.Meets(_front, Int3.Zero) && there.CutBy(_sliding) == null)) _sim.CutToStep(a);
+                else Simulation.StayPut(a);
                 Forget(a);
-                return StepResult.Wait;
+                walking |= a.Path != null;
             }
+            if (walking) continue; // once these have ended their step
             if (d.Y == 0 && inFront && NoRoom(m, o, a.Cell, d, onSlab: false) == null)
             {
                 if (_agentOn.TryGetValue(a.Id, out int elsewhere) && Get(elsewhere) is { } other)
@@ -645,23 +810,16 @@ public sealed partial class MoverSim
                 _agentOn[a.Id] = m.Id;
                 continue;
             }
-            if (StepAside(m, o, d, a)) return StepResult.Wait;
-            return Hold(m, block, crush: m.Spec.OnAgent == MoverRule.PushOrCrush);
+            if (!StepAside(m, o, d, a)) return Hold(m, block, crush: m.Spec.OnAgent == MoverRule.PushOrCrush);
+            _insisted = 0; // it was told to, and has to get out in time
+            walking = true;
         }
-        return StepResult.Done;
+        if (!walking) return StepResult.Done;
+        Insist(m);
+        return StepResult.Wait;
     }
 
     private bool InFront(Int3 feet) => _front.Contains(feet) || _front.Contains(feet + Int3.Up);
-
-    /// <summary>A wall or floor sliding along its own plane that would cut through the agent: standing through it, or walking through it.</summary>
-    private FaceRef? Pinched(Agent a)
-    {
-        if (_sliding.Count == 0) return null;
-        var body = Sweep.Of(a);
-        foreach (var f in _sliding)
-            if (body.Contains(f.Cell) && body.Contains(f.Opposite)) return f;
-        return null;
-    }
 
     /// <summary>The way ahead is closed to it, or the mover comes from above: an agent makes room to the side.</summary>
     private bool StepAside(Mover m, Int3 o, Int3 d, Agent a)
@@ -749,6 +907,7 @@ public sealed partial class MoverSim
             m.Fill.Clear();
             m.ClaimedCells.Clear();
             m.ClaimedOpaque.Clear();
+            m.ClaimedHalfBlocks.Clear();
             m.ClaimedFaces.Clear();
             SetDeck(m, true);
         }
@@ -1041,6 +1200,7 @@ public sealed partial class MoverSim
         }
         m.ClaimedCells.Clear();
         m.ClaimedOpaque.Clear();
+        m.ClaimedHalfBlocks.Clear();
         m.ClaimedFaces.Clear();
         if (claimed)
         {
@@ -1065,7 +1225,7 @@ public sealed partial class MoverSim
     private void Report(Mover m)
     {
         foreach (var c in m.ClaimedCells) World.Tell(World.Event.Blocking, c);
-        foreach (var f in m.ClaimedFaces) { World.Tell(World.Event.Blocking, f.Cell); World.Tell(World.Event.Blocking, f.Opposite); }
+        foreach (var (f, _) in m.ClaimedFaces) { World.Tell(World.Event.Blocking, f.Cell); World.Tell(World.Event.Blocking, f.Opposite); }
     }
 
     /// <summary>The cells a body on the way is in: those around where it is now and, during a step, those it is moving into.</summary>
@@ -1073,6 +1233,7 @@ public sealed partial class MoverSim
     {
         m.ClaimedCells.Clear();
         m.ClaimedOpaque.Clear();
+        m.ClaimedHalfBlocks.Clear();
         m.ClaimedFaces.Clear();
         var d = step ? m.Direction : Int3.Zero;
         var taken = new HashSet<Int3>();
@@ -1086,14 +1247,18 @@ public sealed partial class MoverSim
         }
         var origin = m.Origin;
         foreach (var c in m.Body.Cells)
-            if (c.Shape == CellShape.Full && m.SolidAt.ContainsKey(c.Offset)) m.ClaimedOpaque.Add(origin + c.Offset);
+        {
+            if (!m.SolidAt.ContainsKey(c.Offset)) continue;
+            if (c.Shape == CellShape.Full) m.ClaimedOpaque.Add(origin + c.Offset);
+            else m.ClaimedHalfBlocks.Add((origin + c.Offset, c.Material));
+        }
         var axis = d.X != 0 ? Axis.X : d.Y != 0 ? Axis.Y : Axis.Z;
         bool up = d.X + d.Y + d.Z > 0;
         for (int i = 0; i < m.Body.Faces.Count; i++)
         {
             if (m.FaceState[i] == Mover.Broken) continue;
             var f = m.Body.Faces[i];
-            m.ClaimedFaces.Add(new FaceRef(origin + f.Offset, f.Axis));
+            m.ClaimedFaces.Add((new FaceRef(origin + f.Offset, f.Axis), f.Material));
             if (step && f.Axis == axis) Take(up ? o + f.Offset : o + d + f.Offset);
         }
     }

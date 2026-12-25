@@ -129,6 +129,172 @@ public class WayCostTests
         Assert.Equal(Reason.Unreachable, closed.OrderMove(b, new(10, 1, 4)).Why);
     }
 
+    /// <summary>Somebody holds back behind a friend, and meanwhile the cell the friend is in becomes one better not gone into.</summary>
+    [Theory]
+    [InlineData("game never"), InlineData("game dear"), InlineData("trap never"), InlineData("trap dear")]
+    public void WhoHasWaitedBehindAFriendAsksAgainBeforeSettingOut(string what)
+    {
+        var sim = Field();
+        var a = sim.Spawn("a", new(2, 1, 4));
+        sim.Spawn("b", new(5, 1, 4));
+        bool dear = what.EndsWith("dear"), burns = false;
+        if (what.StartsWith("game")) sim.WayCost = (_, c) => burns && Strip(c) ? dear ? 30 : Never : 0;
+        else sim.Traps.Add(TrapText.ReadTrap($"trap t hidden=true every=1h area=5,1,0..6,1,9 avoid={(dear ? "30" : "never")}\nnoise 5,1,6 loudness=1\nend", default));
+        Assert.True(sim.OrderMove(a, new(10, 1, 4)).Accepted);
+        MoverTestWorld.Until(sim, () => a.Waiting);
+        for (int i = 0; i < 5; i++) sim.Step();
+        Assert.True(a.Waiting);
+        burns = true;
+        if (what == "game dear") sim.WayCostsChanged();
+        if (what.StartsWith("trap")) sim.Traps.Reveal(sim.Traps.Find("t")!, a);
+        var other = MoverTestWorld.Load(MoverTestWorld.Save(sim), NewWorld);
+        other.WayCost = sim.WayCost == null ? null : (_, c) => Strip(c) ? dear ? 30 : Never : 0;
+        var way = Walk(sim, a);
+        Assert.Equal(new Int3(10, 1, 4), a.Cell);
+        Assert.DoesNotContain(way, c => Strip(c));
+        Assert.Equal(way, Walk(other, other.Agents[0]));
+    }
+
+    /// <summary>A party goes in file through a door when the room behind it catches fire: whoever is not in it yet stays out, however long they have waited.</summary>
+    [Fact]
+    public void APartyInFileAtADoorDoesNotFollowIntoAFire()
+    {
+        var sim = Field();
+        for (int z = 0; z < 14; z++)
+        for (int y = 1; y <= 2; y++)
+            if (z != 6) sim.World.SetFace(new(7, y, z), Axis.X, sim.World.Materials.Id("stone"));
+        var party = Enumerable.Range(0, 7).Select(i => sim.Spawn("p" + i, new(1 + i % 3, 1, 4 + i / 3))).ToList();
+        sim.Spawn("in", new(7, 1, 6)); // stands just behind the door, so that they wait in it
+        bool burns = false;
+        sim.WayCost = (_, c) => burns && c.X >= 7 ? Never : 0;
+        foreach (var (p, i) in party.Select((p, i) => (p, i))) Assert.True(sim.OrderMove(p, new(10, 1, 3 + i)).Accepted);
+        MoverTestWorld.Until(sim, () => party.Any(p => p.Waiting && p.Path![p.Next].X >= 7));
+        burns = true;
+        for (int i = 0; i < 900; i++)
+        {
+            sim.Step();
+            Assert.All(party, p => Assert.True(p.Cell.X < 7, $"{p.Name} at {p.Cell} after {i} ticks"));
+        }
+        Assert.All(party, p => Assert.False(p.Moving));
+    }
+
+    /// <summary>Between an order and the tick after it the first cell becomes forbidden. In turns the step has been paid for by then: that comes back.</summary>
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public void TheFirstStepIsAskedForAsWell(bool turns)
+    {
+        var sim = Field();
+        var a = sim.Spawn("a", new(4, 1, 4));
+        a.MaxActionPoints = 100;
+        bool burns = false;
+        sim.WayCost = (_, c) => burns && Strip(c, 99) ? Never : 0;
+        if (turns) sim.EnterTurnMode();
+        int points = a.ActionPoints;
+        Assert.True(sim.OrderMove(a, new(10, 1, 4)).Accepted);
+        burns = true;
+        Walk(sim, a);
+        Assert.Equal((new Int3(4, 1, 4), points, false), (a.Cell, a.ActionPoints, a.Moving));
+    }
+
+    /// <summary>It is only to answer. One that stops, moves or sends away whoever it is asked about breaks nothing, whenever it does so.</summary>
+    [Theory]
+    [InlineData("stop", 3), InlineData("send", 3), InlineData("put", 3), InlineData("take out", 3)]
+    [InlineData("stop", 100), InlineData("send", 100), InlineData("put", 100), InlineData("take out", 100)] // more than a cell in a tick
+    public void OneThatDoesSomethingToTheAgentBreaksNothing(string what, float speed)
+    {
+        foreach (bool turns in new[] { false, true })
+            for (int time = 0; ; time++)
+            {
+                var sim = Field();
+                var a = sim.Spawn("a", new(2, 1, 4));
+                a.MaxActionPoints = 100;
+                a.Speed = speed;
+                int asked = 0;
+                bool walks = false, did = false;
+                sim.WayCost = (who, _) =>
+                {
+                    if (!walks || did || asked++ < time) return 0;
+                    did = true;
+                    if (what == "stop") sim.Stop(who);
+                    else if (what == "send") sim.OrderMove(who, new(3, 1, 11));
+                    else if (what == "put") sim.Teleport(who, new(11, 1, 11));
+                    else sim.TakeOut(who);
+                    return time % 2 == 0 ? 0 : Never;
+                };
+                if (turns) sim.EnterTurnMode();
+                Assert.True(sim.OrderMove(a, new(6, 1, 4)).Accepted);
+                walks = true;
+                for (int i = 0; i < 400; i++) sim.Step();
+                Assert.False(a.Moving);
+                Assert.Equal((a.Cell.X + 0.5, a.Cell.Z + 0.5), (a.X, a.Z)); // in the middle of a cell
+                if (!did)
+                {
+                    Assert.True(time > 2, $"asked {time} times");
+                    break;
+                }
+                if (what == "put") Assert.Equal(new Int3(11, 1, 11), a.Cell);
+            }
+    }
+
+    /// <summary>The place beside a lift is a cell on the way and not where they were sent: if it burns by the time they get there, they go another way or not at all.</summary>
+    [Theory]
+    [InlineData(false, false), InlineData(false, true), InlineData(true, false), InlineData(true, true)]
+    public void WhereTheyWouldGetOnIsNotTheirGoal(bool turns, bool other)
+    {
+        var (sim, lift) = MoverTestWorld.Lift();
+        if (other) sim.Movers.Add(new MoverSpec("second", MoverBody.Platform(2, 2, sim.World.Materials.Id("wood")), new MoverPoint[] { new(new(6, 1, 12), "down"), new(new(6, 6, 12), "up") }));
+        var a = sim.Spawn("a", new(1, 1, 5));
+        a.MaxActionPoints = 6; // three steps in a turn, and the lift is further
+        bool burns = false;
+        bool Fire(Int3 c) => c.Y == 1 && c.X is >= 5 and <= 8 && c.Z is >= 4 and <= 7;
+        sim.WayCost = (_, c) => burns && Fire(c) ? Never : 0;
+        if (turns) sim.EnterTurnMode();
+        Assert.True(sim.OrderMove(a, new(12, 6, 5)).Accepted);
+        MoverTestWorld.Until(sim, () => a.Cell.X == 3);
+        burns = true;
+        var failed = new List<Reason>();
+        sim.Movers.TripFailed += (_, _, why) => failed.Add(why);
+        for (int i = 0; i < 6000 && failed.Count == 0 && a.Cell != new Int3(12, 6, 5); i++)
+        {
+            if (turns && !sim.ActionInProgress && !sim.Movers.HasPlansInTurn(a)) sim.EndTurn();
+            sim.Step();
+            Assert.False(Fire(a.Cell), $"{a.Cell}");
+        }
+        Assert.Equal(other ? Array.Empty<Reason>() : new[] { Reason.Unreachable }, failed);
+        Assert.Equal(other, a.Cell == new Int3(12, 6, 5));
+    }
+
+    /// <summary>The deck of a lift catches fire, or its known trap is armed again, while somebody waits for it.</summary>
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public void WhoHasWaitedForALiftDoesNotGetOnIfItBurns(bool trap)
+    {
+        var (sim, lift) = MoverTestWorld.Lift();
+        var a = sim.Spawn("a", new(1, 1, 5));
+        sim.Movers.GoTo(lift, lift.Points[1].Stop!);
+        MoverTestWorld.Until(sim, () => lift.InGrid && lift.At == 1);
+        bool burns = false;
+        var deck = lift.Deck.Select(k => lift.Points[0].Cell + k).ToHashSet();
+        if (!trap) sim.WayCost = (_, c) => burns && deck.Contains(c) ? Never : 0;
+        Assert.True(sim.OrderMove(a, new(12, 6, 5)).Accepted);
+        MoverTestWorld.Until(sim, () => sim.Movers.TripOf(a)?.Stage == TripStage.Waiting);
+        burns = true;
+        if (trap)
+        {
+            var (min, max) = (new Int3(deck.Min(c => c.X), 1, deck.Min(c => c.Z)), new Int3(deck.Max(c => c.X), 1, deck.Max(c => c.Z)));
+            sim.Traps.Add(TrapText.ReadTrap($"trap t every=1h area={min.X},{min.Y},{min.Z}..{max.X},{max.Y},{max.Z} avoid=never\nnoise 5,1,6 loudness=1\nend", default));
+        }
+        var failed = new List<Reason>();
+        sim.Movers.TripFailed += (_, _, why) => failed.Add(why);
+        for (int i = 0; i < 3000; i++)
+        {
+            sim.Step();
+            Assert.DoesNotContain(a.Cell, deck);
+        }
+        Assert.Equal(new[] { Reason.Unreachable }, failed);
+        Assert.Null(sim.Movers.TripOf(a));
+    }
+
     [Fact]
     public void WhenCostsChangeEverybodyLooksAgainOnTheNextCellAlsoAfterALoad()
     {

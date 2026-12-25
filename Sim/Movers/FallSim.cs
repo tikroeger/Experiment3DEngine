@@ -219,6 +219,7 @@ public sealed partial class FallSim
     {
         if (_telling || !World.IsWhole) return;
         _telling = true;
+        using var telling = World.Telling();
         try
         {
             int loads = World.LoadCount, events = _events.Count;

@@ -138,7 +138,8 @@ public sealed record MoverSpec(string Name, MoverBody Body, IReadOnlyList<MoverP
 
     /// <summary>
     /// Takes along what is on its deck. A trapdoor that slides away from under people does not:
-    /// what stood on it is left without a floor, and falls.
+    /// what stood on it is left without a floor, and falls. Nor does it wait for those who are walking on
+    /// or onto it, unless it has half blocks (<see cref="MaxHoldTicks"/>).
     /// </summary>
     public bool Carries { get; init; } = true;
     /// <summary>Whether <see cref="Simulation.OrderMove"/> may plan routes that ride on it.</summary>
@@ -156,7 +157,8 @@ public sealed record MoverSpec(string Name, MoverBody Body, IReadOnlyList<MoverP
     /// <summary>
     /// How long, in ticks, it waits at a stop for agents who are walking on, off or across it.
     /// After that they are stopped on the cell they are stepping onto, and it sets out; those
-    /// carried off resume their walk at the next stop.
+    /// carried off resume their walk at the next stop. One that carries nobody waits like this only for those
+    /// at its half blocks, whose feet would be in it; for anybody else it does not wait at all.
     /// </summary>
     public int MaxHoldTicks { get; init; } = 600;
 
