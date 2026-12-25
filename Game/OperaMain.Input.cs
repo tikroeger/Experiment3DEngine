@@ -72,7 +72,7 @@ public partial class OperaMain
         _tool = Tool.None;
         _hud.Unseen.Clear();
         _hud.Forget();
-        _game.StartShow();
+        Timed("own: the doors", _game.StartShow);
         Teach("show");
     }
 
@@ -398,7 +398,7 @@ public partial class OperaMain
         if (!_hud.CloseSheet()) return;
         if (_game.Phase == Phase.Bill)
         {
-            _game.NextMorning();
+            Timed("own: next morning", _game.NextMorning);
             (_act, _why, _whyLeft) = (0, null, 0);
             _hud.Forget();
             _hud.ShowMorning();
@@ -456,7 +456,7 @@ public partial class OperaMain
         }
         if (_game.Over)
         {
-            if (key.Keycode == Key.R) Begin();
+            if (key.Keycode == Key.R) Timed("own: another season", Begin);
             return;
         }
         if (_held != null || Reading)

@@ -291,7 +291,7 @@ public partial class OperaMain : Node3D
         try
         {
             using var memory = new MemoryStream(Godot.FileAccess.GetFileAsBytes(_savePath));
-            _game.Load(memory);
+            Timed("own: load", () => _game.Load(memory));
         }
         catch (Exception e) when (e is InvalidDataException or IOException) // all that Load throws for a bad file
         {
@@ -322,7 +322,7 @@ public partial class OperaMain : Node3D
             _bot?.Act(_game);
             Timed("the rules, a step", _game.Step);
         }
-        if (_game.Phase == Phase.Bill) _hud.ShowBill();
+        if (_game.Phase == Phase.Bill) Timed("own: the bill", _hud.ShowBill);
     }
 
     public override void _Process(double delta)

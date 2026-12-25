@@ -65,6 +65,12 @@ public partial class OperaMain
 
     private readonly List<Node> _ours = new();
     private long _frameBegan;
+    /// <summary>What the main thread has worked and the collector has held it up, until this frame. What a slow frame spent beyond that it waited for others.</summary>
+    private double _workedMs, _collectedMs;
+
+    [System.Runtime.InteropServices.DllImport("libSystem.dylib", EntryPoint = "clock_gettime_nsec_np")]
+    private static extern ulong ClockOf(int clock);
+    private static double WorkedMs() => OperatingSystem.IsMacOS() ? ClockOf(16) / 1e6 : double.NaN; // 16: the processor time of this thread
     private ulong _nextWord;
     private int _toldUpTo;
     /// <summary>What the script waits for, for the words in between.</summary>
@@ -76,16 +82,18 @@ public partial class OperaMain
         var root = GetViewport().GetViewportRid();
         if (_frames == 1) RenderingServer.ViewportSetMeasureRenderTime(root, true);
         long now = Stopwatch.GetTimestamp();
+        double worked = WorkedMs(), collected = GC.GetTotalPauseDuration().TotalMilliseconds;
         if (_frameBegan != 0)
         {
+            Note("main thread at work", worked - _workedMs);
             double whole = Stopwatch.GetElapsedTime(_frameBegan, now).TotalMilliseconds;
             Note("WHOLE FRAME", whole);
             Note(_game.Phase == Phase.Building ? "whole frame, morning" : _speed > 1 ? "whole frame, evening, fast" : "whole frame, evening", whole);
             if (whole > 20 && _frames > 60)
-                _slow.Add((whole, $"{whole:0.0} ms at {Clock()}: "
+                _slow.Add((whole, worked - _workedMs, $"{whole:0.0} ms (at work {worked - _workedMs:0.0}, collector {collected - _collectedMs:0.0}) at {Clock()}: "
                     + string.Join(", ", _times!.Where(t => t.Value.Count == _frames && t.Value[^1] > 1 && !t.Key.StartsWith("whole", StringComparison.OrdinalIgnoreCase)).OrderByDescending(t => t.Value[^1]).Take(5).Select(t => $"{t.Key} {t.Value[^1]:0.0}"))));
         }
-        _frameBegan = now;
+        (_frameBegan, _workedMs, _collectedMs) = (now, worked, collected);
         Note("draw, processor", RenderingServer.ViewportGetMeasuredRenderTimeCpu(root) + RenderingServer.GetFrameSetupTimeCpu());
         Note("draw, graphics card", RenderingServer.ViewportGetMeasuredRenderTimeGpu(root));
         if (_play != "" && Time.GetTicksMsec() > _nextWord)
@@ -100,7 +108,7 @@ public partial class OperaMain
         GetTree().Quit();
     }
 
-    private readonly List<(double Ms, string Text)> _slow = new();
+    private readonly List<(double Ms, double Worked, string Text)> _slow = new();
 
     private string Clock() => $"evening {_game.EveningIndex + 1} {_game.Phase} {_game.Part} {_game.PartTicks / 60} s";
 
@@ -116,7 +124,9 @@ public partial class OperaMain
             var list = all.Skip(60).Order().ToList();
             if (list.Count > 0) GD.Print($"{part,-28} mean {list.Average(),7:0.000}   middle {list[list.Count / 2],7:0.000}   95% {list[list.Count * 95 / 100],7:0.000}   worst {list[^1],7:0.000}");
         }
-        foreach (var (_, text) in _slow.OrderByDescending(f => f.Ms).Take(25)) GD.Print(text);
-        GD.Print($"{_slow.Count} of {_frames} frames took more than 20 ms");
+        foreach (var (_, _, text) in _slow.OrderByDescending(f => f.Ms).Take(10)) GD.Print(text);
+        GD.Print("Those with the most work of their own:");
+        foreach (var (_, _, text) in _slow.OrderByDescending(f => f.Worked).Take(25)) GD.Print(text);
+        GD.Print($"{_slow.Count} of {_frames} frames took more than 20 ms, {_slow.Count(f => f.Worked > 20)} of them with more than 20 ms of work");
     }
 }
