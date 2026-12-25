@@ -81,6 +81,7 @@ public partial class Main : Node3D
         InitAir();
         InitEntities();
         InitTurns(layer);
+        InitMovers();
         InitFireIce();
 
         ApplyCommandLine();
@@ -108,6 +109,7 @@ public partial class Main : Node3D
         {
             var view = AgentView.Create(agent, PartyColors[agent.Id % PartyColors.Length], _world, IsOurs(agent) ? outfits[agent.Id % outfits.Length] : GuardOutfit);
             AddChild(view);
+            view.Carrier = a => _moverView?.Under(a);
             view.Selected = selected.Contains(agent.Id);
             _agentViews.Add(view);
         }
@@ -119,7 +121,7 @@ public partial class Main : Node3D
         foreach (var arg in OS.GetCmdlineUserArgs())
         {
             string value = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : "";
-            if (ApplyWallArgument(arg, value) || ApplyAirArgument(arg, value) || ApplyEntityArgument(arg, value) || ApplyTurnArgument(arg, value) || ApplyFireIceArgument(arg, value)) continue;
+            if (ApplyWallArgument(arg, value) || ApplyAirArgument(arg, value) || ApplyEntityArgument(arg, value) || ApplyTurnArgument(arg, value) || ApplyFireIceArgument(arg, value) || ApplyMoverArgument(arg, value)) continue;
             if (arg.StartsWith("--shot=")) _shotPath = value;
             else if (arg.StartsWith("--frames=")) _shotFrame = int.Parse(value);
             else if (arg == "--edit") _mode = Mode.Edit;
@@ -169,6 +171,7 @@ public partial class Main : Node3D
         UpdateAir(delta);
         UpdateEntities();
         UpdateTurns();
+        UpdateMovers();
         UpdateFireIce();
         UpdateHud();
 
@@ -198,7 +201,7 @@ public partial class Main : Node3D
         {
             int number = key.Keycode >= Key.Key1 && key.Keycode <= Key.Key9 ? (int)(key.Keycode - Key.Key1) + 1 : 0;
             if (key.Keycode == Key.Key0 && _mode == Mode.Edit) number = 10;
-            if (FireIceKey(key, number) || EntityKey(key, number) || TurnKey(key)) return;
+            if (FireIceKey(key, number) || EntityKey(key, number) || TurnKey(key) || MoverKey(key)) return;
             if (key.Keycode == Key.Tab && !key.Echo) _mode = _mode == Mode.Play ? Mode.Edit : Mode.Play;
             else if (key.Keycode == Key.L && !key.Echo) _look.Look = _look.Look.Next();
             else if (key.Keycode == Key.F5 && !key.Echo) Save();
@@ -453,6 +456,7 @@ public partial class Main : Node3D
                 "1–3 select one · G select all · Space centre · N: snowfall on/off · V: indoor walls in front low/full\n" +
                 $"{PlayEntityHud()}\n" +
                 $"{PlayTurnHud()}\n" +
+                $"{PlayMoverHud()}\n" +
                 $"{PlayFireIceHud()}\n" +
                 $"{camera}\n" +
                 "Tab: edit mode";
