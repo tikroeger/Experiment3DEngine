@@ -283,8 +283,17 @@ public sealed partial class MoverSim
             if (InWay(m, step) && !(mayLeave && InWay(m, stand) && !InWay(m, Sweep.Standing(World, to)))) return true;
         }
         return false;
+    }
 
-        static bool InWay(Mover m, Sweep body) => body.Meets(m.KeepClear, Int3.Zero) || body.CutBy(m.KeepClearFaces) != null;
+    private static bool InWay(Mover m, Sweep body) => body.Meets(m.KeepClear, Int3.Zero) || body.CutBy(m.KeepClearFaces) != null;
+
+    /// <summary>Would a step take an agent out from before a mover that insists? It was asked to go, or goes by itself.</summary>
+    internal bool GetsOutOfTheWay(Agent agent, Int3 to)
+    {
+        if (!_anyInsists) return false;
+        foreach (int id in _ids)
+            if (_movers[id] is { Insists: > 0, Running: true } m && InWay(m, Sweep.Standing(agent)) && !InWay(m, Sweep.Standing(World, to))) return true;
+        return false;
     }
 
     /// <summary>The cells an agent is in, those of its step included if it is in the middle of one.</summary>
@@ -824,16 +833,20 @@ public sealed partial class MoverSim
     /// <summary>The way ahead is closed to it, or the mover comes from above: an agent makes room to the side.</summary>
     private bool StepAside(Mover m, Int3 o, Int3 d, Agent a)
     {
+        Int3? taken = null;
         foreach (var s in Sideways)
         {
             if (s == d || s + d == Int3.Zero) continue;
             var to = a.Cell + s;
             if (InFront(to) || World.ClaimedByMover(to) || World.ClaimedByMover(to + Int3.Up)) continue;
             if (NoRoom(m, o, a.Cell, s, onSlab: false) != null || !Nav.IsStandable(World, to, ignoreFill: true)) continue;
+            if (_sim.IsOccupied(to, a)) { taken ??= to; continue; } // only if there is no other place
             _sim.ForceStep(a, to);
             return true;
         }
-        return false;
+        if (taken is not { } place) return false;
+        _sim.ForceStep(a, place);
+        return true;
     }
 
     private StepResult PushEntity(Mover m, Int3 o, Int3 d, Entity e, Int3 at)
@@ -1401,7 +1414,7 @@ public sealed partial class MoverSim
         }
         PutIntoGrid(m);
         m.Requests.Remove(m.At);
-        m.Wait = m.Points[m.At].WaitTicks;
+        m.Wait = m.WaitAt(m.At);
         m.Hold = m.Retry = m.CrushWait = 0;
         m.BlockedBy = null;
         Note(m, MoverEventKind.Arrived, m.Points[m.At].Stop);

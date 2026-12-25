@@ -133,7 +133,7 @@ public sealed partial class MoverSim
         _ids.Add(m.Id);
         _byName.Add(m.Name, m);
         _layout++;
-        m.Wait = m.Points[m.At].WaitTicks;
+        m.Wait = m.WaitAt(m.At);
         World.BeginChange();
         try { PutIntoGrid(m); }
         finally { World.EndChange(); }

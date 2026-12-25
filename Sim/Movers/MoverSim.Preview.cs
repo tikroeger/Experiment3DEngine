@@ -265,7 +265,7 @@ public sealed partial class MoverSim
             g.InGrid = true;
             g.Velocity = 0;
             g.Requests.Remove(g.At);
-            g.Wait = g.Points[g.At].WaitTicks;
+            g.Wait = g.WaitAt(g.At);
         }
     }
 }
