@@ -167,11 +167,30 @@ public class SteamMillTests
         Assert.InRange(game.Customers.Sum(c => c.Broken), all, all + broken + 1);
     }
 
+    /// <summary>Under the mark the threads hold for some seconds: whoever cuts one floor off in that time, as the card says, loses none. Whoever does nothing loses them on every floor.</summary>
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void ThreadsStrainBeforeTheyBreak(bool cuts)
+    {
+        // Four floors on the old engine: too many.
+        var game = Play([], g => g.Day >= 2 && g.ThreadsStrain && g.Customers.Count(c => c.Spins) >= 3 && g.Pressure >= 120, emil: false);
+        Assert.True(game.ThreadsStrain && game.ShaftTurns < 200, $"day {game.Day}, {game.ShaftTurns}");
+        int before = game.Customers.Sum(c => c.Broken);
+        for (int s = 0; s < 40; s++)
+        {
+            if (cuts && game.Advise() is { Title: "The threads strain", Do: { } cut }) cut();
+            for (int i = 0; i < 60; i++) game.Step();
+            if (s == 5) Assert.Equal(before, game.Customers.Sum(c => c.Broken)); // so long they hold in any case
+        }
+        if (cuts) Assert.Equal(before, game.Customers.Sum(c => c.Broken));
+        else Assert.True(game.Customers.Sum(c => c.Broken) >= before + 3);
+    }
+
     /// <summary>At noon the floors shut, and nothing runs that could break: whoever mends the joint then, and is late with the steam at one, has lost time but no threads.</summary>
     [Fact]
     public void NoThreadBreaksThatDidNotRun()
     {
-        var game = Play([], g => g.Day == 2 && g.Customers.Count(c => c.Spins) >= 2 && g.Clock.TimeOfDay > 11 * 3600, emil: false);
+        var game = Play(["boiler", "engine_mid"], g => g.Customers.Count(c => c.Spins) >= 3 && g.Clock.TimeOfDay is > 11 * 3600 and < 12 * 3600, emil: false);
         while (game.Clock.TimeOfDay < 12 * 3600 + 120) game.Step();
         Assert.DoesNotContain(game.Customers, c => c.Spins);
         int before = game.Customers.Sum(c => c.Broken);

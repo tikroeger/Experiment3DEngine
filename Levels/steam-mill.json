@@ -32,7 +32,8 @@
       "price": 0.14,
       "per": 75,
       "sold": "power",
-      "thread": 1
+      "thread": 2,
+      "breaks": 200
     },
     {
       "name": "spinning",
@@ -49,7 +50,8 @@
       "price": 0.14,
       "per": 75,
       "sold": "power",
-      "thread": 1
+      "thread": 2,
+      "breaks": 200
     },
     {
       "name": "weaving",
@@ -66,7 +68,8 @@
       "price": 0.145,
       "per": 75,
       "sold": "power",
-      "thread": 1
+      "thread": 2,
+      "breaks": 200
     },
     {
       "name": "finishing",
@@ -83,7 +86,8 @@
       "price": 0.145,
       "per": 75,
       "sold": "power",
-      "thread": 1
+      "thread": 2,
+      "breaks": 200
     }
   ],
   "offers": [

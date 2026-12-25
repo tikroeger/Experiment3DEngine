@@ -82,7 +82,8 @@ public sealed record SteamLevel(string Name, string Map, double Purse, double Li
 /// <param name="Sold">What is sold, for the page of the day.</param>
 /// <param name="Turn">Quarter turns of what stands there; without any, the power comes to it from the west.</param>
 /// <param name="Thread">Of a mill: what it costs in crowns when the shaft sags under the threads and they break. 0 for all whose work bears it.</param>
-public sealed record CustomerDef(string Name, string Title, string Type, string At, int Wants, int From, string[] Times, double Price, int Per, string Sold, int Turn = 0, double Thread = 0)
+/// <param name="Breaks">Turns of the shaft under which they strain, and break if it lasts; without it <paramref name="From"/>.</param>
+public sealed record CustomerDef(string Name, string Title, string Type, string At, int Wants, int From, string[] Times, double Price, int Per, string Sold, int Turn = 0, double Thread = 0, int Breaks = 0)
 {
     /// <summary>The same in seconds of the clock.</summary>
     [JsonIgnore] public IReadOnlyList<(int From, int To)> Hours { get; } = Times.Select(Span).ToArray();
