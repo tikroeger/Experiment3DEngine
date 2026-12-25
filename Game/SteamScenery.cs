@@ -151,7 +151,7 @@ public static class SteamScenery
             float tone = 0.75 + 0.5 * noise(cell);
             float damp = smoothstep(0.35, 0.75, 0.5 + 0.28 * sin(at.x * 0.43 + 1.3 * sin(at.z * 0.31)) + 0.22 * sin(at.z * 0.57 + at.x * 0.21));
             float fade = 1.0 - smoothstep(near, far, length((at.xz - middle) * vec2(0.85, 1.15)));
-            ALBEDO = mix(vec3(0.115, 0.085, 0.070) * tone, vec3(0.030, 0.022, 0.019), joint) * mix(1.0, 0.62, damp) * fade;
+            ALBEDO = mix(vec3(0.115, 0.085, 0.070) * tone, vec3(0.030, 0.022, 0.019), joint) * mix(1.0, 0.86, damp) * fade;
             ROUGHNESS = mix(0.85, 0.32, damp * (1.0 - joint));
             SPECULAR = 0.4 * fade;
             EMISSION = mix(background_top.rgb, background_bottom.rgb, smoothstep(0.0, 1.0, SCREEN_UV.y)) * (1.0 - fade);
@@ -229,7 +229,8 @@ public static class SteamScenery
         {
             float own = Mathf.PosMod(wide * 3.7f + lit * 0.61f + floors * 0.37f, 1);
             var lamp = Lamplight.Of(light, glow);
-            (lamp.Lit, lamp.Out) = shop != null ? (17.9f, 7.4f) : (18.0f + 1.6f * own, 6.3f + 1.2f * Mathf.PosMod(own * 5.3f, 1));
+            // At six in the morning only the street lamps burn, but for a window here and there: by that one knows dawn from dusk.
+            (lamp.Lit, lamp.Out) = shop != null ? (17.9f, 3) : (18.0f + 1.6f * own, own is > 0.55f and < 0.75f ? 6.6f : 3);
             lamp.Unlit = glass.AlbedoColor;
             front.AddChild(lamp);
             return front;
