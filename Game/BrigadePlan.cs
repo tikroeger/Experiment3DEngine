@@ -86,12 +86,14 @@ public sealed partial class BrigadePlan : Control
         }
         foreach (var p in _game.People)
         {
-            if (!p.IsCrew && (p.Out || !p.Found && !p.Reported)) continue;
-            if (_game.Outside(p.Cell) || _rooms.At(p.Cell) is not { } room) continue;
+            if (!p.IsCrew && (p.OnlySaid ? p.SaidAt == null : p.Out || !p.Found)) continue;
+            var cell = p.OnlySaid ? p.SaidAt!.Value : p.Cell;
+            if (_game.Outside(cell) || _rooms.At(cell) is not { } room) continue;
             var box = room.Zone.Bounds;
             var place = _places[room];
-            var at = place.Position + new Vector2((p.Cell.X - box.Min.X + 0.5f) / box.Size.X, (p.Cell.Z - box.Min.Z + 0.5f) / box.Size.Z) * place.Size;
+            var at = place.Position + new Vector2((cell.X - box.Min.X + 0.5f) / box.Size.X, (cell.Z - box.Min.Z + 0.5f) / box.Size.Z) * place.Size;
             DrawCircle(at, 5, new Color(0.03f, 0.03f, 0.05f), antialiased: true);
+            if (p.OnlySaid) { DrawArc(at, 3.4f, 0, Mathf.Tau, 16, Gold, 1.6f, true); continue; }
             DrawCircle(at, 3.6f, p.State is PersonState.Down or PersonState.Dead ? Bad : p.IsCrew ? BrigadeProps.CrewColors[p.Id] : Paper, antialiased: true);
         }
     }

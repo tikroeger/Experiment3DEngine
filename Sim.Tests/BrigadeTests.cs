@@ -407,6 +407,42 @@ public class BrigadeTests
     }
 
     [Fact]
+    public void WhoIsOnlyReportedIsShownWhereTheyWereSaidToBe()
+    {
+        // Two of one flat; one comes out by themselves and tells of the other, who then goes to another room.
+        var game = Enumerable.Range(0, 60).Select(i => Quiet("middle", (ulong)i)).First(g => g.Residents.GroupBy(r => r.Flat).Any(f => f.Count() > 1));
+        var home = game.Residents.GroupBy(r => r.Flat).First(f => f.Count() > 1).ToList();
+        Person tells = home[0], other = home[1];
+        foreach (var r in game.Residents.ToList()) r.State = PersonState.Asleep;
+        Zone Room(string name) => game.World.Zones[$"{other.Flat}_{name}"];
+        Int3 Floor(Zone room) => room.Cells().Last(c => c.Y == room.Bounds.Min.Y && Nav.IsStandable(game.World, c));
+        Put(game, other, Floor(Room("front")));
+        tells.State = PersonState.Up;
+        Put(game, tells, game.Pump);
+        Assert.True(RunUntil(game, () => other.Reported, 5));
+        Assert.True(other.OnlySaid);
+        Assert.True(Room("front").Contains(other.SaidAt!.Value));
+        var said = other.SaidAt;
+        Put(game, other, Floor(Room("bedroom")));
+        for (int i = 0; i < 30; i++) game.Step();
+        Assert.Equal(said, other.SaidAt);
+
+        using var file = new MemoryStream();
+        game.Save(file);
+        file.Position = 0;
+        Assert.Equal(said, BrigadeGame.Open(file).People[other.Id].SaidAt);
+
+        // The room is searched and they are not in it: then it is no longer said.
+        foreach (var e in game.World.Entities.All.Where(game.IsDoor)) { e.Set(StateKeys.Locked, false); e.Set(StateKeys.Open, false); }
+        Assert.True(game.Search(Finn(game), Room("front")).IsNone);
+        Assert.True(RunUntil(game, () => game.Searched.Contains(Room("front").Name)));
+        if (!other.Found) Assert.Null(other.SaidAt);
+        Assert.True(game.Search(Finn(game), Room("bedroom")).IsNone);
+        Assert.True(RunUntil(game, () => other.Found));
+        Assert.False(other.OnlySaid);
+    }
+
+    [Fact]
     public void ACarefulBotSavesMoreThanOneThatDoesNothing()
     {
         var nothing = BrigadeTrials.Run("easy", 2, BotStyle.Nothing, out _);

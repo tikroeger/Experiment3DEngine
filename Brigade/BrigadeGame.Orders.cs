@@ -299,6 +299,8 @@ public sealed partial class BrigadeGame
             other.SeenAt = WorldSteps;
             if (other.State == PersonState.Hiding) other.State = PersonState.Up;
         }
+        // Whoever was said to be in here and is not: from now on nobody knows where.
+        foreach (var other in _people) if (other.OnlySaid && other.SaidAt is { } said && room.Contains(said)) other.SaidAt = null;
         if (found == 0) Tell($"{p.Name}: nobody in the {PlaceLabel(p.Cell)}", p.Cell);
     }
 

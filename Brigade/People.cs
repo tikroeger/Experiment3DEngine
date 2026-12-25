@@ -102,6 +102,13 @@ public sealed class Person
 
     /// <summary>Somebody who got out has said that this person is still inside, and where.</summary>
     public bool Reported { get; internal set; }
+    /// <summary>
+    /// Where somebody who was reported is said to be, or was heard since: the middle of the room, not where they really are. Null if nobody has said so, or
+    /// if that room was searched and they were not in it. Once they are <see cref="Found"/> it means nothing any more.
+    /// </summary>
+    public Int3? SaidAt { get; internal set; }
+    /// <summary>Known only from what was said: nobody of the crew has seen them yet.</summary>
+    public bool OnlySaid => Reported && !Found;
     /// <summary>Has the crew ever seen this person? And at which step of the world last.</summary>
     public bool Found { get; internal set; }
     public long SeenAt { get; internal set; } = -1;

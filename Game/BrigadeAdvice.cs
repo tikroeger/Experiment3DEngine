@@ -90,6 +90,9 @@ public static class BrigadeAdvice
             string how = game.InSight(waits) ? $"click {waits.Name}" : game.RoomAt(waits.Cell) != null ? "put the mouse on that room and press F" : "click there";
             return $"{waits.Name} waits for help, {game.PlaceLabel(waits.Cell)}. {Tell(fetcher, chosen, how)}.";
         }
+        if (game.StillInside.FirstOrDefault(r => r.OnlySaid && r.SaidAt != null) is { SaidAt: { } said } missing && game.RoomAt(said) != null && !Asked(game, TaskKind.Search)
+            && Free(game, chosen, 3, 2) is { } searcher && Idle(searcher))
+            return $"{missing.FullName} is said to be still in there, {game.PlaceLabel(said)}. {Tell(searcher, chosen, "put the mouse on that room and press F")}.";
         // With nothing left to be done for anybody this comes before how to use the hose; with rooms that nobody has searched after it.
         string end = End(game, chosen);
         if (end.Length > 0 && (game.CanEnd || game.RoomsToSearch == 0)) return end;

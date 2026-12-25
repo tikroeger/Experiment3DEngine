@@ -127,12 +127,20 @@ public sealed partial class BrigadeGame
         Called?.Invoke(p);
         bool window = AtWindow(p.Cell) && _people.Any(c => c.IsCrew && c.OnFeet && Outside(c.Cell));
         if (window) { Discover(p); return; }
-        if (p.Found || p.Reported || Sim.Tick - p.HeardAt < 25 * RulesKit.TicksPerSecond && p.HeardAt >= 0) return;
+        if (p.Found || Sim.Tick - p.HeardAt < 25 * RulesKit.TicksPerSecond && p.HeardAt >= 0) return;
         double loud = p.State == PersonState.Hiding ? CallLoudness * 0.6 : CallLoudness;
         foreach (var c in _people)
         {
             if (!c.IsCrew || !c.OnFeet || Sound.HearingAt(World, p.Cell + Int3.Up, loud, c.Cell + Int3.Up) <= 0) continue;
             p.HeardAt = Sim.Tick;
+            if (p.Reported)
+            {
+                // It is known who is missing, so a voice is enough to know who it is, and from which room.
+                if (p.SaidAt == SaidPlace(p.Cell)) return;
+                p.SaidAt = SaidPlace(p.Cell);
+                Tell($"{c.Name} hears {p.FullName}: {PlaceLabel(p.Cell)}", p.SaidAt.Value);
+                return;
+            }
             Tell($"{c.Name} hears {(p.Kind == PersonKind.Child ? "a child" : "a voice")}: {FloorOf(p.Cell)}", new Int3(House.Min.X + 7, p.Cell.Y, p.Cell.Z));
             return;
         }
@@ -152,12 +160,15 @@ public sealed partial class BrigadeGame
         {
             if (o.IsCrew || o == p || o.Flat != p.Flat || o.Out || o.Reported || Outside(o.Cell) || o.State == PersonState.Up && RoomAt(o.Cell) == null) continue; // who comes down the stairs is not missing
             if (o.Leader >= 0) continue;
-            o.Reported = true;
+            (o.Reported, o.SaidAt) = (true, SaidPlace(o.Cell));
             Tell($"{p.FullName}: \"{(o.Kind == PersonKind.Child ? "The child is" : $"{o.Name} is")} still in there! {Capital(PlaceLabel(o.Cell))}\"", o.Cell, bad: true);
         }
         // Over to the others, at the far end of the street.
         p.Path = FindWay(p, MeetingPlace(p.Id)) ?? new();
     }
+
+    /// <summary>What a cell comes to when somebody tells of it: the middle of the room, on its floor.</summary>
+    private Int3 SaidPlace(Int3 cell) => RoomAt(cell) is { Bounds: var b } ? new((b.Min.X + b.Max.X) / 2, b.Min.Y, (b.Min.Z + b.Max.Z) / 2) : cell;
 
     private Int3 MeetingPlace(int id) => Nav.SnapToStandable(World, new Int3(Pump.X + 7 + id % 4, 1, Pump.Z + 3 + id / 4 % 4), 3) ?? Pump;
 
