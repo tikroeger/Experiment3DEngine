@@ -552,7 +552,8 @@ public sealed partial class Simulation
     /// <summary>As <see cref="ReachableCells(Agent)"/>, for a given number of action points.</summary>
     public Dictionary<Int3, int> ReachableCells(Agent agent, int actionPoints)
     {
-        var (cost, _, _) = TurnSearch(RouteStart(agent), actionPoints, null, agent.WadeBonus, agent);
+        var (routes, _) = TurnSearch(RouteStart(agent), actionPoints, null, agent.WadeBonus, agent);
+        var cost = actionPoints < 0 ? new() : routes.Costs();
         foreach (var other in _agents)
             if (other != agent && !other.TakenOut) cost.Remove(OccupiedCell(other));
         return cost;
@@ -566,8 +567,8 @@ public sealed partial class Simulation
     public int? PathCost(Agent agent, Int3 goal)
     {
         if (IsOccupied(goal, agent)) return null;
-        var (cost, _, reached) = TurnSearch(RouteStart(agent), int.MaxValue, new[] { goal }, agent.WadeBonus, agent);
-        return reached is { } end ? cost[end] : null;
+        var (routes, reached) = TurnSearch(RouteStart(agent), int.MaxValue, new[] { goal }, agent.WadeBonus, agent);
+        return reached is { } end ? routes.CostSoFar(end) : null;
     }
 
     /// <summary>
@@ -622,13 +623,11 @@ public sealed partial class Simulation
     /// Cheapest routes by action points from a cell: to everything within the budget, or
     /// until the first of the goals is reached if any are given. Other agents do not block the way.
     /// </summary>
-    private (Dictionary<Int3, int> Cost, TurnRoutes Routes, Int3? Reached) TurnSearch(
+    private (TurnRoutes Routes, Int3? Reached) TurnSearch(
         Int3 start, int budget, IReadOnlyList<Int3>? goals, int wadeBonus, Agent? mover, int maxExpanded = 20000)
     {
         var search = new TurnRoutes(this, start, wadeBonus, mover);
-        if (budget < 0) return (new(), search, null);
-        var reached = search.Run(budget, goals, maxExpanded);
-        return (search.Costs, search, reached);
+        return (search, budget < 0 ? null : search.Run(budget, goals, maxExpanded));
     }
 
     /// <summary>
@@ -642,7 +641,7 @@ public sealed partial class Simulation
         if (IsOccupied(goal, agent)) return null;
         why = Reason.Unreachable;
         if (goal != start && !Nav.IsStandable(World, goal, wadeBonus: agent.WadeBonus)) return null; // or the whole level is searched
-        var (_, routes, reached) = TurnSearch(start, int.MaxValue, new[] { goal }, agent.WadeBonus, agent);
+        var (routes, reached) = TurnSearch(start, int.MaxValue, new[] { goal }, agent.WadeBonus, agent);
         if (reached == null) return null;
         why = Reason.NotEnoughPoints;
 

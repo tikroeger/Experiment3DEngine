@@ -48,38 +48,68 @@ public sealed class TurnRoutes
 
     private readonly Simulation _sim;
     private readonly int _wadeBonus;
-    private readonly Dictionary<Int3, int> _cost = new();
-    /// <summary>What the search goes by: the points and, in points too, what it is worth not to walk into a cell. Without anything of the kind the points themselves.</summary>
-    private readonly Dictionary<Int3, int> _rank;
+
+    /// <summary>A cell that was reached.</summary>
+    private struct Reached
+    {
+        public Int3 Cell;
+        /// <summary>Action points for the best way there known so far, final once it is settled.</summary>
+        public int Cost;
+        /// <summary>What the search goes by: the points and, in points too, what it is worth not to walk into a cell. Without anything of the kind the points themselves.</summary>
+        public int Rank;
+        /// <summary>Which of the <see cref="_reached"/> that way comes from; -1 for the start.</summary>
+        public int From;
+        public bool Settled;
+    }
+
+    /// <summary>In the order in which they were first reached.</summary>
+    private Reached[] _reached = new Reached[64];
+    private int _count, _settled;
+    private bool _running;
+    private readonly PriorityQueue<int, int> _open = new();
+    /// <summary>Where in the list a cell is, for the first <see cref="_listed"/> of them: brought up to date when somebody asks.</summary>
+    private readonly Dictionary<Int3, int> _where = new();
+    private int _listed;
     private readonly Func<Agent, Int3, float>? _ways;
     /// <summary>Where the agent would never go but is, if it is: from there it may go on until it is out.</summary>
     private HashSet<Int3>? _inside;
     private bool _insideKnown;
-    private readonly Dictionary<Int3, Int3> _from = new();
-    private readonly HashSet<Int3> _settled = new();
-    private readonly PriorityQueue<Int3, int> _open = new();
-    private readonly List<(Int3 Cell, float Cost)> _neighbours = new(12);
 
     internal TurnRoutes(Simulation sim, Int3 start, int wadeBonus, Agent? mover)
     {
         (_sim, Start, _wadeBonus, Agent) = (sim, start, wadeBonus, mover);
         _ways = mover == null ? null : sim.World.WayCost;
-        _rank = _ways == null ? _cost : new();
         if (!Nav.IsStandable(sim.World, start, ignoreFill: true)) return;
-        _cost[start] = _rank[start] = 0;
-        _open.Enqueue(start, 0);
+        _reached[_count++] = new Reached { Cell = start, From = -1 };
+        _open.Enqueue(0, 0);
     }
+
+    private int Find(Int3 cell)
+    {
+        for (; _listed < _count; _listed++) _where.Add(_reached[_listed].Cell, _listed);
+        return _where.GetValueOrDefault(cell, -1);
+    }
+
+    private bool IsSettled(Int3 cell) => Find(cell) is >= 0 and var i && _reached[i].Settled;
 
     public Agent? Agent { get; }
     /// <summary>Where the routes begin: the cell the agent is in or, while it is between two, the one it is about to reach.</summary>
     public Int3 Start { get; }
     /// <summary>Number of cells whose cheapest route is known.</summary>
-    public int Searched => _settled.Count;
+    public int Searched => _settled;
 
-    /// <summary>Everything seen so far, with a cost that is final for cells within the budget once <see cref="Run"/> has found no goal.</summary>
-    internal Dictionary<Int3, int> Costs => _cost;
+    /// <summary>Everything seen so far, with a cost that is final for cells within the budget once <see cref="Run"/> has found no goal. A new one on every call.</summary>
+    internal Dictionary<Int3, int> Costs()
+    {
+        var costs = new Dictionary<Int3, int>(_count);
+        foreach (ref readonly var cell in _reached.AsSpan(0, _count)) costs.Add(cell.Cell, cell.Cost);
+        return costs;
+    }
+
+    /// <summary>The same for one cell; null if it was not seen.</summary>
+    internal int? CostSoFar(Int3 cell) => Find(cell) is >= 0 and var i ? _reached[i].Cost : null;
     /// <summary>The same with what is added for bad cells: what is better by this is better to go to.</summary>
-    internal Dictionary<Int3, int> Ranks => _rank;
+    internal int? RankSoFar(Int3 cell) => Find(cell) is >= 0 and var i ? _reached[i].Rank : null;
 
     /// <summary>
     /// Searches on until the route to a cell is known, or until there turns out to be none. Looks at no
@@ -88,18 +118,18 @@ public sealed class TurnRoutes
     /// </summary>
     public bool Search(Int3 goal, int cells = int.MaxValue)
     {
-        if (_settled.Contains(goal) || Exhausted || CannotStand(goal)) return true;
+        if (IsSettled(goal) || Exhausted || CannotStand(goal)) return true;
         Run(int.MaxValue, new[] { goal }, MaxCells, cells);
-        return _settled.Contains(goal) || Exhausted;
+        return IsSettled(goal) || Exhausted;
     }
 
     /// <summary>No route ends there, so there is no need to search the whole level for one. (The start may be snowed in deeper.)</summary>
     private bool CannotStand(Int3 goal) => goal != Start && !Nav.IsStandable(_sim.World, goal, wadeBonus: _wadeBonus);
 
-    private bool Exhausted => _open.Count == 0 || _settled.Count >= MaxCells;
+    private bool Exhausted => _open.Count == 0 || _settled >= MaxCells;
 
     /// <summary>Action points for the cheapest route to a cell, whoever holds it and however many the agent has. Null if there is none.</summary>
-    public int? CostTo(Int3 goal) => Search(goal) && _settled.Contains(goal) ? _cost[goal] : null;
+    public int? CostTo(Int3 goal) => Search(goal) && IsSettled(goal) ? _reached[Find(goal)].Cost : null;
 
     /// <summary>The cheapest route to a cell, whoever holds it and however many points the agent has. Null if there is none.</summary>
     public MoveRoute? To(Int3 goal)
@@ -110,7 +140,7 @@ public sealed class TurnRoutes
         int within = 0;
         for (int i = 1; i < cells.Count; i++)
         {
-            points[i] = _cost[cells[i]];
+            points[i] = _reached[Find(cells[i])].Cost;
             if (Agent != null && points[i] <= Agent.ActionPoints && !_sim.IsOccupied(cells[i], Agent)) within = i;
         }
         return new MoveRoute(cells, points, within, _sim.WalkingTime(Agent, cells));
@@ -131,7 +161,8 @@ public sealed class TurnRoutes
     internal List<Int3> WayTo(Int3 goal)
     {
         var cells = new List<Int3> { goal };
-        for (var c = goal; _from.TryGetValue(c, out var previous); c = previous) cells.Add(previous);
+        if (Find(goal) is >= 0 and var i)
+            while ((i = _reached[i].From) >= 0) cells.Add(_reached[i].Cell);
         cells.Reverse();
         return cells;
     }
@@ -143,45 +174,78 @@ public sealed class TurnRoutes
     /// </summary>
     internal Int3? Run(int budget, IReadOnlyList<Int3>? goals, int maxCells = MaxCells, int cells = int.MaxValue)
     {
-        while (cells > 0 && _settled.Count < maxCells && _open.TryDequeue(out var current, out int priority))
+        if (_open.Count == 0) return null;
+        if (_running) throw new InvalidOperationException("A rule of the game that is asked in the middle of a search for a way cannot use that same search; it needs one of its own");
+        bool goesOn = _count > 1;
+        if (goesOn) Find(Start); // brings the index up to date
+        var world = NavCells.Open(_sim.World, ignoreFill: false, _wadeBonus, Agent);
+        _running = true;
+        try
         {
-            if (priority > _rank[current] || !_settled.Add(current)) continue; // stale queue entry
-            cells--;
-            try
+            if (_ways != null && !_insideKnown) FindInside(world);
+            while (cells > 0 && _settled < maxCells && _open.TryDequeue(out int current, out int priority))
             {
-                if (_ways != null && !_insideKnown) FindInside();
-                // Who is sent into what they never enter goes there, but nobody goes on through it.
-                bool inside = _inside?.Contains(current) == true;
-                if (_ways != null && !inside && Never(current)) _neighbours.Clear();
-                else Nav.Neighbours(_sim.World, current, _neighbours, wadeBonus: _wadeBonus, mover: Agent);
-                foreach (var (next, _) in _neighbours)
+                if (priority > _reached[current].Rank || _reached[current].Settled) continue; // stale queue entry
+                _reached[current].Settled = true;
+                _settled++;
+                cells--;
+                var at = _reached[current].Cell;
+                try
                 {
-                    int step = Nav.StepPoints(_sim.World, current, next, Agent);
-                    long total = (long)_cost[current] + step;
-                    if (total > budget) continue;
-                    long rank = total;
-                    if (_ways != null)
+                    int from = world.NumberOf(at);
+                    if (!goesOn) world.Note(from, current);
+                    // Who is sent into what they never enter goes there, but nobody goes on through it.
+                    bool inside = _inside?.Contains(at) == true;
+                    bool ends = _ways != null && !inside && Never(at);
+                    foreach (ref readonly var step in ends ? default : world.StepsFrom(from))
                     {
-                        if (!inside && _inside?.Contains(next) == true) continue; // out is out
-                        rank = (long)priority + step + (long)MathF.Round(Math.Min(_ways(Agent!, next), Ways.Most) * Nav.OrthogonalStepPoints);
-                        if (rank > int.MaxValue) continue;
+                        int points = world.PointsOf(from, step);
+                        long total = (long)_reached[current].Cost + points;
+                        if (total > budget) continue;
+                        long rank = total;
+                        if (_ways != null)
+                        {
+                            var to = world.CellOf(step.To);
+                            if (!inside && _inside?.Contains(to) == true) continue; // out is out
+                            rank = (long)priority + points + (long)MathF.Round(Math.Min(_ways(Agent!, to), Ways.Most) * Nav.OrthogonalStepPoints);
+                            if (rank > int.MaxValue) continue;
+                        }
+                        int next = world.NoteOn(step.To);
+                        if (next < 0 && goesOn)
+                        {
+                            next = _where.GetValueOrDefault(world.CellOf(step.To), -1); // an earlier call may have come by it
+                            if (next >= 0) world.Note(step.To, next);
+                        }
+                        if (next < 0)
+                        {
+                            next = _count++;
+                            if (next == _reached.Length) Array.Resize(ref _reached, 2 * next);
+                            _reached[next] = new Reached { Cell = world.CellOf(step.To), Cost = (int)total, Rank = (int)rank, From = current };
+                            world.Note(step.To, next);
+                            _open.Enqueue(next, (int)rank);
+                            continue;
+                        }
+                        if (_reached[next].Rank <= rank) continue;
+                        (_reached[next].Cost, _reached[next].Rank, _reached[next].From) = ((int)total, (int)rank, current);
+                        _open.Enqueue(next, (int)rank);
                     }
-                    if (_rank.TryGetValue(next, out int old) && old <= rank) continue;
-                    _cost[next] = (int)total;
-                    _rank[next] = (int)rank;
-                    _from[next] = current;
-                    _open.Enqueue(next, (int)rank);
                 }
+                catch
+                {
+                    // The game's terms for a door failed. The search is kept, so the next call has to look at this cell again.
+                    // (It may then come up with another of several ways that cost the same than an order does. The price is right.)
+                    _reached[current].Settled = false;
+                    _settled--;
+                    _open.Enqueue(current, priority);
+                    throw;
+                }
+                if (goals != null && goals.Contains(at)) return at;
             }
-            catch
-            {
-                // The game's terms for a door failed. The search is kept, so the next call has to look at this cell again.
-                // (It may then come up with another of several ways that cost the same than an order does. The price is right.)
-                _settled.Remove(current);
-                _open.Enqueue(current, priority);
-                throw;
-            }
-            if (goals != null && goals.Contains(current)) return current;
+        }
+        finally
+        {
+            _running = false;
+            world.Close();
         }
         return null;
     }
@@ -189,7 +253,7 @@ public sealed class TurnRoutes
     private bool Never(Int3 cell) => float.IsPositiveInfinity(_ways!(Agent!, cell));
 
     /// <summary>All cells it would never go into that hang together with the one it stands in.</summary>
-    private void FindInside()
+    private void FindInside(NavCells world)
     {
         if (Never(Start))
         {
@@ -197,11 +261,8 @@ public sealed class TurnRoutes
             var queue = new Queue<Int3>();
             queue.Enqueue(Start);
             while (inside.Count < MaxCells && queue.TryDequeue(out var c))
-            {
-                Nav.Neighbours(_sim.World, c, _neighbours, wadeBonus: _wadeBonus, mover: Agent);
-                foreach (var (next, _) in _neighbours)
-                    if (Never(next) && inside.Add(next)) queue.Enqueue(next);
-            }
+                foreach (ref readonly var step in world.StepsFrom(world.NumberOf(c)))
+                    if (world.CellOf(step.To) is var next && Never(next) && inside.Add(next)) queue.Enqueue(next);
             _inside = inside;
         }
         _insideKnown = true;

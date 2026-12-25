@@ -11,17 +11,17 @@ public class ScenarioReview7Tests
     // a "wait" that gives up after 8 s or 3 GiB allocated by its own thread, and what it cost
     sealed class Meter
     {
-        public System.Diagnostics.Stopwatch W = new(); public bool Cut; public long Calls, Peak, Before;
+        public WorkTime W = new(); public bool Cut; public long Calls, Peak, Before;
         public Simulation Make(string json, bool listener)
         {
-            var s = ScenarioKit.Flat(); s.Scenario.RegisterAction("wait", (sc, _, a) => { Calls++; if (Calls % 20 == 0) Peak = Math.Max(Peak, GC.GetAllocatedBytesForCurrentThread()); Cut |= W.Elapsed.TotalSeconds > 8 || Peak - Before > 3L << 30; if (!Cut) sc.Clock.Advance(long.Parse(a!)); });
+            var s = ScenarioKit.Flat(); s.Scenario.RegisterAction("wait", (sc, _, a) => { Calls++; if (Calls % 20 == 0) Peak = Math.Max(Peak, GC.GetAllocatedBytesForCurrentThread()); Cut |= W.Seconds > 8 || Peak - Before > 3L << 30; if (!Cut) sc.Clock.Advance(long.Parse(a!)); });
             s.Scenario.LoadJson(json); if (listener) { long n = 0; s.Scenario.EventRaised += _ => n++; } return s;
         }
         public void Run(string what, Simulation s, Action go)
         {
             Before = GC.GetAllocatedBytesForCurrentThread(); W.Start(); go(); W.Stop(); Peak = Math.Max(Peak, GC.GetAllocatedBytesForCurrentThread());
-            string line = $"{what}: {(Cut ? "CUT OFF" : "ended")} after {Calls} waits, {W.ElapsedMilliseconds} ms, allocated {Math.Max(0, Peak - Before) >> 20} MiB, clock {s.Scenario.Clock.Ticks / 216000.0:0.0} h, overflows {s.Scenario.Overflows}"; Note(line);
-            Assert.True(!Cut && W.Elapsed.TotalSeconds < 2, line);
+            string line = $"{what}: {(Cut ? "CUT OFF" : "ended")} after {Calls} waits, {W.Milliseconds} ms, allocated {Math.Max(0, Peak - Before) >> 20} MiB, clock {s.Scenario.Clock.Ticks / 216000.0:0.0} h, overflows {s.Scenario.Overflows}"; Note(line);
+            Assert.True(!Cut && W.Seconds < 2, line);
         }
     }
     [Theory]
