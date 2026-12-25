@@ -21,7 +21,7 @@ public partial class SteamSheet : Node3D
         ("too much air", "pale, white fire", new[] { ("air", 1f), ("smoke", 0f) }),
         ("the big end is loose", "rod and frame jerk at each end of the stroke", new[] { ("loose_big_end", 0.8f) }),
         ("the packing leaks", "steam at the piston rod with every stroke", new[] { ("leaking_gland", 0.8f) }),
-        ("it runs away", "balls fly out flat, everything races", new[] { ("speed", 1f), ("loose_big_end", 0.35f), ("pressure", 0.93f) }),
+        ("it runs away", "balls fly out flat, everything shakes and puffs", new[] { ("speed", 1f), ("pressure", 0.93f) }),
         ("low water", "glasses nearly empty", new[] { ("level", 0.06f), ("pressure", 0.80f) }),
         ("it stands still", "steam shut off, fire banked", new[] { ("speed", 0f), ("air", 0.2f), ("fire", 0.5f), ("pressure", 0.45f), ("opening", 0f) }),
         ("a bearing runs dry", "smoke at the shaft, and its brass begins to glow", new[] { ("dry_bearing", 0.8f) }),

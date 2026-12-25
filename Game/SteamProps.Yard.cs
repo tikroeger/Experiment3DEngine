@@ -167,6 +167,7 @@ public static partial class SteamProps
             Studs(b, Brass, new(x, head + 0.32f, 0), Vector3.Up, 0.195f, 10, 0.014f);
             b.Add(ModelKit.Box(Rust, new(0.14f, 0.28f, 0.22f), 0.015f), new(x - 0.25f, head + 0.09f, 0));
             Turned(b, Brass, new(x, head - 0.19f, 0), default, 16, (0.04f, 0), (0.055f, 0.01f), (0.055f, 0.05f));
+            Pipe(b, Copper, 0.050f, new(-0.5f, head + 0.06f, -0.12f), new(-0.5f, head + 0.06f, -0.32f), new(-0.5f, 1.92f, -0.32f)); // the exhaust
             Pipe(b, Copper, 0.045f, new(x - 0.27f, head, 0.08f), new(x - 0.46f, head, 0.08f), new(x - 0.46f, 0.5f, 0.08f), new(-1f, 0.5f, 0.08f));
         }), (n, s, _) => n.Position = s.Shake * 0.6f);
         model.With(Part("Wheel", b =>
@@ -192,7 +193,7 @@ public static partial class SteamProps
             b.Add(ModelKit.Box(Brass, new(0.11f, 0.09f, 0.14f), 0.012f), default);
             b.Rod(Steel, default, new(0, 0.30f, 0), 0.020f, 10);
         }), (n, s, _) => n.Position = new(x, foot + Crank(s.Turn + Mathf.Pi / 2, throwOf, rod).Reach + 0.012f * s.Knock * Jerk(s.Turn), 0));
-        return model.Gland(new(x, head - 0.16f, 0.05f)).Bearing(new(x + 0.20f, foot, 0), 0.085f, 0.12f);
+        return model.Gland(new(x, head - 0.16f, 0.05f)).Bearing(new(x + 0.20f, foot, 0), 0.085f, 0.12f).Hops(0.075f).Chuffs(new(-0.5f, 1.98f, -0.32f));
     }
 
     /// <summary>A lying engine of any size below the <see cref="MillEngine"/>. The cylinder is at +Z.</summary>
@@ -216,6 +217,7 @@ public static partial class SteamProps
             b.Add(ModelKit.Box(paint, new(0.26f, 0.16f, 0.40f), 0.02f), new(x, shaftHigh - 0.15f, middle));
             b.Add(ModelKit.Box(paint, new(0.12f, 0.20f, 0.34f), 0.015f), new(x + 0.22f, shaftHigh, middle));
             Pipe(b, Copper, 0.045f, new(x + 0.22f, shaftHigh + 0.10f, middle), new(x + 0.22f, 1.0f, middle));
+            Pipe(b, Copper, 0.050f, new(x + 0.22f, shaftHigh, middle - 0.16f), new(x + 0.22f, shaftHigh, middle - 0.30f), new(x + 0.22f, 1.56f, middle - 0.30f)); // the exhaust
             Handwheel(b, new(x + 0.22f, shaftHigh + 0.26f, middle + 0.13f), AlongZ, 0.075f);
             b.Rod(Steel, new(x + 0.22f, shaftHigh + 0.26f, middle), new(x + 0.22f, shaftHigh + 0.26f, middle + 0.13f), 0.010f, 6);
             foreach (float y in new[] { -0.075f, 0.075f }) b.Add(ModelKit.Box(Steel, new(0.085f, 0.022f, 0.52f), 0.005f), new(x, shaftHigh + y, shaftZ + rod));
@@ -260,7 +262,7 @@ public static partial class SteamProps
             Swing(n, s);
             n.Scale = Vector3.One / governorScale;
         });
-        return model.Gland(new(x, shaftHigh + 0.05f, middle - 0.30f)).Bearing(new(x - 0.17f, shaftHigh, shaftZ), 0.08f, 0.13f);
+        return model.Gland(new(x, shaftHigh + 0.05f, middle - 0.30f)).Bearing(new(x - 0.17f, shaftHigh, shaftZ), 0.08f, 0.13f).Hops(0.075f).Chuffs(new(x + 0.22f, 1.62f, middle - 0.30f));
     }
 
     // ---- water by hand ----

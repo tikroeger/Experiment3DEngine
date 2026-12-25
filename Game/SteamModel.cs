@@ -44,7 +44,7 @@ public sealed class SteamSigns
     /// <summary>How far beyond its proper speed it is, 0 to 1: then the whole engine shakes on its bed, so that one need not look at the governor.</summary>
     public float Racing => Mathf.Clamp((Speed - 0.80f) / 0.20f, 0, 1);
     /// <summary>How the frame of an engine jumps at this moment, in metres for one of the size of a room.</summary>
-    public Vector3 Shake => new Vector3(0.012f, 0.004f, 0.016f) * Knock * SteamModel.Jerk(Turn) + new Vector3(0.010f * Mathf.Cos(Turn), 0.014f * Mathf.Abs(Mathf.Sin(Turn)), 0.018f * Mathf.Sin(Turn)) * Racing;
+    public Vector3 Shake => new Vector3(0.012f, 0.004f, 0.016f) * Knock * SteamModel.Jerk(Turn) + new Vector3(0.010f * Mathf.Cos(Turn), 0.014f * Mathf.Abs(Mathf.Sin(Turn)), 0.018f * Mathf.Sin(Turn)) * Racing * (1 + Racing);
     /// <summary>How starved of air a fire is, 0 to 1: it smokes out of its door.</summary>
     public float Choking => Fire <= 0.02f ? 0 : Mathf.Clamp((0.32f - Air) / 0.22f, 0, 1);
 
@@ -68,6 +68,9 @@ public sealed class SteamSigns
 public sealed partial class SteamModel : Node3D
 {
     private readonly List<Action<SteamSigns, float>> _moves = new();
+    /// <summary>All parts hang on this one, so that the whole machine can hop while it stays where it was put.</summary>
+    private readonly Node3D _frame = new() { Name = "Frame" };
+    private float _hop;
     private readonly List<(Vector3 At, float Phase)> _glands = new();
     private readonly List<(Vector3 At, float Radius)> _stacks = new();
     private float _time, _last, _puffed;
@@ -75,7 +78,8 @@ public sealed partial class SteamModel : Node3D
     /// <summary>A part and how it moves; it gets the signs and a clock in seconds.</summary>
     public SteamModel With(Node3D part, Action<Node3D, SteamSigns, float>? move = null)
     {
-        AddChild(part);
+        if (_frame.GetParent() == null) AddChild(_frame);
+        _frame.AddChild(part);
         if (move != null) _moves.Add((signs, time) => move(part, signs, time));
         return this;
     }
@@ -105,6 +109,11 @@ public sealed partial class SteamModel : Node3D
                     if (Passed(_last, signs.Turn, phase + half * Mathf.Pi))
                         for (int i = 0; i < 1 + (int)(4 * leak); i++)
                             puffs.Add(GlobalTransform * (at + new Vector3(0.10f * (i % 3 - 1), 0.05f * (i % 2), 0)), new Color(0.93f, 0.90f, 0.86f, 0.18f + 0.40f * leak), 0.22f + 0.40f * leak, 0.5f + 0.9f * leak, 0.7f + 0.5f * leak, 0.02f * i);
+        if (_hop > 0) Hop(signs);
+        if (puffs != null && _last != signs.Turn && Passed(_last, signs.Turn, 0.4f))
+            foreach (var at in _chuffs)
+                for (int i = 0; i < 2 + (int)(3 * signs.Racing); i++)
+                    puffs.Add(GlobalTransform * (at + Vector3.Up * 0.10f * i), new Color(0.93f, 0.90f, 0.86f, 0.40f + 0.35f * signs.Racing), 0.18f + 0.05f * i + 0.22f * signs.Racing, 1.0f + 1.6f * signs.Racing, 1.0f + 0.4f * signs.Racing, 0.025f * i);
         _last = signs.Turn;
         if (puffs != null)
         {
@@ -142,6 +151,34 @@ public sealed partial class SteamModel : Node3D
         _joints.Add(new(fault, at, new(0.93f, 0.90f, 0.86f), radius, 1.5f, 1.1f, 0.05f));
         return this;
     }
+
+    /// <summary>
+    /// A small engine that races hops on its bed, now and then and this many metres high: to tremble it would have to shake so much that it looks silly.
+    /// It begins only close to the speed at which things break.
+    /// </summary>
+    public SteamModel Hops(float high)
+    {
+        _hop = high;
+        return this;
+    }
+
+    private void Hop(SteamSigns signs)
+    {
+        float wild = Mathf.Clamp((signs.Racing - 0.5f) * 2, 0, 1), beat = _time / 0.62f, since = Mathf.PosMod(beat, 1) * 0.62f;
+        // Up and down in a quarter of a second, a little higher or lower each time, tipping to one side and then to the other.
+        float up = since < 0.24f ? 4 * since / 0.24f * (1 - since / 0.24f) : 0, own = 0.75f + 0.25f * Mathf.Sin(Mathf.Floor(beat) * 2.4f);
+        _frame.Position = new(0, _hop * wild * own * up, 0);
+        _frame.Rotation = new(0, 0, (Mathf.PosMod(Mathf.Floor(beat), 2) < 1 ? 1 : -1) * 0.5f * _hop * wild * own * up);
+    }
+
+    /// <summary>An open exhaust: a small puff with each turn of the wheel, and thick quick ones when the engine races.</summary>
+    public SteamModel Chuffs(Vector3 at)
+    {
+        _chuffs.Add(at);
+        return this;
+    }
+
+    private readonly List<Vector3> _chuffs = new();
 
     /// <summary>Where the spent steam of a pump goes out, with a puff each time "stroke" begins anew.</summary>
     public SteamModel Exhaust(Vector3 at)

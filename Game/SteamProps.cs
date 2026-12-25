@@ -258,8 +258,9 @@ public static partial class SteamProps
             (n.Position, n.Rotation) = (new Vector3(valveX, ShaftHigh, ShaftZ) + pin, new(lean, 0, 0));
         });
         model.With(Part("EccentricShaft", b => b.Rod(Steel, new(EngineX + 0.05f, 0, 0), new(valveX + 0.06f, 0, 0), 0.05f, 14), new(0, ShaftHigh, ShaftZ)), (n, s, _) => n.Rotation = new(s.Turn, 0, 0));
-        model.With(Governor(), (n, s, _) => Swing(n, s));
-        model.GetNode<Node3D>("Governor").Position = new(GovernorX, 1.68f, GovernorZ);
+        var balls = Governor();
+        model.With(balls, (n, s, _) => Swing(n, s));
+        balls.Position = new(GovernorX, 1.68f, GovernorZ);
         return model.Gland(new(EngineX, ShaftHigh + 0.10f, cylinder - 0.76f)).Gland(new(valveX, ShaftHigh, cylinder - 0.42f), 1.2f)
             .Bearing(new(EngineX - 0.36f, ShaftHigh, ShaftZ), 0.17f, 0.23f);
     }
@@ -445,8 +446,9 @@ public static partial class SteamProps
             {
                 for (int k = 0; k < 7; k++) b.Add(ModelKit.Box(Iron, new(0.022f, 0.13f, 0.03f), 0.004f), new((k - 3) * tube * 0.185f, 0, 0));
             }, new(x, pit, front + 0.045f)));
-            model.With(FireDoor(tube), (n, s, t) => n.Rotation = new(0, -1.9f * Mathf.SmoothStep(0, 1, own == 0 ? s.Door : 0), 0));
-            model.GetChild<Node3D>(model.GetChildCount() - 1).Position = new(x - tube * 0.68f, doorY, front + 0.05f);
+            var door = FireDoor(tube);
+            model.With(door, (n, s, t) => n.Rotation = new(0, -1.9f * Mathf.SmoothStep(0, 1, own == 0 ? s.Door : 0), 0));
+            door.Position = new(x - tube * 0.68f, doorY, front + 0.05f);
         }
         model.With(new OmniLight3D { Name = "FireLight", Position = new(0, tubeY - 0.10f, front + 0.85f), OmniRange = large ? 5.0f : 3.5f, OmniAttenuation = 1.3f, LightSpecular = 0.5f }, (n, s, t) =>
         {
