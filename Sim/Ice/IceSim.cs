@@ -520,7 +520,7 @@ public sealed partial class IceSim
     }
 
     /// <summary>The fill that lies directly on that of a cell, with no floor between them.</summary>
-    private (ushort Mat, byte Amt) LyingOn(Int3 c) => _world.HasFloorIn(c + Int3.Up) ? default : _world.GetFill(c + Int3.Up);
+    private (ushort Mat, byte Amt) LyingOn(Int3 c) => _world.HoldsFillUp(c + Int3.Up) ? default : _world.GetFill(c + Int3.Up);
 
     /// <summary>So many more units of a cell of liquid freeze.</summary>
     private void FreezeOn(long key, Int3 c, ushort liquid, byte amt, int frozen, int units)
@@ -695,7 +695,7 @@ public sealed partial class IceSim
             };
             if (k >= 0 && _world.IsFullSolid(to)) continue;
             if (k == 0 && (_world.HasFloorIn(to) || _world.Blockers != null && _world.Entities.FaceBlocksMovement(to, Axis.Y))) continue;
-            if (k > 0 && _materials.Walled(c, to)) continue;
+            if (k > 0 && _materials.HoldsLiquid(c, to)) continue;
             var (toMat, toAmt) = _world.GetFill(to);
             if (toAmt != 0 && toMat != sheet.Liquid) continue;
             int fits = Math.Min(less, 255 - toAmt);

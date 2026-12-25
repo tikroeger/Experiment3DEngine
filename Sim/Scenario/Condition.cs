@@ -22,7 +22,8 @@ namespace Sim.Scenarios;
 /// <c>status(machine)</c> (a text: 'runs', 'waits', 'blocked', 'broken', 'off', 'idle', 'away'),
 /// <c>stored(machine, good)</c>, and <c>made(good) used(good) built(building)</c> since the world began; <c>trap_is(trap, state)</c>, with
 /// a state of <c>ready acting resting spent disarmed jammed</c>; <c>reading('gauge')</c> is what a
-/// gauge of the networks shows (<see cref="NetworkSim.AddGauge"/>), 0 if there is none; <c>in_sight(watch)</c> says whether
+/// gauge of the networks shows (<see cref="NetworkSim.AddGauge"/>), 0 if there is none; <c>level('sea')</c> is how
+/// high a liquid source stands (<see cref="LiquidSources"/>), in centimetres, 0 if there is none; <c>in_sight(watch)</c> says whether
 /// those who watch for something see it, <c>out_of_sight(watch)</c> for how many seconds nobody has, and
 /// <c>can_see(tag, entity)</c> whether anybody with a tag sees a thing right now; and any test a game registered, as <c>name()</c>
 /// or <c>name('argument')</c>.
@@ -70,7 +71,7 @@ internal sealed class ConditionParser
         "event.name", "event.value", "event.old", "event.text", "agent.id", "agent.team", "agent.name", "agent.traceless",
         "inside", "inside_tagged", "tagged", "count", "agents", "running", "left", "fired", "enabled", "state", "progress",
         "hidden", "offered", "active", "done", "failed", "withdrawn", "met", "cells_left", "cells", "entity_is", "entity_value", "trap_is", "reading",
-        "in_sight", "out_of_sight", "can_see",
+        "in_sight", "out_of_sight", "can_see", "level",
     };
 
     public static bool IsReserved(string name) => Reserved.Contains(name);
@@ -413,6 +414,12 @@ internal sealed class ConditionParser
                 if (args.Count != 1) throw Fail("reading() takes the name of a gauge", at);
                 string gauge = args[0].Text;
                 return new Val(s => (long)s.Sim.GaugeReading(gauge));
+            }
+            case "level":
+            {
+                if (args.Count != 1) throw Fail("level() takes the name of a liquid source", at);
+                string source = args[0].Text;
+                return new Val(s => s.Sim.LiquidsIfAny?.Find(source) is { } l ? (long)Math.Round(l.Metres * 100) : 0L);
             }
             case "met": { string p = One(NameKind.Probe, "probe"); return new Val(s => s.Probes.Find(p)?.Met ?? false); }
             case "cells_left": { string p = One(NameKind.Probe, "probe"); return new Val(s => (long)(s.Probes.Find(p)?.Left ?? 0)); }

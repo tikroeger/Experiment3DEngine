@@ -86,7 +86,7 @@ public sealed class MoverBody
 /// A point of a mover's path: where its origin is when it is there. One with a name is a stop;
 /// one without is only passed through (a corner of the path).
 /// </summary>
-/// <param name="WaitTicks">How long it stays at least, in ticks of simulated time.</param>
+/// <param name="WaitTicks">How long it stays at least, in ticks of simulated time. At least 1 where people may ride and <see cref="MoverSpec.MaxHoldTicks"/> is 0.</param>
 public sealed record MoverPoint(Int3 Cell, string? Stop = null, int WaitTicks = 60)
 {
     public bool IsStop => Stop != null;

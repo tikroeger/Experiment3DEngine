@@ -11,7 +11,8 @@ public sealed record RoomVariant(string Name, Level Prefab);
 ///
 /// Whoever or whatever is in the box is kept safe. Things in it (not those in somebody's hands) are put away with the variant that
 /// goes, where nobody finds them, and are back in their places when it comes back; so are its walls, as they were, with every hole
-/// dug into them. People are in the way, unless they may stay: then everybody has to be able to stand in the new variant
+/// dug into them. What a liquid source has standing there (<see cref="LiquidSources"/>) belongs to the place: it stands in the new variant as well, wherever
+/// that has room for it, and is not put away. People are in the way, unless they may stay: then everybody has to be able to stand in the new variant
 /// where they stand now, or nothing happens.
 ///
 /// It is one change of the world: nobody hears of it while half of it is there, and structure, networks, light and zones follow from it as from any other.
@@ -137,7 +138,8 @@ public sealed class RoomSim
             string before = Current(room);
             var kept = _states.GetValueOrDefault(room)?.Away.GetValueOrDefault(variant);
             int firstNew = World.Entities.NextId;
-            var old = AsItIs(r, things);
+            var sea = _sim.LiquidsIfAny?.StandingIn(r.Box) ?? []; // belongs to the place and not to the room
+            var old = AsItIs(r, things, sea);
             Names? names = null;
             List<Spot> there = [];
             bool stands = false;
@@ -161,10 +163,12 @@ public sealed class RoomSim
                         if (World.Entities.Get(s.Thing) is { } thing) World.Entities.Unplace(thing);
                     names?.PutBack(World);
                     PutBack(World, r, old, id => World.Entities.Get(id));
+                    foreach (var s in sea) World.SetFill(s.Cell, s.Source.Liquid, s.Amount);
                     failed = Reason.NoRoom;
                 }
             }
             if (!stands) return;
+            if (sea.Count > 0) _sim.Liquids.StandAgain(sea);
             if (!_states.TryGetValue(room, out var state)) state = _states[room] = new State();
             state.Away.Remove(variant);
             state.Away[before] = old;
@@ -357,14 +361,16 @@ public sealed class RoomSim
         return gone;
     }
 
-    /// <summary>What there is to keep of the variant that goes. Changes nothing.</summary>
-    private Kept AsItIs(Room r, List<Entity> things)
+    /// <summary>What there is to keep of the variant that goes, without what a liquid source has standing in it. Changes nothing.</summary>
+    private Kept AsItIs(Room r, List<Entity> things, List<LiquidSources.Standing> sea)
     {
         var size = r.Box.Size;
         var cells = new List<(Piece Piece, int Count)>();
+        var wet = sea.Select(s => s.Cell).ToHashSet();
         foreach (var c in Cells(r.Box.Min, size))
         {
             var piece = new Piece(CellKind.At(World, c), World.GetFace(c, Axis.X), World.GetFace(c, Axis.Z));
+            if (wet.Contains(c)) piece = piece with { Kind = piece.Kind with { FillMat = MaterialTable.Air, FillAmt = 0 } };
             if (cells.Count > 0 && cells[^1].Piece == piece) cells[^1] = (piece, cells[^1].Count + 1);
             else cells.Add((piece, 1));
         }
