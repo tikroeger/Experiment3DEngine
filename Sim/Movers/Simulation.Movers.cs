@@ -111,7 +111,7 @@ public sealed partial class Simulation
         var standing = StandingOf(agent);
         if (goals.RemoveAll(c => c != standing.Start && IsOccupied(c, agent)) > 0 && goals.Count == 0) return Reason.Occupied;
         var reached = goals.Contains(standing.Start) ? standing.Start
-            : TurnSearch(standing.Start, int.MaxValue, goals.FindAll(c => Nav.IsStandable(World, c, wadeBonus: agent.WadeBonus)) is { Count: > 0 } some ? some : new List<Int3> { standing.Start }, agent.WadeBonus, agent).Reached;
+            : TurnSearch(standing.Start, int.MaxValue, goals.FindAll(c => Nav.IsStandable(World, c, wadeBonus: agent.WadeBonus, mover: agent)) is { Count: > 0 } some ? some : new List<Int3> { standing.Start }, agent.WadeBonus, agent).Reached;
         if (reached is { } there && goals.Contains(there))
         {
             if (there == standing.Start)

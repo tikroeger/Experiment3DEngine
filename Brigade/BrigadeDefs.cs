@@ -15,7 +15,7 @@ public static class BrigadeKeys
 /// <summary>
 /// What the houses are built of and what stands in them. The pace of a fire is here and nowhere
 /// else: how soon something catches, how long it lasts, how much it smokes. The numbers were found by
-/// letting houses burn without anybody in them, see section 31 of DESIGN.md.
+/// letting houses burn without anybody in them, see section 33 of DESIGN.md.
 /// </summary>
 public static class BrigadeDefs
 {

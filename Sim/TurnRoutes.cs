@@ -83,7 +83,7 @@ public sealed class TurnRoutes
     {
         (_sim, Start, _wadeBonus, Agent) = (sim, start, wadeBonus, mover);
         _ways = mover == null ? null : sim.World.WayCost;
-        if (!Nav.IsStandable(sim.World, start, ignoreFill: true)) return;
+        if (mover?.Spirit == null && !Nav.IsStandable(sim.World, start, ignoreFill: true)) return;
         _reached[_count++] = new Reached { Cell = start, From = -1 };
         _open.Enqueue(0, 0);
     }
@@ -128,7 +128,7 @@ public sealed class TurnRoutes
     }
 
     /// <summary>No route ends there, so there is no need to search the whole level for one. (The start may be snowed in deeper.)</summary>
-    private bool CannotStand(Int3 goal) => goal != Start && !Nav.IsStandable(_sim.World, goal, wadeBonus: _wadeBonus);
+    private bool CannotStand(Int3 goal) => goal != Start && !Nav.IsStandable(_sim.World, goal, wadeBonus: _wadeBonus, mover: Agent);
 
     private bool Exhausted => _open.Count == 0 || _settled >= MaxCells;
 
@@ -364,7 +364,7 @@ public sealed partial class Simulation
             }
             double tx = cells[i].X + 0.5, ty = Nav.FeetHeight(World, cells[i]), tz = cells[i].Z + 0.5;
             double dx = tx - x, dy = ty - y, dz = tz - z;
-            seconds += Math.Sqrt(dx * dx + dy * dy + dz * dz) * Nav.MoveCost(World, cells[i]) / agent.Speed;
+            seconds += Math.Sqrt(dx * dx + dy * dy + dz * dz) * Nav.MoveCost(World, cells[i], agent) / agent.Speed;
             (x, y, z) = (tx, ty, tz);
         }
         return seconds;

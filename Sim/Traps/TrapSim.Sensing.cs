@@ -208,7 +208,7 @@ public sealed partial class TrapSim
             for (int i = 0; i < agents.Count; i++)
             {
                 var agent = agents[i];
-                if (!agent.Present) continue;
+                if (!agent.Present || !agent.LeavesTraces) continue;
                 Feel(agent, agent.Cell, head: false);
                 Feel(agent, agent.Cell + Int3.Up, head: true);
             }

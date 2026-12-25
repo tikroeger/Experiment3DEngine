@@ -56,15 +56,19 @@ public static partial class Nav
 
     /// <summary><see cref="CanStep"/>, or a leap for somebody who can (<see cref="Agent.Leap"/>).</summary>
     internal static bool CanGo(World w, Int3 a, Int3 b, int wadeBonus, Agent mover) =>
-        IsLeap(a, b) ? mover.Leap != null && CanLeap(w, a, b, wadeBonus: wadeBonus) : CanStep(w, a, b, wadeBonus: wadeBonus, mover: mover);
+        IsLeap(a, b) ? mover.Leap != null && CanLeap(w, a, b, wadeBonus: wadeBonus, mover: mover) : CanStep(w, a, b, wadeBonus: wadeBonus, mover: mover);
 
     /// <summary>
     /// Can one leap from a cell to one two cells further, straight on, over what is between? The body has to pass above it, with no
     /// wall and nothing shut or standing in the way; what is below does not matter. Up or down as far as two steps of a stair go.
     /// The room above the head is that at half way; where the ends differ in height, a head may brush an edge by some centimetres on the arc.
+    ///
+    /// One with a body of its own (<see cref="AgentBody"/>) leaps where people can, but neither to nor over what it does not go into
+    /// (<see cref="Bars"/>). One that floats does not leap: nothing there is a gap to it.
     /// </summary>
-    public static bool CanLeap(World w, Int3 a, Int3 b, bool ignoreFill = false, int wadeBonus = 0)
+    public static bool CanLeap(World w, Int3 a, Int3 b, bool ignoreFill = false, int wadeBonus = 0, Agent? mover = null)
     {
+        if (mover?.OffTheGround == true) return false;
         if (!IsLeap(a, b) || !IsStandable(w, a, ignoreFill: true) || !IsStandable(w, b, ignoreFill, wadeBonus)) return false;
         if (!ignoreFill && w.GetFill(a).Amt > MostFillToLeap) return false;
         float from = FeetHeight(w, a), to = FeetHeight(w, b);
@@ -74,7 +78,19 @@ public static partial class Nav
         var lower = from <= to ? a : b;
         for (int y = lower.Y + 1; y <= high; y++)
             if (!BodyFits(w, lower with { Y = y })) return false;
-        return PassesOver(w, a, over, from, to, ignoreFill) && PassesInto(w, over, b, over.Y, high);
+        return PassesOver(w, a, over, from, to, ignoreFill) && PassesInto(w, over, b, over.Y, high)
+            && !Bars(w, a, b, over, from, to, mover);
+    }
+
+    /// <summary>Is there something on a leap that keeps this body from it: what stops it, where it ends, between, or on a threshold; light, or what it is bound to?</summary>
+    internal static bool Bars(World w, Int3 a, Int3 b, Int3 over, float from, float to, Agent? mover)
+    {
+        if (mover?.Spirit is not { } s) return false;
+        int high = (int)MathF.Floor((from + to) / 2 + 1.99f);
+        if (s.BarredFrom(w, b) || s.BarredFrom(w, over) || s.Refuses(a, b) || s.Refuses(a, over)) return true;
+        for (int y = over.Y; y < high; y++) // (each looks at two levels)
+            if (s.BarredBetween(w, a with { Y = y }, over with { Y = y }) || s.BarredBetween(w, over with { Y = y }, b with { Y = y })) return true;
+        return false;
     }
 
     /// <summary>The cell between the ends of a leap, on the level the feet are on half way, and the highest level the body reaches into there.</summary>
@@ -159,7 +175,7 @@ public sealed partial class Simulation
         leap = leap with { Seconds = leap.Seconds + TickSeconds };
         double t = leap.Progress;
         float feet = Nav.FeetHeight(World, target);
-        if (t < 0.5 && !Nav.PassesOver(World, leap.From, leap.Over, (float)leap.FromY, feet))
+        if (t < 0.5 && (!Nav.PassesOver(World, leap.From, leap.Over, (float)leap.FromY, feet) || Nav.Bars(World, leap.From, leap.To, leap.Over, (float)leap.FromY, feet, agent)))
         {
             agent.InLeap = null;
             TurnBack(agent);

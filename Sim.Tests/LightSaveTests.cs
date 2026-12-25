@@ -39,6 +39,29 @@ public class LightSaveTests
         return levels;
     }
 
+    /// <summary>A handler of the game that was there before the simulation and its map still hears of a load after them.</summary>
+    [Fact]
+    public void WhoAsksForLightInTheNewsOfALoadGetsThatOfTheFile()
+    {
+        var w = Walled();
+        Simulation? sim = null;
+        var heard = new List<List<byte>>();
+        w.Entities.Reset += () => heard.Add(Levels(sim!));
+        sim = NewSim(w);
+        sim.Lights.Ambient = 12;
+        w.Reloaded += () => sim.Lights.Ambient = 12; // (that of the file, and lights that are not lamps, come after the things)
+        w.Entities.SpawnOnFace("lamp", LampCell, Axis.X);
+        var before = Levels(sim);
+        byte[] file = Saved(w);
+        for (int y = 1; y < 4; y++) w.SetSolid(LampCell with { X = LampCell.X + 1, Y = y }, w.Materials.Id("stone"));
+        w.Entities.SpawnOnFace("lamp", new(WallX, 2, 3), Axis.X);
+        Assert.NotEqual(before, Levels(sim));
+        WorldSerializer.LoadInto(w, new MemoryStream(file));
+        Assert.Equal(2, heard.Count);
+        Assert.Equal(before, heard[1]);
+        Assert.Equal(before, Levels(sim));
+    }
+
     [Fact]
     public void TheAmbientLevelAndAGamesOwnLightsComeBackUnderTheSameIds()
     {

@@ -185,7 +185,7 @@ internal sealed class ScenarioReader(Scenario s)
         using (doc)
         {
             var root = doc.RootElement;
-            if (!IsObject(root, "the description", "clock", "flags", "counters", "texts", "probes", "timers", "stages", "objectives", "autoResolve", "traps", "triggers"))
+            if (!IsObject(root, "the description", "clock", "flags", "counters", "texts", "probes", "watches", "timers", "stages", "objectives", "autoResolve", "traps", "triggers"))
                 throw new ScenarioDataException(_errors);
 
             // Names first.
@@ -194,6 +194,7 @@ internal sealed class ScenarioReader(Scenario s)
             ReadValues(root, "counters", StateKind.Counter, values);
             ReadValues(root, "texts", StateKind.Text, values);
             Declare(root, "probes", NameKind.Probe, "probe");
+            DeclareWatches(root);
             Declare(root, "timers", NameKind.Timer, "timer");
             Declare(root, "stages", NameKind.Stage, "stage");
             Declare(root, "objectives", NameKind.Objective, "objective");
@@ -204,6 +205,8 @@ internal sealed class ScenarioReader(Scenario s)
             var clock = ReadClock(root);
             var probes = new List<Probe>();
             foreach (var (e, where) in Items(root, "probes")) if (ReadProbe(e, where) is { } p) probes.Add(p);
+            var watches = new List<SightWatchDef>();
+            foreach (var (e, where) in Items(root, "watches")) if (ReadWatch(e, where) is { } w) watches.Add(w);
             var timers = new List<ScenarioTimer>();
             foreach (var (e, where) in Items(root, "timers")) if (ReadTimer(e, where, clock.DaySeconds) is { } t) timers.Add(t);
             var stages = new List<Stage>();
@@ -218,6 +221,7 @@ internal sealed class ScenarioReader(Scenario s)
                 if (ScenarioTraps.Read(e, where, s.Sim.World, Err) is not { } trap) continue;
                 // (One that is there already stays as it is, see Scenario.PutOwnTraps.)
                 if (s.Sim.TrapNamed(trap.Name) == null && TrapText.Clash(trap, traps.Concat(s.Sim.TrapsIfAny?.All.Select(t => t.Def) ?? [])) is { } clash) Err(where, clash);
+                if (s.Sim.TrapNamed(trap.Name) == null && TrapSim.TakesFromMover(s.Sim, trap) is { } taken) Err(where, taken);
                 traps.Add(trap);
             }
             bool? autoResolve = Bool(root, "autoResolve", "the description");
@@ -244,6 +248,7 @@ internal sealed class ScenarioReader(Scenario s)
                 else s.State.DefineText(name, text);
             }
             foreach (var p in probes) s.Probes.Add(p);
+            foreach (var w in watches) s.Sim.Sight.WatchForRules(w, s.LoadPending);
             foreach (var t in timers) s.Timers.Add(t);
             foreach (var st in stages) s.Objectives.AddStage(st);
             foreach (var o in objectives) s.Objectives.AddChecked(o);
@@ -355,6 +360,66 @@ internal sealed class ScenarioReader(Scenario s)
         if (material != null && !s.Sim.World.Materials.TryId(material, out _)) Err($"{where}.material", $"unknown material '{material}'");
         if (string.IsNullOrEmpty(name) || zone == null || test == null) return null;
         return new Probe(name, zone, test) { Material = material, Limit = limit };
+    }
+
+    /// <summary>
+    /// A watch may be there already: a file that was loaded before the rules were read has brought it.
+    /// Otherwise a second one of a name would quietly replace the first.
+    /// </summary>
+    private void DeclareWatches(JsonElement root)
+    {
+        foreach (var (e, where) in Items(root, "watches"))
+        {
+            if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("name", out var n) || n.ValueKind != JsonValueKind.String) continue;
+            string name = n.GetString()!;
+            if (name.Length == 0) continue;
+            if (!s.LoadPending && s.Sim.SightIfAny?.Find(name) != null || !_scope.Add(NameKind.Watch, name)) Err(where, $"there is already a watch named '{name}'");
+        }
+    }
+
+    /// <summary>{"name": "doll", "by": "party", "thing": "doll", "after": "2s"}: who looks (a tag or a list of them) at what.</summary>
+    private SightWatchDef? ReadWatch(JsonElement e, string where)
+    {
+        if (!IsObject(e, where, "name", "by", "thing", "zone", "tagged", "cell", "after", "neverSeenCounts")) return null;
+        string? name = Str(e, "name", where, required: true);
+        var by = new List<string>();
+        if (!e.TryGetProperty("by", out var who)) Err(where, "'by' is missing: a tag of those who look, or a list of tags");
+        else if (who.ValueKind == JsonValueKind.String) by.Add(who.GetString()!);
+        else if (who.ValueKind == JsonValueKind.Array && who.GetArrayLength() > 0 && who.EnumerateArray().All(x => x.ValueKind == JsonValueKind.String))
+            by.AddRange(who.EnumerateArray().Select(x => x.GetString()!));
+        else Err(where, "'by' must be a tag of those who look, or a list of tags");
+
+        SightTarget? of = null;
+        int targets = 0;
+        foreach (var (key, kind) in new[] { ("thing", SightTargetKind.Named), ("zone", SightTargetKind.Zone), ("tagged", SightTargetKind.Tagged) })
+        {
+            if (!e.TryGetProperty(key, out _)) continue;
+            targets++;
+            if (Str(e, key, where) is not { } text) return null;
+            if (Scenario.NameProblem(text, key) is { } bad) { Err(where, bad); return null; }
+            if (kind == SightTargetKind.Zone && !Names.Has(NameKind.Zone, text)) { Err($"{where}.zone", $"unknown zone '{text}'"); return null; }
+            of = SightTarget.Named(kind, text);
+        }
+        if (e.TryGetProperty("cell", out var cell))
+        {
+            targets++;
+            var at = new int[3];
+            if (cell.ValueKind != JsonValueKind.Array || cell.GetArrayLength() != 3
+                || !Enumerable.Range(0, 3).All(i => cell[i].ValueKind == JsonValueKind.Number && cell[i].TryGetInt32(out at[i])))
+            {
+                Err(where, "'cell' must be three whole numbers, such as [4, 1, 7]");
+                return null;
+            }
+            of = new Int3(at[0], at[1], at[2]);
+        }
+        if (targets != 1) { Err(where, "needs one of 'thing', 'zone', 'tagged' and 'cell': what is to be seen"); return null; }
+        long after = Duration(e, "after", where) ?? 0;
+        foreach (string tag in by)
+            if (Scenario.NameProblem(tag, "tag") is { } bad) { Err(where, bad); return null; }
+        if (name == null || of == null || by.Count == 0) return null;
+        var def = new SightWatchDef(name, Viewers.Tagged(by.ToArray()), of.Value) { After = after, NeverSeenCounts = Bool(e, "neverSeenCounts", where) ?? false };
+        if (SightSim.Problem(def) is { } problem) { Err(where, problem); return null; }
+        return def;
     }
 
     private ScenarioTimer? ReadTimer(JsonElement e, string where, long daySeconds)
@@ -475,7 +540,7 @@ internal sealed class ScenarioReader(Scenario s)
         ("enter", ScenarioEventKind.RegionEnter), ("leave", ScenarioEventKind.RegionLeave), ("timer", ScenarioEventKind.Timer),
         ("event", ScenarioEventKind.Game), ("flag", ScenarioEventKind.Flag), ("counter", ScenarioEventKind.Counter),
         ("text", ScenarioEventKind.Text), ("tag", ScenarioEventKind.Tag), ("mode", ScenarioEventKind.Mode),
-        ("objective", ScenarioEventKind.Objective), ("stage", ScenarioEventKind.Stage), ("probe", ScenarioEventKind.Probe), ("progress", ScenarioEventKind.Progress),
+        ("objective", ScenarioEventKind.Objective), ("stage", ScenarioEventKind.Stage), ("probe", ScenarioEventKind.Probe), ("sight", ScenarioEventKind.Seen), ("progress", ScenarioEventKind.Progress),
         ("outcome", ScenarioEventKind.Outcome), ("turn", ScenarioEventKind.TurnStart), ("round", ScenarioEventKind.RoundStart),
         ("day", ScenarioEventKind.Day), ("entity", ScenarioEventKind.Entity), ("trap", ScenarioEventKind.Trap),
     };
@@ -552,7 +617,7 @@ internal sealed class ScenarioReader(Scenario s)
         }
         if (name != null && TriggerSource.NameKindOf(kind) is { } nameKind && !Names.Has(nameKind, name))
         {
-            Err(where, $"unknown {f.Key switch { "enter" or "leave" => "zone", var k => k }} '{name}'");
+            Err(where, $"unknown {f.Key switch { "enter" or "leave" => "zone", "sight" => "watch", var k => k }} '{name}'");
             return null;
         }
 
@@ -563,7 +628,7 @@ internal sealed class ScenarioReader(Scenario s)
         {
             tests++;
             test = ValueTest.Becomes;
-            if (kind == ScenarioEventKind.Flag && becomes.ValueKind is JsonValueKind.True or JsonValueKind.False) number = becomes.GetBoolean() ? 1 : 0;
+            if (kind is ScenarioEventKind.Flag or ScenarioEventKind.Seen && becomes.ValueKind is JsonValueKind.True or JsonValueKind.False) number = becomes.GetBoolean() ? 1 : 0;
             else if (kind is ScenarioEventKind.Counter or ScenarioEventKind.Probe or ScenarioEventKind.Progress && becomes.ValueKind == JsonValueKind.Number && becomes.TryGetInt64(out long n)) number = n;
             else if (kind == ScenarioEventKind.Objective && becomes.ValueKind == JsonValueKind.String && ParseState(becomes.GetString()!) is { } state) number = (long)state;
             else if (kind == ScenarioEventKind.Entity && becomes.ValueKind is JsonValueKind.True or JsonValueKind.False) number = becomes.GetBoolean() ? 1 : 0;
@@ -576,6 +641,7 @@ internal sealed class ScenarioReader(Scenario s)
                 Err(where, kind switch
                 {
                     ScenarioEventKind.Flag => "'becomes' of a flag is true or false",
+                    ScenarioEventKind.Seen => "'becomes' of a watch is true (seen) or false (out of sight)",
                     ScenarioEventKind.Counter or ScenarioEventKind.Probe or ScenarioEventKind.Progress => "'becomes' of a counter or probe is a whole number",
                     ScenarioEventKind.Objective => "'becomes' of an objective is one of hidden, offered, active, done, failed, withdrawn",
                     ScenarioEventKind.Entity => "'becomes' of an entity's state is true, false or a whole number; of its placement one of none, cells, face, held, contained",
@@ -599,7 +665,7 @@ internal sealed class ScenarioReader(Scenario s)
     }
 
     private static readonly string[] ActionKeys =
-        { "set", "add", "start", "stop", "pause", "resume", "raise", "enable", "disable", "objective", "progress", "stage", "tag", "untag", "call", "win", "lose", "entity", "trap" };
+        { "set", "add", "start", "stop", "pause", "resume", "raise", "enable", "disable", "objective", "progress", "stage", "tag", "untag", "call", "win", "lose", "entity", "trap", "move", "lamps", "level" };
 
     private TriggerAction? ReadAction(JsonElement e, string where)
     {
@@ -615,7 +681,7 @@ internal sealed class ScenarioReader(Scenario s)
         string[] extra = verb switch
         {
             "set" => ["to"], "add" or "progress" => ["by"], "start" => ["after"], "raise" => ["value", "text"],
-            "objective" => ["state"], "call" => ["arg"], "entity" => ["state", "to", "toggle"], "trap" => ["order"], _ => [],
+            "objective" => ["state"], "call" => ["arg"], "entity" => ["state", "to", "toggle"], "trap" => ["order"], "move" => ["to"], "lamps" => ["play", "from", "apart"], "level" => ["to", "over"], _ => [],
         };
         if (!IsObject(e, where, [verb, .. extra])) return null;
         if (Str(e, verb, where, required: true) is not { } target) return null;
@@ -674,6 +740,18 @@ internal sealed class ScenarioReader(Scenario s)
                 return null;
             }
             case "trap": return Str(e, "order", where, required: true) is { } order ? TriggerAction.Trap(target, order) : null;
+            case "move":
+                // {"move": "doll", "to": "nursery"}
+                if (Str(e, "to", where, required: true) is not { } marker) return null;
+                return TriggerAction.MoveEntity(target, marker);
+            case "lamps":
+                // {"lamps": "corridor_lamp", "play": "dying", "from": "stairs", "apart": "0.4s"}
+                if (Str(e, "play", where, required: true) is not { } play) return null;
+                return TriggerAction.PlayLights(target, play, Str(e, "from", where), Duration(e, "apart", where) ?? 0);
+            case "level":
+                // {"level": "sea", "to": 400, "over": "90s"}, in centimetres
+                if (!e.TryGetProperty("to", out _)) { Err(where, "'to' is missing: how high, in centimetres?"); return null; }
+                return Int(e, "to", where) is { } height ? TriggerAction.MoveLevel(target, height, Duration(e, "over", where) ?? 0) : null;
             case "win": return TriggerAction.Win(target);
             default: return TriggerAction.Lose(target);
         }
@@ -710,6 +788,28 @@ internal static class ScenarioWriter
                 w.WriteString("test", p.Test);
                 if (p.Limit != 0) w.WriteNumber("limit", p.Limit);
                 if (p.Material != null) w.WriteString("material", p.Material);
+            });
+            // (Those of the rules. What a game watches by itself it states itself.)
+            List("watches", s.Sim.SightIfAny?.OfRules ?? [], x =>
+            {
+                w.WriteString("name", x.Name);
+                if (x.By.Tags.Count == 1) w.WriteString("by", x.By.Tags[0]);
+                else
+                {
+                    w.WriteStartArray("by");
+                    foreach (string tag in x.By.Tags) w.WriteStringValue(tag);
+                    w.WriteEndArray();
+                }
+                var of = x.Of;
+                if (of.Kind == SightTargetKind.Cell)
+                {
+                    w.WriteStartArray("cell");
+                    w.WriteNumberValue(of.Cell.X); w.WriteNumberValue(of.Cell.Y); w.WriteNumberValue(of.Cell.Z);
+                    w.WriteEndArray();
+                }
+                else w.WriteString(of.Kind switch { SightTargetKind.Zone => "zone", SightTargetKind.Tagged => "tagged", _ => "thing" }, of.Name);
+                if (x.After > 0) w.WriteString("after", ScenarioClock.FormatDuration(x.After));
+                if (x.NeverSeenCounts) w.WriteBoolean("neverSeenCounts", true);
             });
             List("timers", s.Timers.All, t =>
             {
@@ -834,7 +934,7 @@ internal static class ScenarioWriter
         w.WriteString(key, value);
         switch (on.Test)
         {
-            case ValueTest.Becomes when on.Kind == ScenarioEventKind.Flag: w.WriteBoolean("becomes", on.Value != 0); break;
+            case ValueTest.Becomes when on.Kind is ScenarioEventKind.Flag or ScenarioEventKind.Seen: w.WriteBoolean("becomes", on.Value != 0); break;
             case ValueTest.Becomes when on.Kind == ScenarioEventKind.Objective: w.WriteString("becomes", ObjectiveSet.StateName((ObjectiveState)on.Value)); break;
             case ValueTest.Becomes when on.Kind == ScenarioEventKind.Trap: w.WriteString("becomes", Scenario.NewsName((TrapNewsKind)on.Value)); break;
             case ValueTest.Becomes: w.WriteNumber("becomes", on.Value); break;
@@ -901,6 +1001,21 @@ internal static class ScenarioWriter
             case ActionKind.Trap:
                 w.WriteString("trap", a.Target);
                 w.WriteString("order", a.Text);
+                break;
+            case ActionKind.MoveEntity:
+                w.WriteString("move", a.Target);
+                w.WriteString("to", a.Text);
+                break;
+            case ActionKind.PlayLights:
+                w.WriteString("lamps", a.Target);
+                w.WriteString("play", a.Text);
+                if (a.Key != null) w.WriteString("from", a.Key);
+                if (a.Value > 0) w.WriteString("apart", ScenarioClock.FormatDuration(a.Value));
+                break;
+            case ActionKind.MoveLevel:
+                w.WriteString("level", a.Target);
+                w.WriteNumber("to", a.Value);
+                if (a.Over != 0) w.WriteString("over", ScenarioClock.FormatDuration(a.Over));
                 break;
             case ActionKind.Win: w.WriteString("win", a.Text ?? ""); break;
             case ActionKind.Lose: w.WriteString("lose", a.Text ?? ""); break;

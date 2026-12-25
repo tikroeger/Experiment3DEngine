@@ -226,8 +226,8 @@ public class TrapSlideTests
 
     /// <summary>A wall of two blocks standing free, with pictures on its four sides: they go along, but for the one ahead, which comes down.</summary>
     [Theory]
-    [InlineData("0,2,0", 4), InlineData("0,0,4", 3), InlineData("0,0,-3", 3), InlineData("4,0,0", 3), InlineData("-2,0,0", 3)]
-    public void What_hangs_on_a_wall_goes_with_it(string by, int along)
+    [InlineData("0,2,0"), InlineData("0,0,4"), InlineData("0,0,-3"), InlineData("4,0,0"), InlineData("-2,0,0")]
+    public void What_hangs_on_a_wall_goes_with_it(string by)
     {
         var w = TrapTests.Room();
         w.SetSolidBox(new(5, 1, 5), new(5, 2, 5), w.Materials.Id("wood"));
@@ -254,14 +254,58 @@ public class TrapSlideTests
         Run(sim, 100);
         Run(other, 100);
         Assert.Equal(MoverTestWorld.Save(sim), MoverTestWorld.Save(other));
-        Assert.Equal(along, pictures.Count(p => p.Placement == EntityPlacement.Face));
-        for (int i = 0; i < 4; i++)
-            if (pictures[i].Placement == EntityPlacement.Face) Assert.Equal(places[i].Cell + way, pictures[i].Cell);
-            else Assert.Equal((EntityPlacement.Cells, 1), (pictures[i].Placement, pictures[i].Cell.Y));
+        for (int i = 0; i < 4; i++) Assert.Equal((EntityPlacement.Face, places[i].Cell + way), (pictures[i].Placement, pictures[i].Cell));
         Assert.Equal((EntityPlacement.Face, new Int3(9, 2, 9)), (stays.Placement, stays.Cell));
         Run(sim, 300);
-        for (int i = 0; i < 4; i++)
-            if (pictures[i].Placement == EntityPlacement.Face) Assert.Equal(places[i].Cell, pictures[i].Cell);
+        for (int i = 0; i < 4; i++) Assert.Equal((EntityPlacement.Face, places[i].Cell), (pictures[i].Placement, pictures[i].Cell));
+    }
+
+    [Theory]
+    [InlineData("1,0,0", FaceSide.Positive), InlineData("4,0,0", FaceSide.Positive), InlineData("-1,0,0", FaceSide.Negative), InlineData("-3,0,0", FaceSide.Negative)]
+    public void A_picture_on_the_side_that_goes_first_does_not_keep_a_wall_from_closing(string by, FaceSide side)
+    {
+        var w = TrapTests.Room();
+        ushort stone = w.Materials.Id("stone");
+        var way = TrapText.ReadTrap(Head + $"slide wall 5,1,5..5,2,5 by={by}\nend", default).Do[0].By;
+        // What it closes against, and no room beside its way.
+        int end = 5 + way.X + Math.Sign(way.X);
+        w.SetSolidBox(new(end, 1, 4), new(end, 3, 6), stone);
+        foreach (int z in new[] { 4, 6 }) w.SetSolidBox(new(Math.Min(5, end), 1, z), new(Math.Max(5, end), 3, z), stone);
+        w.SetSolidBox(new(5, 1, 5), new(5, 2, 5), w.Materials.Id("wood"));
+        var sim = new Simulation(w);
+        var picture = sim.Entities.Create("painting");
+        var at = new Int3(side == FaceSide.Positive ? 6 : 5, 2, 5);
+        Assert.True(sim.Entities.PlaceOnFace(picture, at, Axis.X, side));
+
+        var trap = Add(sim, $"slide wall 5,1,5..5,2,5 by={by} speed=2\nwait 5s\nmove wall home", "trap t\n");
+        sim.Traps.SetOff(trap);
+        Run(sim, 20);
+        var other = MoverTestWorld.Load(MoverTestWorld.Save(sim), () => TrapTests.Room(1));
+        Run(sim, 220);
+        Run(other, 220);
+        Assert.Equal(MoverTestWorld.Save(sim), MoverTestWorld.Save(other));
+        var mover = sim.Movers.Find("wall")!;
+        Assert.True(mover.InGrid && mover.BlockedBy == null, $"{mover.BlockedBy}");
+        Assert.Equal(new Int3(5, 1, 5) + way, mover.Origin);
+        Assert.Equal((EntityPlacement.Face, at + way), (picture.Placement, picture.Cell));
+        Run(sim, 300);
+        Assert.Equal(new Int3(5, 1, 5), mover.Origin);
+        Assert.Equal((EntityPlacement.Face, at), (picture.Placement, picture.Cell));
+    }
+
+    [Fact]
+    public void What_juts_out_ahead_of_a_wall_is_let_go()
+    {
+        var w = TrapTests.Room();
+        w.SetSolidBox(new(5, 1, 5), new(5, 2, 5), w.Materials.Id("wood"));
+        w.SetSolidBox(new(8, 1, 6), new(8, 2, 6), w.Materials.Id("stone")); // the wall gets past it, a banner twice as wide does not
+        var sim = new Simulation(w);
+        var banner = sim.Entities.Create("banner");
+        Assert.True(sim.Entities.PlaceOnFace(banner, new(6, 2, 5), Axis.X, FaceSide.Positive));
+        sim.Traps.SetOff(Add(sim, "slide wall 5,1,5..5,2,5 by=4,0,0 speed=4"));
+        Run(sim, 120);
+        Assert.Equal(new Int3(9, 1, 5), sim.Movers.Find("wall")!.Origin);
+        Assert.Equal((EntityPlacement.Cells, 1), (banner.Placement, banner.Cell.Y));
     }
 
     [Fact]
@@ -290,6 +334,108 @@ public class TrapSlideTests
             """{ "traps": [ { "name": "three", "do": ["slide x 6,1,6 by=4,0,0"] } ] }"""));
         Assert.Contains("trap 'three' and trap 'one'", scenario.Message);
         Assert.Equal(2, sim.Traps.Count);
+    }
+
+    /// <summary>A cabin of thin walls, 2 x 2 x 2, open to the west, that goes up from 4,1,4.</summary>
+    private static Mover AddCabin(World w, Simulation sim)
+    {
+        ushort wood = w.Materials.Id("wood");
+        var body = MoverBody.Cabin(new(2, 2, 2), wood, wood, new[] { new FaceRef(new(0, 0, 0), Axis.X), new FaceRef(new(0, 1, 0), Axis.X) });
+        return sim.Movers.Add(new MoverSpec("cabin", body, new MoverPoint[] { new(new(4, 1, 4), "down"), new(new(4, 6, 4), "up") }) { Speed = 5000 })!;
+    }
+
+    private const string OfCabin = "slide wall 5,1,4..5,2,5 by=3,0,0 side=e";
+
+    [Fact]
+    public void A_wall_of_a_cabin_or_a_block_of_a_lift_is_not_slid_and_the_trap_refused()
+    {
+        var w = TrapTests.Room();
+        var sim = new Simulation(w);
+        var cabin = AddCabin(w, sim);
+        sim.Movers.Add(new MoverSpec("block", new MoverBody(new[] { new MoverCell(default, w.Materials.Id("stone")) }), new MoverPoint[] { new(new(9, 1, 9), "a"), new(new(9, 3, 9), "b") }));
+        var logic = new Sim.Scenarios.Scenario(sim);
+        foreach (var (line, name) in new[] { (OfCabin, "cabin"), ("slide x 8,1,9..9,1,9 by=0,1,0", "block") })
+        {
+            var e = Assert.Throws<ArgumentException>(() => Add(sim, line));
+            Assert.Contains("trap 't'", e.Message);
+            Assert.Contains($"the mover '{name}'", e.Message);
+            var scenario = Assert.Throws<Sim.Scenarios.ScenarioDataException>(() => logic.LoadJson($$"""{ "traps": [ { "name": "t", "do": ["{{line}}"] } ] }"""));
+            Assert.Contains($"the mover '{name}'", scenario.Message);
+        }
+        Assert.Equal(0, sim.Traps.Count);
+
+        // The blocks beside it, and the cells of its walls without a side, are not its own.
+        Add(sim, "slide x 5,1,4..5,2,5 by=3,0,0");
+        // With a trap that is there already nothing is wrong, wherever the cabin stands.
+        sim.Movers.GoTo(cabin, "up");
+        MoverTestWorld.Until(sim, () => cabin.InGrid && cabin.Origin.Y == 6);
+        var trap = Add(sim, OfCabin, "trap u\n");
+        sim.Movers.GoTo(cabin, "down");
+        MoverTestWorld.Until(sim, () => cabin.InGrid && cabin.Origin.Y == 1);
+        Assert.Same(trap, sim.Traps.Put(trap.Def));
+
+        // It goes off while the cabin is there: that keeps its wall, and there is not one too many.
+        int faces = Faces(w);
+        sim.Traps.SetOff(trap);
+        Run(sim, 5);
+        Assert.Null(sim.Movers.Find("wall"));
+        sim.Movers.GoTo(cabin, "up");
+        MoverTestWorld.Until(sim, () => cabin.InGrid && cabin.Origin.Y == 6);
+        Assert.Equal(faces, Faces(w));
+        Assert.DoesNotContain(Enumerable.Range(0, cabin.Body.Faces.Count), cabin.FaceBroken);
+    }
+
+    private static int Faces(World w) => new Box3(new(0, 1, 0), new(Size - 1, 9, Size - 1)).Cells().Sum(c => new[] { Axis.X, Axis.Y, Axis.Z }.Count(a => w.GetFace(c, a) != MaterialTable.Air));
+
+    [Fact]
+    public void A_wall_of_a_level_that_takes_from_a_cabin_is_told_with_its_line()
+    {
+        var level = LevelReader.Read($"level 1\nsize 12 12 12\ntrap one\n  {OfCabin}\nend\n",
+            new LevelReadOptions { Materials = MaterialTables.CreateFlammable(), NewWorld = m => new World(m, TrapTests.Defs()) });
+        var sim = new Simulation(level.World);
+        AddCabin(level.World, sim);
+        var e = Assert.Throws<InvalidOperationException>(() => LevelTraps.Set(level, sim));
+        Assert.Contains("trap 'one' (line 3)", e.Message);
+        Assert.Contains("the mover 'cabin'", e.Message);
+        Assert.Null(sim.TrapNamed("one"));
+    }
+
+    [Fact]
+    public void A_wall_of_the_building_slides_away_from_a_cabin_that_stands_against_it()
+    {
+        var w = TrapTests.Room();
+        foreach (var c in new Box3(new(6, 1, 4), new(6, 2, 5)).Cells()) w.SetFace(c, Axis.X, w.Materials.Id("stone"));
+        var sim = new Simulation(w);
+        var cabin = AddCabin(w, sim);
+        sim.Traps.SetOff(Add(sim, OfCabin + " speed=4"));
+        Run(sim, 90);
+        Assert.Equal(new Int3(8, 1, 4), sim.Movers.Find("wall")!.Origin);
+        Assert.Equal(w.Materials.Id("stone"), w.GetFace(new(9, 1, 4), Axis.X));
+        Assert.DoesNotContain(Enumerable.Range(0, cabin.Body.Faces.Count), cabin.FaceBroken);
+    }
+
+    [Theory]
+    [InlineData("3,1,3..3,2,4", 1), InlineData("3,1,4..3,2,5", 2)]
+    public void Of_two_names_for_the_same_cells_the_first_has_them(string cells, int movers)
+    {
+        var w = TrapTests.Room();
+        w.SetSolidBox(new(3, 1, 3), new(3, 2, 5), w.Materials.Id("stone"));
+        var sim = new Simulation(w);
+        var x = Add(sim, "slide x 3,1,3..3,2,4 by=4,0,0 speed=4", "trap x\n");
+        var y = Add(sim, $"slide y {cells} by=2,0,0 speed=4", "trap y\n");
+        int blocks = Blocks();
+        sim.Traps.SetOff(x);
+        sim.Traps.SetOff(y);
+        Run(sim, 2);
+        var other = MoverTestWorld.Load(MoverTestWorld.Save(sim), () => TrapTests.Room(1));
+        Run(sim, 120);
+        Run(other, 120);
+        Assert.Equal(MoverTestWorld.Save(sim), MoverTestWorld.Save(other));
+        Assert.Equal(movers, sim.Movers.All.Count());
+        Assert.All(sim.Movers.All, m => Assert.DoesNotContain(Enumerable.Range(0, m.Body.Cells.Count), m.CellBroken));
+        Assert.Equal((4, blocks), (sim.Movers.Find("x")!.Body.Cells.Count, Blocks()));
+
+        int Blocks() => new Box3(new(0, 1, 0), new(Size - 1, 6, Size - 1)).Cells().Count(c => w.GetSolid(c) != MaterialTable.Air);
     }
 
     [Theory]
