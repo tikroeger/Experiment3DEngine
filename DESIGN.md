@@ -781,6 +781,7 @@ The parts:
 
 | Part | Entries |
 |---|---|
+| `forces`, `nerves`, `kinds` | what forces, profiles of nerves and kinds of agents there are (section 31, "As data") |
 | `clock` | `rate` (clock seconds per simulated second: a whole number, or `"4/3"`), `dayLength`, `day`, `time` |
 | `flags`, `counters`, `texts` | name → starting value |
 | `probes` | `name`, `zone`, `test`, `limit`, `material` |
@@ -1105,7 +1106,7 @@ What houses need in which something is wrong. All of it is general: the engine k
 
 A watch has `by` (a tag or a list of them) and one of `thing`, `zone`, `tagged`, `cell`. Conditions: `in_sight(watch)`, `out_of_sight(watch)` in seconds, `can_see(tag, thing)` right now. The action `move` puts a thing into the cell of a marker, turned as the marker says; without room nothing happens. The place it goes to is not looked at: watch it as well if that matters. `{ "move": "doll", "along": "doll_way" }` puts it one point further along a route each time, so one rule is enough for a doll that is nearer whenever one looks again; at the end it stays, unless the route has `loop=true`.
 
-A watch tells that nobody has seen the thing for as long as `after` also if nobody ever has: a doll that is to wait until it has been met needs a second rule, `"on": { "sight": "doll", "becomes": true }`, that enables the first.
+A watch tells that nobody has seen the thing for as long as `after` also if nobody ever has. With `"onceSeen": true` (`SightWatchDef.OnceSeen`) it says nothing before the thing was seen for the first time: a doll that waits until it has been met.
 
 ### Living light (`Simulation.LightPlays`)
 
@@ -1175,17 +1176,53 @@ A room is a box of the level with several variants, each a level fragment of the
 room corridor 6,1,4 short=corridor_short long=corridor_long
 ```
 ```json
-{ "name": "shift", "on": { "timer": "shift" }, "do": [ { "room": "corridor", "becomes": "long", "unseenBy": "visitors" } ] },
-{ "name": "shifted", "on": { "room": "corridor", "becomes": "long" }, "do": [ { "stop": "shift" } ] }
+{ "room": "corridor", "becomes": "long", "unseenBy": "visitors", "waits": true }
+{ "room": "corridor", "callOff": true }
 ```
 
-The action takes `unseenBy` (a tag) and `withPeople`, and does nothing while somebody is in the way; whoever wants it to happen as soon as it can lets a timer try again, as here. The source `room` tells that it has happened, the condition `room_is(corridor, long)` which variant is there. Things put away with a variant are still found by their name, so what two variants share a name for (`music_door`) is reached by the actions that go to all of a name.
+The action takes `unseenBy` (a tag) and `withPeople`, and without `waits` does nothing while somebody is in the way. The source `room` tells that it has happened, the condition `room_is(corridor, long)` which variant is there. Things put away with a variant are still found by their name, so what two variants share a name for (`music_door`) is reached by the actions that go to all of a name.
+
+**As soon as nobody looks.** `Rooms.ExchangeWhenPossible(…)`, or `waits`, does it now or as soon as nothing keeps it from it: it is tried every six ticks of simulated time, and once a second if it was the copy of the place that said no. `Rooms.WaitsFor(room)` says what for, `CallOff` ends it, and it is in the save. The last word counts: a room waits for one variant at a time, and any other exchange of it ends the waiting.
+
+### As data (`Simulation.Kinds`)
+
+Forces, nerves and kinds of agents are sections of a scenario file, checked like the rest of it, with the place of every fault, and written back by `ToJson`:
+
+```json
+"forces": [ { "name": "unrest", "lifts": 5, "reach": 9 } ],
+"nerves": [ { "name": "visitor",
+    "sources": [ { "cause": "dark", "level": 50, "perSecond": 2 }, { "cause": "hears", "level": 3, "shock": 10, "again": "5s" } ],
+    "reactions": [ { "name": "shaken", "from": 30, "until": 15, "tag": "shaken" } ] } ],
+"kinds": [
+  { "name": "visitor", "tags": [ "visitors" ], "nerves": "visitor", "stats": { "fearfulness": 1 }, "carrySlots": 4 },
+  { "name": "ghost", "team": "the dead", "tags": [ "ghost" ],
+    "body": { "things": true, "floats": true, "stoppedBy": [ "salt" ], "seen": [ { "maxLight": 60 } ], "tie": { "zone": "haunted" } },
+    "behaviours": [ "idle", { "name": "stalk", "people": "visitors", "near": 3, "far": 6 } ] } ]
+```
+
+**The words are those of the code**: every public init property of a behaviour, a body, a tie, a circumstance of being seen and of the senses is a setting, in lower case at the beginning, and what is left out is as in code. Units are people's: metres a second, points with up to three decimals, degrees (`fovDegrees`), a direction as in a level, a cell as `[4, 1, 7]` or the name of a marker. A tie names a `zone` or a `thing`.
+
+**Kinds.** An `AgentKind` is what somebody is given on coming into being: team, tags, body, behaviours, senses, nerves, stats, hands, action points. `Kinds.Spawn("ghost", cell)` brings one, `Kinds.Spawn(level)` all whom the level lists (after `LevelEntities.Spawn`, for what they are tied to):
+
+```level
+object visitor 3,1,8 facing=e name=wren fearfulness=0.7
+object ghost 15,1,10
+object guard 2,1,2 route=@rounds
+```
+
+`name`, `tie` (another zone or thing), `route`, `post` and the stats of the kind can be its own.
+
+**What only code can do** is reached by a name: `Kinds.RegisterBehaviour("night_watch", () => new StayWhile { Needed = … })`; a file may use it and change its simple settings.
+
+**What there has to be before the file is read**: `EnableNpcs` for behaviours, a `RulesKit` for stats, `Nerves` for nerves. The file does not make them, because their seeds and settings are the game's; it says so if one is missing. The first toolkit and the first nerves of a simulation are the ones meant.
+
+**Saves** have the agents as they are, with their bodies, minds and nerves, not the kinds: read again before or after a load, a changed file counts for those who come later, and for how nerves react.
 
 ### A house written as an author would
 
-`Sim.Tests/Houses`: one evening for two visitors, as a level, its rules and the little code that has no data form. A doll is nearer each time, the lamps of the corridor die one after the other, a door slams, the corridor is longer on the way back, and its new door is not the one with the salt on the threshold, so the ghost follows them out. A bot walks through it (`EveningHouseTests`), saved and loaded every few ticks, to the same evening byte for byte.
+`Sim.Tests/Houses`: one evening for two visitors, as a level and its rules; in code are only the types of things and the one action of the game's own. A doll is nearer each time, the lamps of the corridor die one after the other, a door slams, the corridor is longer on the way back, and its new door is not the one with the salt on the threshold, so the ghost follows them out. A bot walks through it (`EveningHouseTests`) with ten seeds, in real time and in turns, and saved and loaded every few ticks, to the same evening byte for byte.
 
-Cost (`HauntingTimingTests`, debug build): forty things carried 0.07 ms a step, nerves for twenty people 0.03 ms, an exchange of a corridor of 108 cells 1.2 ms, of a hall of 10,000 cells 32 ms: small places can change at any time, a big one is a hitch.
+Cost (`HauntingTimingTests`, debug build): forty things carried 0.07 ms a step, nerves for twenty people 0.03 ms, an exchange of a corridor of 108 cells 1 ms, of a hall of 10,000 cells 18 ms when a variant comes back and somewhat more the first time: small places can change at any time, a big one is a hitch.
 
 ### What a view reads
 
@@ -1195,4 +1232,4 @@ After a load as well: `Forces.All` with `Offset` (between two cells) and `Shakes
 
 A dark cell is not seen by people although NPCs, by default, still make out a tenth: a doll that moves when the light fails is what this is for. Zones are looked at cell by cell from the nearest box on, up to the range of sight, which is dear for big ones that nobody sees; watch the doorway instead. Reflections are not counted by `NpcBrain.WatchedCells` and `NoticeabilityAt(cell, who)`. Ambient light and lights a game adds itself do not play. Views do not draw any of it yet.
 
-What forces there are, what bodies ghosts have and what frightens whom is written in code, not in files. Forces do not turn things over or push people. A door does not know that somebody stands in it when a force shuts it, as with anybody else who shuts it. Heat, gas and ice in an exchanged room are not put away: they go on from what the new cells make of them.
+Types of things and plays of light are written in code, not in files, and no rule brings somebody of a kind into being. Tags are known to scenario logic: a game that asks for them after a load without ever having used `sim.Scenario` is told that nobody has any. Forces do not turn things over or push people. A door does not know that somebody stands in it when a force shuts it, as with anybody else who shuts it. Heat, gas and ice in an exchanged room are not put away: they go on from what the new cells make of them.
