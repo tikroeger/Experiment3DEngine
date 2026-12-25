@@ -139,6 +139,11 @@ public sealed partial class ListenMain
         _menu.Pause();
         await Frames(5);
         Check(_sounds.Hall.Paused, "the machines run on under the menu");
+        await Click("Settings");
+        await Shot("settings");
+        var last = GetTree().Root.FindChildren("*", "Button", owned: false).Cast<Button>().Last(b => b.Text == "Back" && b.IsVisibleInTree());
+        Check(GetViewportRect().Encloses(last.GetGlobalRect()), $"the settings do not fit: Back is at {last.GetGlobalRect()}");
+        await Click("Back");
         await Click("Go on");
         Check(!_sounds.Hall.Paused, "the machines stay silent after the menu");
     }

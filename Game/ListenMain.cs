@@ -92,8 +92,8 @@ public sealed partial class ListenMain : Control
     /// <summary>What a machine or a condition is called.</summary>
     private static string Title(string name) => name switch
     {
-        "" => "Healthy", "steam_pump" => "Steam pump", "steam_engine" => "Steam engine",
-        _ => SoundStage.Bank.Conditions.TryGetValue(name, out var c) ? c.Title : name.Replace('_', ' ').Capitalize(),
+        "" => "Healthy",
+        _ => SoundStage.Bank.Conditions.TryGetValue(name, out var c) ? c.Title : char.ToUpperInvariant(name[0]) + name[1..].Replace('_', ' '),
     };
 
     // ---- pages ----

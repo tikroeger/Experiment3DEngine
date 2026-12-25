@@ -15,7 +15,9 @@ public static class SoundBuses
     private static bool _made;
 
     /// <summary>Loudness 0 to 5 as the player sets it, in dB. 0 is off.</summary>
-    private static readonly float[] Steps = { -80, -26, -18, -11, -5, 0 };
+    private static readonly float[] Steps = { -80, -24, -16, -9, -4, 0 };
+    /// <summary>The voices leave room for ten machines at once; alone, one would be too soft. The limiter behind them takes what is too much.</summary>
+    private const float Lift = 5;
 
     public static void Make()
     {
@@ -48,16 +50,16 @@ public static class SoundBuses
     public static void Apply()
     {
         if (!_made) return;
-        void Set(StringName name, int step)
+        void Set(StringName name, int step, float lift = 0)
         {
             int bus = AudioServer.GetBusIndex(name);
-            AudioServer.SetBusVolumeDb(bus, Steps[step]);
+            AudioServer.SetBusVolumeDb(bus, Steps[step] + lift);
             AudioServer.SetBusMute(bus, step == 0);
         }
         Set("Master", UiSettings.LoudAll);
-        Set(Names[(int)SoundBus.Machines], UiSettings.LoudMachines);
-        Set(Names[(int)SoundBus.Alarms], UiSettings.LoudMachines);
-        Set(Names[(int)SoundBus.Ambience], UiSettings.LoudMachines);
+        Set(Names[(int)SoundBus.Machines], UiSettings.LoudMachines, Lift);
+        Set(Names[(int)SoundBus.Alarms], UiSettings.LoudMachines, Lift);
+        Set(Names[(int)SoundBus.Ambience], UiSettings.LoudMachines, Lift);
         Set(Names[(int)SoundBus.Music], UiSettings.LoudMusic);
     }
 
