@@ -143,6 +143,7 @@ public sealed partial class Builder
     private bool Finish(BuildSite site, News news)
     {
         if (!_known.TryGetValue(site.Item.Def, out var k)) return false;
+        _ = Nets; // somebody may finish a plan before the networks have had their first step after a load
         Reason why;
         if (site.TakesDown)
         {
