@@ -110,6 +110,18 @@
 
     // Every time nobody looks, his chair is nearer to hers.
     { "name": "chair", "on": { "sight": "chair", "becomes": false }, "if": "seen_table", "do": [ { "move": "other_chair", "along": "chair_way" } ] },
+    { "name": "chair_noticed", "on": { "sight": "chair", "becomes": true }, "if": "chair_nearer()", "once": true,
+      "do": [ { "call": "say", "arg": "@other_chair Did one of you move that chair? It stood farther off." } ] },
+    { "name": "chair_again", "on": { "sight": "chair", "becomes": true }, "if": "chair_beside()", "once": true,
+      "do": [ { "raise": "look_at", "text": "other_chair" }, { "call": "say", "arg": "@other_chair Two chairs side by side at the fire. I suppose they always sat like that." } ] },
+
+    // What the flames say, so that one learns to read them.
+    { "name": "flame", "on": { "event": "trembles" }, "if": "not book_read", "once": true,
+      "do": [ { "call": "say", "arg": "Look at my flame. It has gone quite small, and there is no draught." } ] },
+    { "name": "flame_known", "on": { "event": "trembles" }, "if": "book_read and not key_left", "once": true,
+      "do": [ { "call": "say", "arg": "My flame goes small. He must be right beside me. Where is that mirror?" } ] },
+    { "name": "lamp_out", "on": { "event": "lamp_out" }, "once": true,
+      "do": [ { "call": "say", "arg": "There goes the lamp, all by itself. One of us could light it again." } ] },
 
     // ---- the fourth door ----
     // It is there when everybody has looked away, waits until it has been seen, and is gone when everybody has looked away again.

@@ -46,6 +46,10 @@ public sealed partial class HauntGame
         story.RegisterCondition("played", (_, _, _) => Find(HauntDefs.Piano)?.Get("played").AsBool == true);
         story.RegisterCondition("fourth_coat", (_, _, _) => Find(HauntDefs.CoatStand)?.Get(HauntKeys.Coats).AsNumber >= 4);
         story.RegisterCondition("page_turned", (_, _, _) => Find(HauntDefs.Piano)?.Get(HauntKeys.Turned).AsBool == true);
+        // His chair, on its way to hers.
+        int Between() => Find("other_chair") is { } his && Find("her_chair") is { } hers ? Math.Abs(his.Cell.X - hers.Cell.X) + Math.Abs(his.Cell.Z - hers.Cell.Z) : 99;
+        story.RegisterCondition("chair_nearer", (_, _, _) => Between() <= 3);
+        story.RegisterCondition("chair_beside", (_, _, _) => Between() <= 2);
         story.RegisterCondition("key_taken", (_, _, _) => Visitors.Any(v => Has(v, HauntDefs.RoomKey)));
         story.EventRaised += e =>
         {

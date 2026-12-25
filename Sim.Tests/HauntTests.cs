@@ -54,6 +54,27 @@ public class HauntTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void WhatTheHouseDoesIsNoticedOnce()
+    {
+        var game = new HauntGame();
+        Tell(game);
+        var said = new List<string>();
+        game.Said += (_, text) => said.Add(text);
+        Play(game, new HauntBot(), 45); // he is there, and the book is read
+        // They walk about, all together, and see what has become of the house in the meantime.
+        Int3[] ways = [new(8, 1, 5), new(23, 1, 7), new(15, 1, 10), new(23, 1, 13), new(20, 1, 6), new(12, 1, 7)];
+        for (int i = 0; i < 40 && !game.Over; i++)
+        {
+            foreach (var (who, n) in game.Visitors.Select((v, n) => (v, n)).ToArray())
+                if (!game.IsPanicked(who)) game.Sim.OrderMove(who, ways[i % ways.Length] + new Int3(0, 0, n == 1 ? 1 : 0));
+            for (int t = 0; t < 600 && !game.Over; t++) game.Step();
+        }
+        foreach (string words in new[] { "Did one of you move that chair?", "Two chairs side by side", "There goes the lamp" })
+            Assert.Single(said, s => s.Contains(words));
+        Assert.Contains(said, s => s.Contains("flame", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void TheNightCanBePlayedTurnByTurn_AndSavedInTheMiddle()
     {
         var game = new HauntGame();

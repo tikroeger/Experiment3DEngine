@@ -173,7 +173,11 @@ public sealed partial class HauntGame
         }
         // A lamp that has gone out is out: the play only says how it looks on the way.
         foreach (var lamp in _wallLamps ??= World.Entities.All.Where(e => e.Def.Name == "lamp").ToArray())
-            if (lamp.IsOn && lamp.Get(StateKeys.Play).AsText == Guttering && Sim.LightPlays.ShareOf(lamp) == 0) lamp.Set(StateKeys.On, false);
+            if (lamp.IsOn && lamp.Get(StateKeys.Play).AsText == Guttering && Sim.LightPlays.ShareOf(lamp) == 0)
+            {
+                lamp.Set(StateKeys.On, false);
+                if (Sim.Sight.WhoSees(Three, lamp) is { } witness) Story.Raise("lamp_out", witness);
+            }
     }
 
     private Entity[]? _wallLamps;
@@ -181,7 +185,9 @@ public sealed partial class HauntGame
     private void Tremble(Agent who, Entity lamp)
     {
         string play = Lodger is { } he && Math.Abs(he.Y - who.Y) < 2 && Math.Max(Math.Abs(he.X - who.X), Math.Abs(he.Z - who.Z)) <= Felt ? "failing" : "";
-        if (lamp.Get(StateKeys.Play).AsText != play) lamp.Set(StateKeys.Play, play);
+        if (lamp.Get(StateKeys.Play).AsText == play) return;
+        lamp.Set(StateKeys.Play, play);
+        if (play != "") Story.Raise("trembles", who);
     }
 
     private void RunToTheFire(Agent who)
