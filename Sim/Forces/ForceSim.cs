@@ -384,6 +384,7 @@ public sealed class ForceSim
         var hold = _holds[thing.Id] = New(force, source, thing);
         hold.Shakes = had?.Shakes ?? 0;
         hold.Lifted = true;
+        if (thing.Def.Rolls != null) _sim.Rolling.Taken(thing);
         Note(ForceNewsKind.Lifted, hold);
         return hold;
     }

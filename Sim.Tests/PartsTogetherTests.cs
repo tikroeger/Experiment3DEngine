@@ -410,6 +410,80 @@ public class PartsTogetherTests(ITestOutputHelper output)
         Assert.Equal(9, sim.Machines.CountOf(to, ore));
     }
 
+    // ---- forces and rooms, with machines and boulders ----
+
+    /// <summary>A poltergeist carries a firebox across the room and stops a boulder: the node goes along with its machine, and nothing is moved by two at once.</summary>
+    [Fact]
+    public void AForceCarriesAMachineAndTakesARollingBoulder()
+    {
+        static void Rules(Simulation s) => s.Forces.Register(new Force("unrest") { Lifts = 10_000, Reach = 30 });
+        var sim = Start(Works());
+        sim.Falls.Enabled = true;
+        Rules(sim);
+        var hearth = Put(sim, "hearth", new(4, 1, 4));
+        var boulder = Put(sim, "boulder", new(4, 1, 10));
+        sim.Step();
+        var m = sim.Machines.Of(hearth)!;
+        (m.Node!.Name, m.Node.Opening) = ("fire", 400);
+        Assert.Equal(Reason.None, sim.Forces.Carry("unrest", new Int3(8, 1, 8), hearth, new(9, 2, 6)));
+        Assert.True(sim.Rolling.Push(boulder, new(1, 0, 0), 4000));
+        Run(sim, 40);
+        Assert.NotNull(sim.Rolling.Of(boulder));
+        var taken = sim.Forces.Lift("unrest", new Int3(8, 1, 8), boulder, 2);
+        Assert.Equal(Reason.None, taken);
+        Run(sim, 5);
+        Assert.Equal((false, true), (sim.Rolling.Of(boulder) != null, sim.Forces.Of(boulder) != null));
+        Assert.False(sim.Rolling.Push(boulder, new(1, 0, 0), 4000));
+        var other = Start(Works(empty: true));
+        Rules(other);
+        WorldSerializer.LoadInto(other.World, new MemoryStream(Save(sim)));
+        foreach (var s in new[] { sim, other })
+        {
+            Run(s, 600);
+            var h = s.Entities.Get(hearth.Id)!;
+            var node = s.Machines.Of(h)!.Node!;
+            Assert.Equal((new Int3(9, 2, 6), h.Cell, "fire", 400), (h.Cell, node.Cell, node.Name, node.Opening));
+            Assert.True(s.Forces.Drop(h));
+            Assert.Null(s.Rolling.Of(s.Entities.Get(boulder.Id)!)); // it hangs where it was taken to
+            Run(s, 240);
+            // Dropped it flies, and what flies is torn off its pipes: a new node, with nothing set.
+            Assert.Equal((new Int3(9, 1, 6), h.Cell), (h.Cell, Assert.Single(s.Networks.Nodes).Cell));
+        }
+        Assert.Equal(Save(sim), Save(other));
+    }
+
+    /// <summary>A box of ore and a firebox stand in a room that is exchanged: away with it, and back with all they held.</summary>
+    [Fact]
+    public void MachinesGoAwayWithTheirRoomAndComeBack()
+    {
+        const string bare = "level 1\nsize 4 3 4\nlegend\n# = solid stone\nend\nbox # 0,0,0..3,0,3\n";
+        static void Rules(Simulation s) => s.Rooms.Define("den", new(4, 0, 4), "one",
+            [new RoomVariant("one", LevelReader.Read(bare)), new RoomVariant("two", LevelReader.Read(bare + "wall brick 2,1,0..2,2,3 w\n"))]);
+        var sim = Start(Works());
+        Rules(sim);
+        var ore = sim.World.EntityDefs["ore"];
+        var (box, hearth) = (Put(sim, "box", new(5, 1, 5)), Put(sim, "hearth", new(6, 1, 6)));
+        sim.Machines.Put(box, ore, 17);
+        sim.Step();
+        Assert.Equal(Reason.None, sim.Rooms.Exchange("den", "two"));
+        Run(sim, 12);
+        Assert.Equal((MachineStatus.Away, MachineStatus.Away), (sim.Machines.Of(box)!.Status, sim.Machines.Of(hearth)!.Status));
+        Assert.Empty(sim.Networks.Nodes);
+        var other = Start(Works(empty: true));
+        Rules(other);
+        WorldSerializer.LoadInto(other.World, new MemoryStream(Save(sim)));
+        foreach (var s in new[] { sim, other })
+        {
+            Run(s, 12);
+            Assert.Equal(17, s.Machines.Held(s.World.EntityDefs["ore"]));
+            Assert.Equal(Reason.None, s.Rooms.Exchange("den", "one"));
+            Run(s, 12);
+            Assert.Equal(17, s.Machines.CountOf(s.Entities.Get(box.Id)!, s.World.EntityDefs["ore"]));
+            Assert.Equal(s.Machines.Of(s.Entities.Get(hearth.Id)!)!.Node, Assert.Single(s.Networks.Nodes));
+        }
+        Assert.Equal(Save(sim), Save(other));
+    }
+
     // ---- all of it at once ----
 
     /// <summary>What a game does at every start, and what it lets people do.</summary>
