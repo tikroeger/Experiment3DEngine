@@ -57,12 +57,15 @@ public sealed partial class Simulation
         return outX >= outZ ? new Int3(dx >= 0 ? 1 : -1, 0, 0) : new Int3(0, 0, dz >= 0 ? 1 : -1);
     }
 
+    private int SpeedOfPush(Agent agent, Entity thing) =>
+        PushSpeed != null ? World.Ask(PushSpeed, agent, thing) : UsualPushSpeed(World.Entities.WeightOf(thing));
+
     private Reason WhyNotPush(Agent agent, Entity thing)
     {
         if (thing.Def.Rolls == null) return Reason.Refused;
-        return Rolling.WhyNotPush(thing, PushDirection(agent, thing), PushSpeed?.Invoke(agent, thing) ?? UsualPushSpeed(World.Entities.WeightOf(thing)));
+        return Rolling.WhyNotPush(thing, PushDirection(agent, thing), SpeedOfPush(agent, thing));
     }
 
     private void PushAway(Agent agent, Entity thing) =>
-        Rolling.Push(thing, PushDirection(agent, thing), Math.Max(100, PushSpeed?.Invoke(agent, thing) ?? UsualPushSpeed(World.Entities.WeightOf(thing))), agent);
+        Rolling.Push(thing, PushDirection(agent, thing), Math.Max(100, SpeedOfPush(agent, thing)), agent);
 }
