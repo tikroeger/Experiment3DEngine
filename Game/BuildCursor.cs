@@ -21,7 +21,8 @@ public enum BuildTool : byte
 /// everything a <see cref="Builder"/> knows. It decides nothing itself: <see cref="Builder.Check(BuildOrder)"/> says whether something
 /// fits, <see cref="Builder.Connections"/> where its pipes go. The scene calls <see cref="Point"/> in every frame and passes on clicks and keys.
 ///
-/// Where the mouse points is a cell on the surface it meets: the ground, the top of a machine, the side of a boiler. With <see cref="Raise"/> it stays on one level,
+/// Where the mouse points is a cell on the surface it meets: the ground, the top of a machine, the side of a boiler. What belongs on something (<see cref="BuildDef.SitsOn"/>)
+/// goes there if that is near, and something large that does not fit is shifted a little (<see cref="Settle"/>). With <see cref="Raise"/> it stays on one level,
 /// for pipes in the air; then nothing that stands in between is in the way.
 /// </summary>
 public sealed partial class BuildCursor : Node3D
@@ -194,6 +195,67 @@ public sealed partial class BuildCursor : Node3D
         return _pointer.Cell;
     }
 
+    /// <summary>How far from the mouse, as one sees it, a place may be that something with <see cref="BuildDef.OnlyThere"/> goes to by itself, in metres.</summary>
+    private const float Near = 1.75f;
+
+    private object? _settledFor;
+    private long _settledAt;
+    private Int3 _settled;
+
+    /// <summary>
+    /// The cell that is meant by pointing at one with this in hand. What belongs on something goes on top of that, if that is what is pointed at, or if it is near and the thing is of no use
+    /// elsewhere: the surface of a pond and not its bed. What is larger than a cell and does not fit as it is held goes where it does and still covers the cell pointed at.
+    /// </summary>
+    private Int3 Settle(BuildDef def, Int3 cell)
+    {
+        var size = _sim.Building.SizeOf(def.Name, Quarters);
+        if (def.Form != BuildForm.Stands || def.SitsOn.Count == 0 && size.X == 1 && size.Z == 1) return cell;
+        var spot = Mathf.Abs(_pointer.Along.Y) < 0.001f ? _pointer.From : _pointer.From + _pointer.Along * ((cell.Y - _pointer.From.Y) / _pointer.Along.Y);
+        var under = _things.Pick(_pointer.From, _pointer.Along);
+        var key = (def.Name, cell, Quarters, Level, under?.Id, Mathf.FloorToInt(spot.X * 2), Mathf.FloorToInt(spot.Z * 2));
+        if (key.Equals(_settledFor) && _sim.Tick - _settledAt is >= 0 and < 20) return _settled;
+        (_settledFor, _settledAt) = (key, _sim.Tick);
+
+        var hold = Hold(def.Name, Quarters);
+        var places = Seats(def, cell, size, under);
+        bool seated = places.Count > 0;
+        places.Add(cell - hold);
+        if (!def.OnlyThere)
+            places.AddRange(Enumerable.Range(0, size.X * size.Z).Select(i => cell - new Int3(i % size.X, 0, i / size.X)).Where(p => p != cell - hold).OrderBy(p => Off(p, size)));
+        foreach (var place in places)
+            if (_sim.Building.Check(new BuildOrder(new BuildItem(def.Name, place, Quarters)) { Player = Player }).Why[0].IsNone) return _settled = place + hold;
+        // Nothing fits: then it is told what is wrong with the place it belongs in.
+        return _settled = seated ? places[0] + hold : cell;
+    }
+
+    /// <summary>The places around a cell that something belongs in, nearest to the mouse first; those that cover one machine before those between two.</summary>
+    private List<Int3> Seats(BuildDef def, Int3 cell, Int3 size, Entity? under)
+    {
+        var found = new List<(Int3 Place, int On, float Off)>();
+        if (def.SitsOn.Count == 0) return new();
+        for (int y = Level ?? cell.Y - 2; y <= (Level ?? cell.Y + 3); y++)
+        for (int x = cell.X - 3; x <= cell.X + 3; x++)
+        for (int z = cell.Z - 3; z <= cell.Z + 3; z++)
+        {
+            var place = new Int3(x, y, z);
+            float off = Off(place, size);
+            var on = new HashSet<int>();
+            for (int i = 0; i < size.X * size.Z; i++)
+                foreach (var e in _sim.Entities.At(place + new Int3(i % size.X, -1, i / size.X))) on.Add(e.Id);
+            bool covers = y == cell.Y && cell.X >= x && cell.X < x + size.X && cell.Z >= z && cell.Z < z + size.Z;
+            if (!covers && !(under != null && on.Contains(under.Id)) && !(def.OnlyThere && off < Near)) continue;
+            if (_sim.Building.Sits(def.Name, place, Quarters)) found.Add((place, Math.Max(1, on.Count), off));
+        }
+        return found.OrderBy(f => f.On).ThenBy(f => f.Off).Take(12).Select(f => f.Place).ToList();
+    }
+
+    /// <summary>How far the middle of a place is from where the mouse points, as one sees it.</summary>
+    private float Off(Int3 place, Int3 size)
+    {
+        var to = new Vector3(place.X + size.X / 2f, place.Y, place.Z + size.Z / 2f) - _pointer.From;
+        return (to - _pointer.Along * to.Dot(_pointer.Along)).Length();
+    }
+
     // ---- every frame ----
 
     /// <summary>Looks where the mouse is and shows what a click would do there. <paramref name="idle"/>: the mouse is over something else.</summary>
@@ -235,6 +297,7 @@ public sealed partial class BuildCursor : Node3D
         if (_sim.Machines.DefOf(def.Thing)?.Reads != null && !_turnedByHand && !_sim.Building.Connections(def.Name, cell, Quarters).Any(c => c.Joined))
             for (int r = 0; r < 4; r++) // a gauge turns by itself to what there is to read
                 if (_sim.Building.Connections(def.Name, cell, r).Any(c => c.Joined)) { Quarters = r; break; }
+        Cell = cell = Settle(def, cell);
 
         IReadOnlyList<BuildItem> items;
         string? cannot = null;
@@ -243,7 +306,7 @@ public sealed partial class BuildCursor : Node3D
         {
             items = Array.Empty<BuildItem>();
             try { items = Items(def, start, cell); }
-            catch (ArgumentException) { cannot = def.Form == BuildForm.Belt ? "too steep: a slope needs a cell for each metre" : "too long"; }
+            catch (ArgumentException) { cannot = def.Form == BuildForm.Belt ? "too steep: a slope needs a cell for each metre" : "too long: lay it in two pieces"; }
         }
         else items = new[] { new BuildItem(def.Name, cell - Hold(def.Name, Quarters), Quarters) };
 
@@ -262,7 +325,7 @@ public sealed partial class BuildCursor : Node3D
         string size = fresh > 1 ? $"{fresh} x {TitleOf(def.Name)}" : TitleOf(def.Name);
         Text = $"[b]{size}[/b]" + (Check is { } c ? "  " + Price(c.Cost.Count > 0 ? c.Cost : def.Cost.Select(g => g with { Count = g.Count * items.Count }).ToArray()) : "");
         if (cannot != null) Text += "\n" + Tint(Bad, cannot);
-        else if (Check is { Ok: false } not) Text += "\n" + Tint(Bad, not.First == BuildReason.NoSpace && InTheWay(_goesOn ? items.Skip(1) : items) is { } there ? $"{there} is there already" : Why(not));
+        else if (Check is { Ok: false } not) Text += "\n" + Tint(Bad, Refusal(not) is var why ? char.ToUpperInvariant(why[0]) + why[1..] : "");
         else if (items.Count == 0) Text += "\n" + Tint(new(0.7f, 0.72f, 0.78f), "point at where it goes");
         else if (Loose(items) is { } loose) Text += "\n" + Tint(new(1f, 0.82f, 0.40f), loose);
         if (Level is { } level) Text += "\n" + Tint(new(0.7f, 0.72f, 0.78f), $"level {level}");
@@ -285,11 +348,13 @@ public sealed partial class BuildCursor : Node3D
         return there ? list.Skip(1).ToArray() : list;
     }
 
-    /// <summary>What stands where these would go, if it is something that was built.</summary>
-    private string? InTheWay(IEnumerable<BuildItem> items)
+    /// <summary>What stands where something of an order cannot go for lack of room, if it was built.</summary>
+    public string? InTheWay(BuildCheck check)
     {
-        foreach (var item in items)
+        for (int i = 0; i < check.Items.Count; i++)
         {
+            if (check.Why[i] != BuildReason.NoSpace && check.Why[i] != BuildReason.EntityInTheWay) continue;
+            var item = check.Items[i];
             var size = _sim.Building.SizeOf(item.Def, item.Rotation);
             for (int x = 0; x < size.X; x++)
             for (int y = 0; y < size.Y; y++)
@@ -384,7 +449,7 @@ public sealed partial class BuildCursor : Node3D
                 }
                 if (Check is not { } check) return true;
                 var done = _sim.Building.Build(new BuildOrder(check.Items) { Player = Player, GoesOn = _goesOn });
-                if (!done.Ok) Said?.Invoke($"{TitleOf(def.Name)}: {Why(done)}.");
+                if (!done.Ok) Said?.Invoke($"{TitleOf(def.Name)}: {Refusal(done)}.");
                 else if (_from != null) _from = cell; // and on from there
                 _shown = null;
                 return true;
@@ -444,13 +509,35 @@ public sealed partial class BuildCursor : Node3D
     private static string Tint(Color color, string text) => $"[color=#{new Color(color, 1).Lightened(0.15f).ToHtml(false)}]{text}[/color]";
     private static string Price(IReadOnlyList<GoodsAmount> cost) => string.Join(", ", cost.Select(c => $"{c.Count} {c.Good}"));
 
-    public static string Why(BuildCheck check) => check.First == BuildReason.TooExpensive && check.Missing.Count > 0 ? $"{Price(check.Missing)} missing" : Why(check.First);
+    /// <summary>Why an order cannot be carried out, with what is in the way or where the thing belongs, and what to do about it.</summary>
+    public string Refusal(BuildCheck check)
+    {
+        int first = Enumerable.Range(0, check.Items.Count).FirstOrDefault(i => !check.Why[i].IsNone, -1);
+        if (first >= 0 && _sim.Building.DefOf(check.Items[first].Def) is { SitsOn.Count: > 0 } def)
+        {
+            if (check.First == BuildReason.NotOnItsPlace) return $"put it {PlaceOf(def)}";
+            if (check.First == BuildReason.Unsupported) return $"put it {PlaceOf(def)}, or on the ground";
+        }
+        return (check.First == BuildReason.NoSpace || check.First == BuildReason.EntityInTheWay) && InTheWay(check) is { } there ? $"{there} is there already: take it down or choose another place" : Why(check);
+    }
+
+    /// <summary>"on top of a boiler or a steam pipe", "on the water".</summary>
+    private string PlaceOf(BuildDef def)
+    {
+        bool Lies(string name) => !_sim.World.EntityDefs.TryGet(name, out _) && !_sim.Networks.Catalog.TryKindId(name, out _);
+        var names = def.SitsOn.Select(n => (Lies(n) ? "the " : "aeiou".Contains(TitleOf(n)[0]) ? "an " : "a ") + TitleOf(n)).ToList();
+        return (def.SitsOn.All(Lies) ? "on " : "on top of ") + (names.Count == 1 ? names[0] : string.Join(", ", names.SkipLast(1)) + " or " + names[^1]);
+    }
+
+    public static string Why(BuildCheck check) => check.First == BuildReason.TooExpensive && check.Missing.Count > 0 ? $"{Price(check.Missing)} missing: what you take down gives some back" : Why(check.First);
 
     public static string Why(Reason reason) => reason switch
     {
-        _ when reason == BuildReason.NoSpace => "something is there already", _ when reason == BuildReason.Unsupported => "it has nothing to stand on", _ when reason == BuildReason.AgentInTheWay => "somebody stands there",
-        _ when reason == BuildReason.EntityInTheWay => "something stands there", _ when reason == BuildReason.FillInTheWay => "water or snow lies there", _ when reason == BuildReason.OutOfBounds => "outside the yard",
-        _ when reason == BuildReason.NotConnected => "it joins nothing", _ when reason == BuildReason.MoverInTheWay => "a vehicle is there", _ => reason.ToString() is { Length: > 0 } s ? reason.Name ?? s : "no",
+        _ when reason == BuildReason.NoSpace => "there is no room: choose a free place", _ when reason == BuildReason.Unsupported => "all of it needs firm ground or a machine under it",
+        _ when reason == BuildReason.AgentInTheWay => "somebody stands there: wait until they have gone, or send them away", _ when reason == BuildReason.EntityInTheWay => "something stands there: take it away or choose another place",
+        _ when reason == BuildReason.FillInTheWay => "water or snow lies there: choose a dry place", _ when reason == BuildReason.OutOfBounds => "that is outside the yard: stay inside it",
+        _ when reason == BuildReason.NotConnected => "it joins nothing: put it at the end of a pipe", _ when reason == BuildReason.MoverInTheWay => "a vehicle is there: wait until it has gone by",
+        _ when reason == BuildReason.NotOnItsPlace => "it does nothing there: put it on top of what it works on", _ when reason == BuildReason.TooExpensive => "there is not enough to pay for it: what you take down gives some back", _ => reason.ToString() is { Length: > 0 } s ? reason.Name ?? s : "no",
     };
 
     // ---- the preview ----
