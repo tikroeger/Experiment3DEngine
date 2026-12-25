@@ -26,7 +26,6 @@ public class HoistPowerTests(Xunit.Abstractions.ITestOutputHelper output)
     private static Simulation Ready(Simulation sim)
     {
         Known(sim);
-        if (!sim.World.EntityDefs.TryGet("crate", out _)) sim.World.EntityDefs.Add(new EntityDef("crate") { BlocksMovement = true, Weight = 100 });
         foreach (var def in new[] { Dynamo, Slow, User, Small, Large, Changer, Heavy, Belt, Coupling, Rare, Burner })
             if (!sim.Networks.Catalog.TryNode(def.Name, out _)) sim.Networks.Catalog.AddNode(def);
         return sim;
@@ -327,6 +326,109 @@ public class HoistPowerTests(Xunit.Abstractions.ITestOutputHelper output)
         source.Enabled = false;
         Run(sim, 6 * 82);
         Assert.Equal(Reason.Unreachable, Why(sim));
+    }
+
+    /// <summary>A fault makes it slower, or it takes time to get going: that too lengthens what lies between two cycles.</summary>
+    [Theory]
+    [InlineData(15, 0, 1000, 0)]
+    [InlineData(15, 0, 1000, 500)]
+    [InlineData(15, 0, 1000, 900)]
+    [InlineData(1, 20, 500, 0)]
+    [InlineData(1, 20, 30, 0)]
+    [InlineData(1, 0, 1000, 950)]
+    [InlineData(7, 20, 300, 400)]
+    public void OneThatIsSlowed(int period, int rises, int opening, int slowed)
+    {
+        var (sim, h, _) = Electric();
+        var nets = sim.Networks;
+        var source = nets.AddNode(nets.Catalog.AddNode(new("ill dynamo", 1, NetworkPortDef.Out(PlantKit.Power, 4)) { Period = period, Rises = rises }), new(2, 1, 15));
+        source.Opening = opening;
+        nets.SetAiling(source, slowed, 0, 0, 0);
+        nets.AddNode(User, new(3, 1, 15)).Throttle = 1000;
+        Until(sim, () => source.TotalCycles > 1, 6000);
+        for (int t = 0; t < 3000; t++)
+        {
+            sim.Step();
+            Assert.True(sim.Hoists.CanGo(h, 1, 0), $"tick {t}");
+        }
+    }
+
+    /// <summary>The networks do not save what a fault does to a machine. The hoist asks for it in the step only, when it has been set again.</summary>
+    [Fact]
+    public void ACopyOfOneWithAFaultGoesOnTheSame()
+    {
+        static Simulation Made(Simulation sim)
+        {
+            Ready(sim);
+            if (!sim.World.EntityDefs.TryGet("ill dynamo", out _)) sim.World.EntityDefs.Add(new EntityDef("ill dynamo") { BlocksMovement = true });
+            sim.Machines.Add(new MachineDef("ill dynamo") { Node = new("ill dynamo", 1, NetworkPortDef.Out(PlantKit.Power, 4)) { Period = 15 } });
+            sim.Machines.Faults.Add(new FaultDef("dry bearing") { On = new[] { "ill dynamo" }, Slows = 1000 });
+            return sim;
+        }
+
+        var (sim, h, _) = Electric();
+        Made(sim);
+        var machine = sim.World.Entities.Spawn("ill dynamo", new(2, 1, 15))!;
+        sim.Networks.AddNode(User, new(3, 1, 15)).Throttle = 1000;
+        sim.Machines.Faults.Set(machine, "dry bearing", 800);
+        var source = sim.Networks.Nodes.Single(n => n.Ports.Any(p => p.Role == NetworkPortRole.Output));
+        Until(sim, () => source.TotalCycles > 1, 6000);
+        Assert.Equal(800, source.Slowed);
+        for (int n = 0; n < 40; n++)
+        {
+            Run(sim, 41);
+            byte[] file = Save(sim);
+            var copy = Made(new Simulation(Floor(1)));
+            WorldSerializer.LoadInto(copy.World, new MemoryStream(file));
+            Assert.True(copy.Hoists.CanGo(copy.Hoists.Find("lift")!, 1, 0)); // before anything else is asked
+            for (int t = 0; t < 41; t++)
+            {
+                copy.Step();
+                Assert.True(copy.Hoists.CanGo(copy.Hoists.Find("lift")!, 1, 0));
+            }
+            var on = Made(new Simulation(Floor(1)));
+            WorldSerializer.LoadInto(on.World, new MemoryStream(file));
+            Run(on, 41);
+            Assert.True(Save(on).AsSpan().SequenceEqual(Save(copy)));
+            var whole = Save(sim);
+            Assert.Equal(file, whole);
+            if (n % 8 != 0) continue;
+            Run(sim, 41);
+            Assert.True(Save(sim).AsSpan().SequenceEqual(Save(copy)), $"after save {n}");
+        }
+        Assert.True(sim.Hoists.CanGo(h, 1, 0));
+    }
+
+    /// <summary>However rarely it ran: when it is off, shut or cut from the wire it is remembered for a second, and one that is left for as long as that one takes.</summary>
+    [Theory]
+    [InlineData("off", false)]
+    [InlineData("shut", false)]
+    [InlineData("cut", false)]
+    [InlineData("gone", false)]
+    [InlineData("off", true)]
+    public void ALongMemoryDoesNotOutliveItsSource(string how, bool another)
+    {
+        var (sim, h, _) = Electric();
+        var nets = sim.Networks;
+        var source = nets.AddNode(nets.Catalog.AddNode(new("rarest", 1, NetworkPortDef.Out(PlantKit.Power, 1)) { Period = 600 }), new(2, 1, 15));
+        source.Opening = 100;
+        nets.AddNode(User, new(4, 1, 15)).Throttle = 1000;
+        if (another) nets.AddNode(Rare, new(3, 1, 15)).Opening = 1000;
+        Until(sim, () => source.TotalCycles > 0, 60_000);
+        Run(sim, 600);
+        Assert.True(sim.Hoists.CanGo(h, 1, 0));
+        ushort wire = nets.Catalog.KindId(PlantKit.Wire.Name);
+        if (how == "off") source.Enabled = false;
+        else if (how == "shut") source.Opening = 0;
+        else if (how == "cut") Assert.True(nets.RemoveSegment(new(3, 1, 15), wire));
+        else nets.RemoveNode(source);
+        int yes = 0;
+        for (int t = 0; t < 1200; t++)
+        {
+            sim.Step();
+            if (sim.Hoists.CanGo(h, 1, 0)) yes++;
+        }
+        Assert.InRange(yes, another ? 1200 : 54, another ? 1200 : 72);
     }
 
     [Fact]

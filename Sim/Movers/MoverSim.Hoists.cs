@@ -13,7 +13,9 @@ public sealed partial class MoverSim
         var (a, b) = (h.Mover, h.Other);
         _insisted = Math.Max(a.Insists, b?.Insists ?? 0);
         a.Insists = 0;
+        if (a.CrushWait > 0) a.CrushWait--;
         if (b != null) b.Insists = 0;
+        if (b is { CrushWait: > 0 }) b.CrushWait--;
         if (!h.AtRest)
         {
             StepRope(h, a, b, ref errors);
@@ -102,7 +104,6 @@ public sealed partial class MoverSim
     /// <summary>What comes before anything else in a tick. True if the hoist has to wait for this mover: it stays at its stop for a while, or something is where its body belongs there.</summary>
     private bool Arrives(Mover m)
     {
-        if (m.CrushWait > 0) m.CrushWait--;
         if (m.InGrid)
         {
             if (m.Wait == 0) return false;
@@ -129,11 +130,12 @@ public sealed partial class MoverSim
     {
         m.Velocity = 0;
         if (!m.InGrid && m.Offset == 0 && m.Points[m.At].IsStop && (h.Braked || h.Loose)) Dock(m); // (one that was stopped stays as it is: see Stop)
-        else if (way == 0 || way * Hoist.UpIn(m) != m.Heading) LookPast(m); // it wants nowhere, or elsewhere, so nothing is in its way
-        // Power that comes and goes makes nothing new of what is in its way. After a while without, nobody knows whether that is still there; but it presses no sooner again.
-        else if (h.BlockLasts == 0) m.BlockedBy = null;
+        // If it wants nowhere, or elsewhere, nothing is in its way. Power that comes and goes makes nothing new of what is; after a while without, nobody knows whether
+        // that is still there. When it last pressed on somebody counts on through all of it, a brake too: it presses no sooner again.
+        else if (way == 0 || way * Hoist.UpIn(m) != m.Heading || h.BlockLasts == 0) m.BlockedBy = null;
     }
 
+    /// <summary>Its way is free.</summary>
     private static void LookPast(Mover m) => (m.BlockedBy, m.CrushWait) = (null, 0);
 
     /// <summary>Up (1) or down (-1) from here.</summary>
@@ -153,7 +155,7 @@ public sealed partial class MoverSim
     {
         var result = Examine(a);
         if (result == StepResult.Done) LookPast(a);
-        else if (result == StepResult.Blocked) LookPast(b); // nobody has looked whether that still holds
+        else if (result == StepResult.Blocked) b.BlockedBy = null; // nobody has looked whether that still holds
         LetGoOfPushed(a);
         if (a.InGrid) a.Entities.Clear();
         if (result != StepResult.Done || (result = BeginStep(b)) != StepResult.Done || (result = BeginStep(a)) == StepResult.Done) return result;

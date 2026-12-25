@@ -1532,7 +1532,8 @@ public sealed partial class MoverSim
         PutIntoGrid(m);
         m.Requests.Remove(m.At);
         m.Wait = m.WaitAt(m.At);
-        m.Hold = m.Retry = m.CrushWait = 0;
+        m.Hold = m.Retry = 0;
+        if (m.Hoist == null) m.CrushWait = 0; // (one on a rope counts on: a brake may have brought it here)
         m.BlockedBy = null;
         Note(m, MoverEventKind.Arrived, m.Points[m.At].Stop);
     }

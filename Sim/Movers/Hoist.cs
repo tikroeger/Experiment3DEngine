@@ -5,7 +5,8 @@ namespace Sim;
 /// counterweight, or nothing. All weights are in grams.
 ///
 /// Without a <see cref="Node"/> the weight decides: the heavier end goes down as soon as the brake is let go, and it takes nobody's
-/// calls. With one it goes where it is called, like any lift, and what has to be lifted for that is paid for by the shaft.
+/// calls. With one, or with a <see cref="Crank"/>, it goes where it is called, like any lift, and what has to be lifted for that is paid for by
+/// the shaft, or by whoever turns the crank.
 /// </summary>
 /// <param name="Name">Unique among the hoists of a simulation.</param>
 /// <param name="Mover">The name of a mover that is called on demand and whose path goes straight up or down.</param>
@@ -30,6 +31,11 @@ public sealed record HoistSpec(string Name, string Mover)
     public int SpeedPerKg { get; init; } = 20;
     /// <summary>The name of the network node that turns the wheel (<see cref="NetworkNode.Name"/>), such as a <see cref="PlantKit.Winch"/>. Null: the weight does.</summary>
     public string? Node { get; init; }
+    /// <summary>
+    /// What somebody turning its crank (<see cref="HoistSim.CrankVerb"/>) lifts in a second, in grams times metres: 15,000 is a strong person, who lifts 60 kg by a
+    /// metre in four seconds. 0: it has none. With a <see cref="Node"/> as well it is for when the shaft stands.
+    /// </summary>
+    public long Crank { get; init; }
     /// <summary>Is the brake on at the start?</summary>
     public bool Braked { get; init; }
 
@@ -39,6 +45,7 @@ public sealed record HoistSpec(string Name, string Mover)
         if (Other is "" || Other == Mover) throw new ArgumentException($"Hoist '{Name}': the mover on the other end has to be another one");
         if (Node is "") throw new ArgumentException($"Hoist '{Name}': a node needs a name");
         if (Weight is < 0 or > MaxWeight || Counterweight is < 0 or > MaxWeight || Friction is < 0 or > MaxWeight) throw new ArgumentException($"Hoist '{Name}': a weight out of range");
+        if (Crank is < 0 or > MaxWeight) throw new ArgumentException($"Hoist '{Name}': the strength at the crank is out of range");
         if (SpeedPerKg is < 1 or > MaxSpeedPerKg) throw new ArgumentException($"Hoist '{Name}': speed out of range");
     }
 }
@@ -57,7 +64,7 @@ public enum HoistState : byte
     Blocked,
     /// <summary>By weight: both ends weigh about the same.</summary>
     Balanced,
-    /// <summary>It is called to where only the shaft can bring it, and that stands or is missing.</summary>
+    /// <summary>It is called to where only the shaft or the crank can bring it, and nothing turns that.</summary>
     NoPower,
 }
 
@@ -79,14 +86,16 @@ public sealed class Hoist
     /// <summary>Is the brake on? Then nothing moves. See <see cref="HoistSim.Brake"/>.</summary>
     public bool Braked { get; internal set; }
     /// <summary>Does only the weight move it? Then it takes no calls, and no way leads over it.</summary>
-    public bool ByWeight => Spec.Node == null;
+    public bool ByWeight => Spec is { Node: null, Crank: 0 };
     /// <summary>False once it was removed, or one of its movers.</summary>
     public bool Alive { get; internal set; } = true;
 
-    /// <summary>Work the shaft has done and that is not used up yet, in grams times units of position.</summary>
+    /// <summary>Work the shaft or the crank has done and that is not used up yet, in grams times units of position.</summary>
     internal long Paid;
     /// <summary>How fast that lets it go up until the networks step again, in units per tick.</summary>
     internal long Pace;
+    /// <summary>The same for what was done at the crank. It holds until that is used up.</summary>
+    internal long HandPace;
     /// <summary>The node it has last been turned by, -1 for none, and how many of its cycles are counted.</summary>
     internal int NodeId = -1;
     internal long Seen;

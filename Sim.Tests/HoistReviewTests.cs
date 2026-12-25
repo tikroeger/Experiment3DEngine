@@ -238,4 +238,116 @@ public class HoistReviewTests(ITestOutputHelper output)
         winch.Name = "coal winch";
         Until(sim, () => h.Mover.CurrentStop == "up");
     }
+
+    // ---- what stands or lies before a cage ----
+
+    /// <summary>A crate or sand under the end that goes down, in the open or where there is no room for it beside. A lone lift is asked first: a hoist does as that does.</summary>
+    [Theory]
+    [InlineData(false, "crate", false, false)]
+    [InlineData(false, "crate", false, true)]
+    [InlineData(true, "crate", false, false)]
+    [InlineData(true, "crate", false, true)]
+    [InlineData(false, "sand", false, false)]
+    [InlineData(false, "sand", true, false)]
+    [InlineData(false, "sand", true, true)]
+    [InlineData(true, "sand", false, false)]
+    [InlineData(true, "sand", false, true)]
+    [InlineData(true, "sand", true, false)]
+    [InlineData(true, "sand", true, true)]
+    public void SomethingBeforeACage(bool block, string what, bool pit, bool second)
+    {
+        var (lone, m, _) = Before(hoist: false);
+        lone.Movers.GoTo(m, "down");
+        Run(lone, 900);
+        var (sim, end, h) = Before(hoist: true);
+        int fill = TotalFill(sim);
+        var told = new List<MoverEvent>();
+        sim.Movers.Happened += e => { if (e.Kind == MoverEventKind.Blocked) told.Add(e); };
+        sim.Movers.GoTo(end, "down");
+        for (int t = 0; t < 900; t++)
+        {
+            sim.Step();
+            InStep(h!);
+            Assert.Equal(fill, TotalFill(sim));
+            if (t % 60 == 0) CanBeSaved(sim);
+        }
+        output.WriteLine($"lone at {m.Y:0.00} {m.BlockedBy}; on the rope at {end.Y:0.00} {end.BlockedBy}, {sim.Hoists.StateOf(h!)}, told {told.Count}");
+        Assert.Equal((m.CurrentStop, m.BlockedBy?.Kind, m.Y), (end.CurrentStop, end.BlockedBy?.Kind, end.Y));
+        Assert.Equal(end.BlockedBy != null ? HoistState.Blocked : HoistState.Resting, sim.Hoists.StateOf(h!));
+        Assert.InRange(told.Count, end.BlockedBy != null ? 1 : 0, 1);
+        if (end.BlockedBy == null) return;
+        // Once it is gone it goes on by itself.
+        foreach (var e in sim.Entities.All.Where(e => e.Def.Name == "crate").ToList()) sim.World.Entities.Remove(e);
+        for (int x = 6; x <= 7; x++)
+            for (int y = 1; y <= 3; y++)
+                for (int z = 0; z < 2; z++) sim.World.SetFill(new(x, y, (second ? 9 : 5) + z), MaterialTable.Air, 0);
+        Until(sim, () => end.CurrentStop == "down", 1000);
+        Assert.Equal("up", h!.OtherOf(end)!.CurrentStop);
+
+        (Simulation, Mover, Hoist?) Before(bool hoist)
+        {
+            var sim = Gallery();
+            ushort wood = sim.World.Materials.Id("wood"), stone = sim.World.Materials.Id("stone"), sand = sim.World.Materials.Id("sand");
+            MoverSpec Body(MoverSpec s) => block ? s with { Body = MoverBody.Block(new(2, 1, 2), wood) } : s;
+            int z = second ? 9 : 5;
+            Mover end;
+            Hoist? h = null;
+            if (hoist)
+            {
+                var left = Basket(sim, "left", 5, up: !second, Body);
+                var right = Basket(sim, "right", 9, up: second, Body);
+                end = second ? right : left;
+                h = sim.Hoists.Add(new HoistSpec("pair", "left") { Other = "right", Weight = 60_000, Counterweight = 60_000, Node = "w" });
+                Shaft(sim, "w");
+            }
+            else end = Basket(sim, "left", z, up: true, Body);
+            if (pit)
+                for (int x = 4; x <= 9; x++)
+                    for (int y = 1; y <= 2; y++)
+                        for (int w = z - 2; w <= z + 3; w++)
+                            if (x is < 6 or > 7 || w < z || w > z + 1)
+                                if (sim.Movers.All.All(m => !(m.Origin.Y <= 2 && x is 6 or 7 && w - m.Origin.Z is 0 or 1))) sim.World.SetSolid(new(x, y, w), stone);
+            if (what == "crate") Put(sim, "crate", new(6, 1, z));
+            else
+                for (int x = 6; x <= 7; x++)
+                    for (int w = z; w <= z + 1; w++) sim.World.SetFill(new(x, 1, w), sand, 200);
+            Run(sim, 120);
+            return (sim, end, h);
+        }
+    }
+
+    /// <summary>A crate in front of it, and one that presses on things; power that comes and goes, or a brake, makes it press no oftener.</summary>
+    [Theory]
+    [InlineData("brake", true)]
+    [InlineData("brake", false)]
+    [InlineData("stop", true)]
+    [InlineData("stop", false)]
+    [InlineData("power", false)]
+    public void BrakeAndStopPressNoOftener(string how, bool somebody)
+    {
+        var sim = Gallery();
+        Basket(sim, "cage", 5, up: true, m => m with { OnAgent = MoverRule.Crush, OnEntity = MoverRule.Crush });
+        var h = sim.Hoists.Add(new HoistSpec("coal", "cage") { Weight = 200_000, Counterweight = 400_000, Node = "w" });
+        var (_, winch) = Shaft(sim, "w");
+        if (somebody) sim.Spawn("a", new(6, 1, 5));
+        else Put(sim, "crate", new(6, 1, 5));
+        Run(sim, 120);
+        var at = new List<int>();
+        int now = 0;
+        sim.Movers.Happened += e => { if (e.Kind == MoverEventKind.Crushed) at.Add(now); };
+        sim.Movers.GoTo(h.Mover, "down");
+        Until(sim, () => at.Count > 0);
+        for (now = 1; now <= 1200; now++)
+        {
+            bool off = now % 20 < 2;
+            if (how == "power") winch.Enabled = now % 12 >= 6;
+            else if (how == "brake" && off) sim.Hoists.Brake(h);
+            else if (how == "brake") sim.Hoists.Release(h);
+            else if (off) sim.Movers.Stop(h.Mover);
+            else sim.Movers.Start(h.Mover);
+            sim.Step();
+        }
+        for (int i = 1; i < at.Count; i++) Assert.True(at[i] - at[i - 1] >= 60, string.Join(", ", at));
+        Assert.InRange(at.Count, 14, 21);
+    }
 }
