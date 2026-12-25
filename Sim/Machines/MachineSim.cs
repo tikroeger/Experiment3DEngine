@@ -533,6 +533,38 @@ public sealed partial class MachineSim
         return mended;
     }
 
+    /// <summary>What a machine has suffered, also if a piece of it has only just burst. Null if nothing. Changes nothing.</summary>
+    internal MachineWear? WearOf(Entity machine)
+    {
+        if (Of(machine) is not { Def.HitPoints: > 0 } m) return null;
+        var lost = m.Lost;
+        if (Array.Exists(m.Own, own => own))
+        {
+            _ = _networks().Nodes; // a file is read then
+            if (!_networks().HasPendingState)
+                for (int i = 0; i < m.Own.Length && i < m.Type!.Parts.Length; i++)
+                    if (IsLost(m, i))
+                    {
+                        if (lost == m.Lost) lost = m.Lost.Length > 0 ? (bool[])m.Lost.Clone() : new bool[m.Own.Length];
+                        lost[i] = true;
+                    }
+        }
+        bool burst = lost != m.Lost && !m.Broken;
+        int damage = burst ? m.Def!.HitPoints : m.Damage;
+        return damage == 0 ? null : new MachineWear(damage, m.Broken || burst, lost);
+    }
+
+    /// <summary>One that has just been put there is as worn as this. For the change that made it, before anybody is told.</summary>
+    internal void Wear(Entity machine, MachineWear wear)
+    {
+        if (!_types.TryGetValue(machine.Def.Name, out var type) || type.Def.HitPoints == 0) return;
+        var m = _byId.GetValueOrDefault(machine.Id) ?? Note(machine, type);
+        m.Damage = Math.Min(wear.Damage, type.Def.HitPoints);
+        m.Broken = wear.Broken;
+        m.Lost = (bool[])wear.Lost.Clone();
+        _stale.Add(m.Id);
+    }
+
     /// <summary>Destroys a machine: pipes that were joined to it are left with open ends, and what it held lies where it stood.</summary>
     public void Destroy(Entity machine)
     {
@@ -621,11 +653,7 @@ public sealed partial class MachineSim
         if (m == null)
         {
             if (!_types.TryGetValue(e.Def.Name, out var type)) return;
-            m = new Machine(this, id) { Type = type, TypeName = e.Def.Name, Entity = e };
-            _byId.Add(id, m);
-            int at = _all.Count;
-            while (at > 0 && _all[at - 1].Id > id) at--;
-            _all.Insert(at, m);
+            m = Note(e, type);
         }
         if (m.Type == null) return;
         ReadState(m);
@@ -655,6 +683,16 @@ public sealed partial class MachineSim
         }
         if (m.Broken) SetStatus(m, MachineStatus.Broken);
         else if (m.Status == MachineStatus.Away) SetStatus(m, MachineStatus.Idle);
+    }
+
+    private Machine Note(Entity e, MachineType type)
+    {
+        var m = new Machine(this, e.Id) { Type = type, TypeName = e.Def.Name, Entity = e };
+        _byId.Add(e.Id, m);
+        int at = _all.Count;
+        while (at > 0 && _all[at - 1].Id > e.Id) at--;
+        _all.Insert(at, m);
+        return m;
     }
 
     private static bool StandsAsBefore(Machine m, Entity? e) =>

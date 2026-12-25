@@ -106,8 +106,16 @@ public sealed partial class Builder
     /// <summary>How much of something a player has, by the game's word.</summary>
     private long Has(int player, string good) => _world.Ask(Funds!.Has, player, good);
 
-    /// <summary>What comes back of a thing. Without funds nobody has paid for it, so nothing does.</summary>
-    private List<GoodsAmount> Refund(int player, BuildDef def) => Funds == null ? new() : Part(Price(player, def), def.Refund);
+    /// <summary>What comes back of a thing, of a damaged machine less. Without funds nobody has paid for it, so nothing does.</summary>
+    private List<GoodsAmount> Refund(int player, BuiltThing thing) => Funds == null ? new() : Worth(Price(player, thing.Def), thing.Def.Refund, thing.Entity);
+
+    /// <summary>So many percent of a price, and of a damaged machine only for the hit points it has left: otherwise tearing it down and building it anew would mend it for nothing.</summary>
+    private List<GoodsAmount> Worth(IEnumerable<GoodsAmount> price, int percent, Entity? of)
+    {
+        long whole = 100, left = percent;
+        if (of != null && _sim.MachinesIfAny?.WearOf(of) is { } wear && _sim.Machines.DefOf(of.Def.Name) is { } def) (whole, left) = (100L * def.HitPoints, (long)percent * Math.Max(0, def.HitPoints - wear.Damage));
+        return price.Select(c => new GoodsAmount(c.Good, (int)((Int128)c.Count * left / whole))).Where(c => c.Count > 0).ToList();
+    }
 
     // ---- things to put into an order ----
 

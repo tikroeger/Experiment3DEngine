@@ -10,7 +10,8 @@ namespace Sim;
 //     needs, brought: int count, then int name, int number each
 //     int count, paid: name, int number
 //   int count, players in order: int player, int count, orders oldest first: int count, deeds:
-//     byte kind, item, int id, bool moved from, that item, int count, goods: name, int number
+//     byte kind (from version 2 on +16: a machine that was damaged), item, int id, bool moved from, that item, int count, goods: name, int number
+//     if it was damaged: int damage, bool broken, int count, a bool each: this piece had burst
 //
 //   item: string definition, int x, y, z, byte rotation, int count, state: key, value
 //
@@ -19,7 +20,9 @@ namespace Sim;
 public sealed partial class Builder
 {
     internal const string StateKey = "building";
-    internal const int StateVersion = 1;
+    internal const int StateVersion = 2;
+
+    private const byte Worn = 16;
 
     private void Clear()
     {
@@ -67,12 +70,17 @@ public sealed partial class Builder
                 w.Write(steps.Count);
                 foreach (var d in steps)
                 {
-                    w.Write((byte)d.Kind);
+                    w.Write((byte)((byte)d.Kind | (d.Wear != null ? Worn : 0)));
                     Write(w, d.Item);
                     w.Write(d.Id);
                     w.Write(d.From != null);
                     if (d.From != null) Write(w, d.From);
                     Write(w, d.Goods);
+                    if (d.Wear is not { } wear) continue;
+                    w.Write(wear.Damage);
+                    w.Write(wear.Broken);
+                    w.Write(wear.Lost.Length);
+                    foreach (bool lost in wear.Lost) w.Write(lost);
                 }
             }
         }
@@ -97,11 +105,11 @@ public sealed partial class Builder
         }
     }
 
-    internal static void Check(World world, BinaryReader r, int version) => Read(world, r);
+    internal static void Check(World world, BinaryReader r, int version) => Read(world, r, version);
 
     private Action Prepare(BinaryReader r, int version)
     {
-        var read = Read(_world, r);
+        var read = Read(_world, r, version);
         return () =>
         {
             Clear();
@@ -117,7 +125,7 @@ public sealed partial class Builder
         if (!ok) throw new InvalidDataException($"World file has a damaged block of buildings: {what}");
     }
 
-    private static (List<BuildSite> Sites, SortedDictionary<string, long> Built, SortedDictionary<int, List<List<Deed>>> Done, int Next) Read(World world, BinaryReader r)
+    private static (List<BuildSite> Sites, SortedDictionary<string, long> Built, SortedDictionary<int, List<List<Deed>>> Done, int Next) Read(World world, BinaryReader r, int version)
     {
         var goods = GoodsNames.Read(world.EntityDefs, r);
         var built = new SortedDictionary<string, long>(StringComparer.Ordinal);
@@ -157,11 +165,20 @@ public sealed partial class Builder
                 for (int i = SaveCheck.Count(r, 27); i > 0; i--)
                 {
                     byte kind = r.ReadByte();
+                    bool worn = version > 1 && (kind & Worn) != 0;
+                    if (worn) kind -= Worn;
                     Require(kind <= (byte)DeedKind.Planned, "something done");
                     var deed = new Deed((DeedKind)kind, ReadItem(r)) { Id = r.ReadInt32() };
                     if (SaveCheck.Flag(r)) deed.From = ReadItem(r);
                     deed.Goods = ReadGoods(r);
                     Require(deed.Id >= 0 && (deed.From != null) == (deed.Kind == DeedKind.Moved) && (deed.From == null || deed.From.Def == deed.Item.Def), "something done");
+                    if (worn)
+                    {
+                        deed.Wear = new MachineWear(r.ReadInt32(), SaveCheck.Flag(r), new bool[SaveCheck.Count(r, 1)]);
+                        var lost = deed.Wear.Lost;
+                        for (int p = 0; p < lost.Length; p++) lost[p] = SaveCheck.Flag(r);
+                        Require(deed.Kind == DeedKind.TookDown && deed.Id > 0 && deed.Wear.Damage > 0 && (deed.Wear.Broken || lost.Length == 0), "a damaged machine");
+                    }
                     steps.Add(deed);
                 }
                 Require(steps.Count > 0, "an empty order");
