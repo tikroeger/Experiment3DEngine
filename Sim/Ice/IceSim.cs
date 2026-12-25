@@ -392,7 +392,11 @@ public sealed partial class IceSim
         ShowBooks();
     }
 
-    private void ShowBooks() => _world.Ice = _lids.Count > 0 || _sheets.Count > 0 ? this : null;
+    private void ShowBooks()
+    {
+        _world.Ice = _lids.Count > 0 || _sheets.Count > 0 ? this : null;
+        _world.NoteWayChange(); // one walks on it
+    }
 
     // ---- the step ----
 
@@ -790,6 +794,7 @@ public sealed partial class IceSim
         if (_telling || !_world.IsWhole) return;
         int generation = _generation;
         _telling = true;
+        using var telling = _world.Telling();
         try
         {
             while (_due.TryDequeue(out var due))

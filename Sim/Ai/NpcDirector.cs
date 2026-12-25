@@ -484,7 +484,7 @@ public sealed partial class NpcDirector
         if (now == brain.Alert) return;
         var old = brain.Alert;
         brain.Alert = now;
-        AlertChanged?.Invoke(brain.Agent, old, now);
+        using (Sim.World.Telling()) AlertChanged?.Invoke(brain.Agent, old, now);
     }
 
     /// <summary>The brain of the agent whose turn it is acts until it has nothing left to do, then passes.</summary>
@@ -503,7 +503,7 @@ public sealed partial class NpcDirector
         if (_turnEnded) return;
         if (active.Team == Factions.Player || BrainOf(active) is not { } brain) return; // the player's, or the game's
         if (brain.Control == BrainControl.External) return; // the game gives the orders and ends the turn
-        if (active.Moving || active.Work != null) return; // let the order play out
+        if (active.Moving || active.Working) return; // let the order play out
 
         // A brain that is switched off (stunned, asleep) passes; otherwise the round would wait for ever.
         if (brain.Enabled && _turnThinks < MaxThinksPerTurn)
@@ -525,8 +525,10 @@ public sealed partial class NpcDirector
                 if (!brain.Removed) RefreshAlert(brain);
                 if (Taken()) return;
             }
-            if (active.Moving || active.Work != null) return;
+            if (active.Moving || active.Working) return;
         }
+        // On its way with a lift: it walks as far as it can in this turn, and only then passes.
+        if (sim.MoversIfAny?.HasPlansInTurn(active) == true) return;
         _turnEnded = true;
         sim.EndTurn();
 
@@ -740,13 +742,13 @@ public sealed partial class NpcDirector
         if (!brain.Removed) RefreshAlert(brain);
     }
 
-    internal void RaiseSpotted(Agent npc, Agent target) => TargetSpotted?.Invoke(npc, target);
-    internal void RaiseSighted(Agent npc, Agent target, bool told) => TargetSighted?.Invoke(npc, target, told);
-    internal void RaiseLost(Agent npc, Agent target) => TargetLost?.Invoke(npc, target);
-    internal void RaiseGaveUp(Agent npc, Agent target) => GaveUp?.Invoke(npc, target);
-    internal void RaiseCaught(Agent npc, Agent target) => Caught?.Invoke(npc, target);
-    internal void RaiseHeard(Agent npc, in Noise noise, double loudness) => NoiseHeard?.Invoke(npc, noise, loudness);
-    internal void RaiseBehaviourChanged(Agent npc, Behaviour? old, Behaviour? now) => BehaviourChanged?.Invoke(npc, old, now);
-    internal void RaiseAcknowledged(Agent npc, Agent who) => Acknowledged?.Invoke(npc, who);
-    internal void RaiseWaypoint(Agent npc, int index) => WaypointReached?.Invoke(npc, index);
+    internal void RaiseSpotted(Agent npc, Agent target) { using (Sim.World.Telling()) TargetSpotted?.Invoke(npc, target); }
+    internal void RaiseSighted(Agent npc, Agent target, bool told) { using (Sim.World.Telling()) TargetSighted?.Invoke(npc, target, told); }
+    internal void RaiseLost(Agent npc, Agent target) { using (Sim.World.Telling()) TargetLost?.Invoke(npc, target); }
+    internal void RaiseGaveUp(Agent npc, Agent target) { using (Sim.World.Telling()) GaveUp?.Invoke(npc, target); }
+    internal void RaiseCaught(Agent npc, Agent target) { using (Sim.World.Telling()) Caught?.Invoke(npc, target); }
+    internal void RaiseHeard(Agent npc, in Noise noise, double loudness) { using (Sim.World.Telling()) NoiseHeard?.Invoke(npc, noise, loudness); }
+    internal void RaiseBehaviourChanged(Agent npc, Behaviour? old, Behaviour? now) { using (Sim.World.Telling()) BehaviourChanged?.Invoke(npc, old, now); }
+    internal void RaiseAcknowledged(Agent npc, Agent who) { using (Sim.World.Telling()) Acknowledged?.Invoke(npc, who); }
+    internal void RaiseWaypoint(Agent npc, int index) { using (Sim.World.Telling()) WaypointReached?.Invoke(npc, index); }
 }

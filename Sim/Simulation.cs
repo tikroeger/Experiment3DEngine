@@ -86,10 +86,10 @@ public sealed class Agent
     public Int3? EffectCell => Work?.EffectCell;
     internal WorkOrder? Work;
     internal double WorkTimer;
-    public bool Shovelling => ShovelTarget != null && !Moving;
+    public bool Shovelling => ShovelTarget != null && Working;
 
-    /// <summary>At its place of work and busy with it (not walking there any more).</summary>
-    public bool Working => Work != null && !Moving;
+    /// <summary>At its place of work and busy with it (not walking there any more, nor waiting for a lift or riding on one).</summary>
+    public bool Working => Work is { Away: false } && !Moving;
     /// <summary>The entity the agent was ordered to interact with, if any, and with which verb.</summary>
     public Entity? InteractTarget => Work is { Name: JobNames.Interact } job ? job.Target.Entity : null;
     public string? InteractVerb => Work is { Name: JobNames.Interact } job ? job.Data.AsText : null;
@@ -238,6 +238,8 @@ public sealed partial class Simulation
         };
         Verbs.DoorTermsSet = () => world.Entities.PassageTerms = PassagePoints;
         WatchEntityEffects();
+        WatchRolling();
+        WatchTraps();
         world.AttachState(AgentStateKey, AgentStateVersion, SaveAgents, ReadAgents);
         AttachEndedJobs();
         WatchBlocksThatReferToEachOther();
@@ -695,6 +697,20 @@ public sealed partial class Simulation
     public void Step()
     {
         if (_runningSystems) throw new InvalidOperationException("A system may not call Simulation.Step: it is running inside one");
+        if (_atSavePoint) throw new InvalidOperationException("What is done at a save point may not call Simulation.Step");
+        List<Exception>? errors = null;
+        ReachSavePoint(ref errors); // asked for by handlers of what the game did since the last step
+        bool inside = _stepping;
+        _stepping = true;
+        try { DoStep(); }
+        catch (Exception e) { World.Note(e, ref errors); }
+        finally { _stepping = inside; }
+        ReachSavePoint(ref errors);
+        World.Throw(errors);
+    }
+
+    private void DoStep()
+    {
         int loads = World.LoadCount;
         using var nobody = World.As(null);
         EndOwedStep();
@@ -855,6 +871,11 @@ public sealed partial class Simulation
                 return;
             }
             var target = agent.Path[agent.Next];
+            if (_movers != null && InMiddleOfCell(agent) && _movers.KeepsOut(agent, target))
+            {
+                agent.Held++; // it waits, as for somebody ahead, and looks again then whether the way is still open
+                return;
+            }
             if (agent.Waiting)
             {
                 if (AllySpacing && HoldsBack(agent, target)) return;
@@ -939,7 +960,8 @@ public sealed partial class Simulation
         }
 
         var (here, step) = (path[agent.Next], path[agent.Next + 1]);
-        bool open = Nav.CanStep(World, here, step, wadeBonus: agent.WadeBonus, mover: agent);
+        // (Or it has just learnt of a trap on its way.)
+        bool open = _traps?.ThinksAgain(agent) != true && Nav.CanStep(World, here, step, wadeBonus: agent.WadeBonus, mover: agent);
         // The game's terms for a door may have told it to stop here or sent it elsewhere. If the
         // next step is the same all the same, the answer is about that.
         if (!agent.SetsOut(here, here) || agent.Next + 1 >= agent.Path!.Count || agent.Path[agent.Next + 1] != step) return;

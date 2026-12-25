@@ -133,7 +133,7 @@ public sealed class ZoneSet
     {
         ArgumentNullException.ThrowIfNull(zone);
         Put(zone);
-        Changed?.Invoke(zone.Name);
+        Tell(zone.Name);
     }
 
     /// <summary><see cref="Set"/> without telling anybody; <see cref="Tell"/> is then owed.</summary>
@@ -143,13 +143,15 @@ public sealed class ZoneSet
         Forget();
     }
 
-    internal void Tell(string name) => Changed?.Invoke(name);
+    internal void Tell(string name) { using (Of?.Telling()) Changed?.Invoke(name); }
+    /// <summary>The world it belongs to.</summary>
+    internal World? Of { private get; set; }
 
     public bool Remove(string name)
     {
         if (!_byName.Remove(name)) return false;
         Forget();
-        Changed?.Invoke(name);
+        Tell(name);
         return true;
     }
 
@@ -259,7 +261,7 @@ public sealed class ZoneSet
         return names;
     }
 
-    internal void Tell(IEnumerable<string> names, List<Exception> errors) => PlaceEvents.Raise(Changed, names, errors);
+    internal void Tell(IEnumerable<string> names, List<Exception> errors) => PlaceEvents.Raise(Of, Changed, names, errors);
 
     /// <summary>Whether the named zone exists and holds the cell.</summary>
     public bool Contains(string name, Int3 cell) => _byName.TryGetValue(name, out var zone) && zone.Contains(cell);
@@ -349,7 +351,7 @@ public abstract class NamedSet<T> where T : class
     {
         ArgumentNullException.ThrowIfNull(item);
         Put(item);
-        Changed?.Invoke(NameOf(item));
+        Tell(NameOf(item));
     }
 
     /// <summary><see cref="Set"/> without telling anybody; <see cref="Tell(string)"/> is then owed.</summary>
@@ -359,13 +361,15 @@ public abstract class NamedSet<T> where T : class
         _ordered = null;
     }
 
-    internal void Tell(string name) => Changed?.Invoke(name);
+    internal void Tell(string name) { using (Of?.Telling()) Changed?.Invoke(name); }
+    /// <summary>The world it belongs to.</summary>
+    internal World? Of { private get; set; }
 
     public bool Remove(string name)
     {
         if (!_byName.Remove(name)) return false;
         _ordered = null;
-        Changed?.Invoke(name);
+        Tell(name);
         return true;
     }
 
@@ -396,16 +400,17 @@ public abstract class NamedSet<T> where T : class
         return names;
     }
 
-    internal void Tell(IEnumerable<string> names, List<Exception> errors) => PlaceEvents.Raise(Changed, names, errors);
+    internal void Tell(IEnumerable<string> names, List<Exception> errors) => PlaceEvents.Raise(Of, Changed, names, errors);
 }
 
 /// <summary>Telling listeners of many changes at once, such that one failing does not keep the others from hearing.</summary>
 internal static class PlaceEvents
 {
-    public static void Raise(Action<string>? changed, IEnumerable<string> names, List<Exception> errors)
+    public static void Raise(World? of, Action<string>? changed, IEnumerable<string> names, List<Exception> errors)
     {
         if (changed == null) return;
         var handlers = changed.GetInvocationList();
+        using var telling = of?.Telling();
         foreach (string name in names)
         foreach (Action<string> handler in handlers)
         {
@@ -524,6 +529,7 @@ public sealed partial class World
 
     private void AttachPlaces()
     {
+        Zones.Of = Markers.Of = Routes.Of = this;
         // A file with a block leaves the change to the block; a file without one leaves no places.
         Reloaded += () =>
         {

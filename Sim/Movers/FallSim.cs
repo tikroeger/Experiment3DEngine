@@ -219,6 +219,7 @@ public sealed partial class FallSim
     {
         if (_telling || !World.IsWhole) return;
         _telling = true;
+        using var telling = World.Telling();
         try
         {
             int loads = World.LoadCount, events = _events.Count;
@@ -295,7 +296,8 @@ public sealed partial class FallSim
                 if (World.Entities.At(at).Count == 0) continue;
                 foreach (var e in World.Entities.At(at))
                 {
-                    if (e.Placement != EntityPlacement.Cells || e.Cell.Y != at.Y || _entities.ContainsKey(e.Id) || Holds(e)) continue;
+                    // (What rolls falls by itself, see RollSim, and lies still while it is wedged.)
+                    if (e.Placement != EntityPlacement.Cells || e.Def.Rolls != null || e.Cell.Y != at.Y || _entities.ContainsKey(e.Id) || Holds(e)) continue;
                     long y = e.Cell.Y * Unit;
                     _entityIdsStale = true;
                     _entities[e.Id] = new Faller { Id = e.Id, From = e.Cell, Cell = e.Cell, FromY = y, Y = y };

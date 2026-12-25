@@ -15,10 +15,14 @@ public sealed record MoveRoute(IReadOnlyList<Int3> Cells, IReadOnlyList<int> Poi
 {
     /// <summary>
     /// What comes after these cells, if the way leads through a lift or another mover; null if one
-    /// walks all of it. An order given in turn-based mode never rides: there this tells which lift
-    /// leads to the goal and where it is boarded, and the order itself is refused.
+    /// walks all of it. In turn-based mode it tells which lift leads to the goal and where it is boarded.
     /// </summary>
     public RideAhead? Ride { get; init; }
+    /// <summary>
+    /// In turn-based mode, with a <see cref="Ride"/>: the order does not get there in this turn, but goes on by itself in later ones, and
+    /// arrives in one of those (<see cref="MoverTurnRules.OrderGoesOn"/>). An order that is only too far to walk does not: it ends at <see cref="Within"/>.
+    /// </summary>
+    public bool LaterTurn { get; init; }
     /// <summary>Seconds until the goal is reached, with all waiting and riding. Null if that cannot be known (<see cref="RideAhead"/>).</summary>
     public double? Expected => Ride == null ? Seconds : Seconds + Ride.Wait + Ride.Travel + Ride.Then?.Expected;
     /// <summary>Action points for all of it.</summary>
@@ -38,6 +42,8 @@ public sealed record MoveRoute(IReadOnlyList<Int3> Cells, IReadOnlyList<int> Poi
 /// It says what held when it searched. Make a new one (<see cref="Simulation.SearchTurnRoutes"/>)
 /// after the agent has moved or the world, a door or what the agent carries has changed. Who
 /// stands where and how many points the agent has left are looked up anew each time.
+///
+/// Past traps the agent knows of (<see cref="TrapDef.Avoid"/>) a longer way is taken, as in real time; the points told are those of that way.
 /// </summary>
 public sealed class TurnRoutes
 {
@@ -46,28 +52,63 @@ public sealed class TurnRoutes
 
     private readonly Simulation _sim;
     private readonly int _wadeBonus;
-    private readonly Dictionary<Int3, int> _cost = new();
-    private readonly Dictionary<Int3, Int3> _from = new();
-    private readonly HashSet<Int3> _settled = new();
-    private readonly PriorityQueue<Int3, int> _open = new();
-    private readonly List<(Int3 Cell, float Cost)> _neighbours = new(12);
+
+    /// <summary>A cell that was reached.</summary>
+    private struct Reached
+    {
+        public Int3 Cell;
+        /// <summary>Action points for the best way there known so far, final once it is settled.</summary>
+        public int Cost;
+        /// <summary>What the search goes by: the points and, where the agent knows of traps, what it is worth not to walk into them. Without any the points themselves.</summary>
+        public int Rank;
+        /// <summary>Which of the <see cref="_reached"/> that way comes from; -1 for the start.</summary>
+        public int From;
+        public bool Settled;
+    }
+
+    /// <summary>In the order in which they were first reached.</summary>
+    private Reached[] _reached = new Reached[64];
+    private int _count, _settled;
+    private bool _running;
+    private readonly PriorityQueue<int, int> _open = new();
+    /// <summary>Where in the list a cell is, for the first <see cref="_listed"/> of them: brought up to date when somebody asks.</summary>
+    private readonly Dictionary<Int3, int> _where = new();
+    private int _listed;
+    private readonly Func<Agent, Int3, int>? _danger;
 
     internal TurnRoutes(Simulation sim, Int3 start, int wadeBonus, Agent? mover)
     {
         (_sim, Start, _wadeBonus, Agent) = (sim, start, wadeBonus, mover);
+        _danger = mover == null ? null : sim.World.DangerFor;
         if (!Nav.IsStandable(sim.World, start, ignoreFill: true)) return;
-        _cost[start] = 0;
-        _open.Enqueue(start, 0);
+        _reached[_count++] = new Reached { Cell = start, From = -1 };
+        _open.Enqueue(0, 0);
     }
+
+    private int Find(Int3 cell)
+    {
+        for (; _listed < _count; _listed++) _where.Add(_reached[_listed].Cell, _listed);
+        return _where.GetValueOrDefault(cell, -1);
+    }
+
+    private bool IsSettled(Int3 cell) => Find(cell) is >= 0 and var i && _reached[i].Settled;
 
     public Agent? Agent { get; }
     /// <summary>Where the routes begin: the cell the agent is in or, while it is between two, the one it is about to reach.</summary>
     public Int3 Start { get; }
     /// <summary>Number of cells whose cheapest route is known.</summary>
-    public int Searched => _settled.Count;
+    public int Searched => _settled;
 
-    /// <summary>Everything seen so far, with a cost that is final for cells within the budget once <see cref="Run"/> has found no goal.</summary>
-    internal Dictionary<Int3, int> Costs => _cost;
+    /// <summary>Everything seen so far, with a cost that is final for cells within the budget once <see cref="Run"/> has found no goal. A new one on every call.</summary>
+    internal Dictionary<Int3, int> Costs()
+    {
+        var costs = new Dictionary<Int3, int>(_count);
+        foreach (ref readonly var cell in _reached.AsSpan(0, _count)) costs.Add(cell.Cell, cell.Cost);
+        return costs;
+    }
+
+    /// <summary>The same for one cell; null if it was not seen.</summary>
+    internal int? CostSoFar(Int3 cell) => Find(cell) is >= 0 and var i ? _reached[i].Cost : null;
 
     /// <summary>
     /// Searches on until the route to a cell is known, or until there turns out to be none. Looks at no
@@ -76,18 +117,18 @@ public sealed class TurnRoutes
     /// </summary>
     public bool Search(Int3 goal, int cells = int.MaxValue)
     {
-        if (_settled.Contains(goal) || Exhausted || CannotStand(goal)) return true;
+        if (IsSettled(goal) || Exhausted || CannotStand(goal)) return true;
         Run(int.MaxValue, new[] { goal }, MaxCells, cells);
-        return _settled.Contains(goal) || Exhausted;
+        return IsSettled(goal) || Exhausted;
     }
 
     /// <summary>No route ends there, so there is no need to search the whole level for one. (The start may be snowed in deeper.)</summary>
     private bool CannotStand(Int3 goal) => goal != Start && !Nav.IsStandable(_sim.World, goal, wadeBonus: _wadeBonus);
 
-    private bool Exhausted => _open.Count == 0 || _settled.Count >= MaxCells;
+    private bool Exhausted => _open.Count == 0 || _settled >= MaxCells;
 
     /// <summary>Action points for the cheapest route to a cell, whoever holds it and however many the agent has. Null if there is none.</summary>
-    public int? CostTo(Int3 goal) => Search(goal) && _settled.Contains(goal) ? _cost[goal] : null;
+    public int? CostTo(Int3 goal) => Search(goal) && IsSettled(goal) ? _reached[Find(goal)].Cost : null;
 
     /// <summary>The cheapest route to a cell, whoever holds it and however many points the agent has. Null if there is none.</summary>
     public MoveRoute? To(Int3 goal)
@@ -98,7 +139,7 @@ public sealed class TurnRoutes
         int within = 0;
         for (int i = 1; i < cells.Count; i++)
         {
-            points[i] = _cost[cells[i]];
+            points[i] = _reached[Find(cells[i])].Cost;
             if (Agent != null && points[i] <= Agent.ActionPoints && !_sim.IsOccupied(cells[i], Agent)) within = i;
         }
         return new MoveRoute(cells, points, within, _sim.WalkingTime(Agent, cells));
@@ -113,13 +154,14 @@ public sealed class TurnRoutes
     public MoveRoute? ToRide(Int3 goal)
     {
         if (Agent == null || _sim.MoversIfAny?.FirstRide(Agent, Start, goal) is not { } first) return null;
-        return To(first.Landing) is { } route ? route with { Ride = first.Ride } : null;
+        return To(first.Landing) is { } route ? route with { Ride = first.Ride, LaterTurn = _sim.MoversIfAny!.InTurns.OrderGoesOn } : null;
     }
 
     internal List<Int3> WayTo(Int3 goal)
     {
         var cells = new List<Int3> { goal };
-        for (var c = goal; _from.TryGetValue(c, out var previous); c = previous) cells.Add(previous);
+        if (Find(goal) is >= 0 and var i)
+            while ((i = _reached[i].From) >= 0) cells.Add(_reached[i].Cell);
         cells.Reverse();
         return cells;
     }
@@ -131,32 +173,75 @@ public sealed class TurnRoutes
     /// </summary>
     internal Int3? Run(int budget, IReadOnlyList<Int3>? goals, int maxCells = MaxCells, int cells = int.MaxValue)
     {
-        while (cells > 0 && _settled.Count < maxCells && _open.TryDequeue(out var current, out int priority))
+        if (_open.Count == 0) return null;
+        if (_running) throw new InvalidOperationException("A rule of the game that is asked in the middle of a search for a way cannot use that same search; it needs one of its own");
+        bool goesOn = _count > 1;
+        if (goesOn) Find(Start); // brings the index up to date
+        var world = NavCells.Open(_sim.World, ignoreFill: false, _wadeBonus, Agent);
+        _running = true;
+        try
         {
-            if (priority > _cost[current] || !_settled.Add(current)) continue; // stale queue entry
-            cells--;
-            try
+            while (cells > 0 && _settled < maxCells && _open.TryDequeue(out int current, out int priority))
             {
-                Nav.Neighbours(_sim.World, current, _neighbours, wadeBonus: _wadeBonus, mover: Agent);
-                foreach (var (next, _) in _neighbours)
+                if (priority > _reached[current].Rank || _reached[current].Settled) continue; // stale queue entry
+                _reached[current].Settled = true;
+                _settled++;
+                cells--;
+                var at = _reached[current].Cell;
+                try
                 {
-                    long total = (long)priority + Nav.StepPoints(_sim.World, current, next, Agent);
-                    if (total > budget) continue;
-                    if (_cost.TryGetValue(next, out int old) && old <= total) continue;
-                    _cost[next] = (int)total;
-                    _from[next] = current;
-                    _open.Enqueue(next, (int)total);
+                    int from = world.NumberOf(at);
+                    if (!goesOn) world.Note(from, current);
+                    // Who is sent into what they never enter goes there, but nobody goes on through it.
+                    bool ends = _danger != null && at != Start && _danger(Agent!, at) == TrapDef.Never;
+                    foreach (ref readonly var step in ends ? default : world.StepsFrom(from))
+                    {
+                        int points = world.PointsOf(from, step);
+                        long total = (long)_reached[current].Cost + points;
+                        if (total > budget) continue;
+                        long rank = total;
+                        if (_danger != null)
+                        {
+                            long worth = _danger(Agent!, world.CellOf(step.To));
+                            rank = (long)priority + points + (worth == TrapDef.Never ? 0 : worth * Nav.OrthogonalStepPoints);
+                            if (rank > int.MaxValue) continue;
+                        }
+                        int next = world.NoteOn(step.To);
+                        if (next < 0 && goesOn)
+                        {
+                            next = _where.GetValueOrDefault(world.CellOf(step.To), -1); // an earlier call may have come by it
+                            if (next >= 0) world.Note(step.To, next);
+                        }
+                        if (next < 0)
+                        {
+                            next = _count++;
+                            if (next == _reached.Length) Array.Resize(ref _reached, 2 * next);
+                            _reached[next] = new Reached { Cell = world.CellOf(step.To), Cost = (int)total, Rank = (int)rank, From = current };
+                            world.Note(step.To, next);
+                            _open.Enqueue(next, (int)rank);
+                            continue;
+                        }
+                        if (_reached[next].Rank <= rank) continue;
+                        (_reached[next].Cost, _reached[next].Rank, _reached[next].From) = ((int)total, (int)rank, current);
+                        _open.Enqueue(next, (int)rank);
+                    }
                 }
+                catch
+                {
+                    // The game's terms for a door failed. The search is kept, so the next call has to look at this cell again.
+                    // (It may then come up with another of several ways that cost the same than an order does. The price is right.)
+                    _reached[current].Settled = false;
+                    _settled--;
+                    _open.Enqueue(current, priority);
+                    throw;
+                }
+                if (goals != null && goals.Contains(at)) return at;
             }
-            catch
-            {
-                // The game's terms for a door failed. The search is kept, so the next call has to look at this cell again.
-                // (It may then come up with another of several ways that cost the same than an order does. The price is right.)
-                _settled.Remove(current);
-                _open.Enqueue(current, priority);
-                throw;
-            }
-            if (goals != null && goals.Contains(current)) return current;
+        }
+        finally
+        {
+            _running = false;
+            world.Close();
         }
         return null;
     }
@@ -178,8 +263,8 @@ public sealed partial class Simulation
     /// What <see cref="OrderMove"/> would answer, and the way the agent would take, without
     /// ordering anything. In turn-based mode there is a route also if it is not the agent's turn,
     /// or if its points do not get it anywhere; see <see cref="MoveRoute.Within"/>. Where the way leads through a lift,
-    /// the route goes as far as the stop and <see cref="MoveRoute.Ride"/> says what comes then. In turns no order
-    /// does that: the answer is that the goal cannot be reached, and the route is the way to the lift.
+    /// the route goes as far as the stop and <see cref="MoveRoute.Ride"/> says what comes then; in turns the goal is
+    /// reached in a later turn (<see cref="MoveRoute.LaterTurn"/>). A lift is ridden in turns only if one cannot walk there.
     /// </summary>
     public OrderResult PreviewMove(Agent agent, Int3 goal, out MoveRoute? route, int maxExpanded = 20000)
     {
@@ -197,8 +282,19 @@ public sealed partial class Simulation
             var changed = After(agent, standing, Reason.None);
             if (changed.IsNone && route == null)
             {
-                route = search.ToRide(goal);
-                changed = After(agent, standing, Reason.None);
+                if (_movers == null) return why.IsNone ? Reason.Unreachable : why;
+                if (goal == agent.Cell && _movers.IsCarried(agent)) route = new MoveRoute(new[] { goal }, new[] { 0 }, 0, 0); // it is riding, and stays
+                else
+                {
+                    var trip = _movers.RideInTurn(agent, new[] { goal }, out var ride);
+                    if (trip is { } t)
+                    {
+                        route = _movers.RouteInTurn(agent, t, search);
+                        ride = After(agent, standing, _movers.CannotBegin(agent, t));
+                        if (!ride.IsNone && ride != Reason.NotEnoughPoints) route = null;
+                    }
+                    return why.IsNone ? ride : why;
+                }
             }
             if (!changed.IsNone)
             {
@@ -206,7 +302,7 @@ public sealed partial class Simulation
                 return changed;
             }
             if (!why.IsNone) return why;
-            if (route is not { Ride: null }) return Reason.Unreachable;
+            if (route == null) return Reason.Unreachable;
             return route.Within == 0 && route.Cells.Count > 1 ? Reason.NotEnoughPoints : OrderResult.Ok;
         }
         if (_movers?.Preview(agent, goal, maxExpanded, standing, out route) is { } answer) return answer;

@@ -273,8 +273,24 @@ public sealed partial class StructureSim
         }
         int now = taken + (int)applied;
         _damage[piece] = (mat, shape, now);
-        Damaged?.Invoke(new DamagedEvent(piece, mat, shape, kind, (int)applied, hp - now, hp));
+        using (_world.Telling()) Damaged?.Invoke(new DamagedEvent(piece, mat, shape, kind, (int)applied, hp - now, hp));
         return new(DamageOutcome.Damaged, (int)applied, hp - now);
+    }
+
+    /// <summary>Would <see cref="Damage(Piece, int, DamageKind)"/> break the piece? Changes nothing.</summary>
+    public bool WouldBreak(Piece piece, int amount, DamageKind kind) =>
+        !IsProtected(piece) && WouldBreak(_world, piece, amount, kind, DamageAt(piece));
+
+    /// <summary>The same in a world whose structure nothing has touched yet.</summary>
+    internal static bool WouldBreakFresh(World world, Piece piece, int amount, DamageKind kind) => WouldBreak(world, piece, amount, kind, 0);
+
+    private static bool WouldBreak(World world, Piece piece, int amount, DamageKind kind, int taken)
+    {
+        ushort mat = piece.IsFace ? world.GetFace(piece.Cell, piece.Axis) : world.GetSolid(piece.Cell);
+        if (mat == MaterialTable.Air || amount <= 0) return false;
+        var def = world.Materials[mat];
+        int hp = HitPointsOf(def, piece, piece.IsFace ? CellShape.Full : world.GetShape(piece.Cell));
+        return hp > 0 && taken + (long)amount * (def.Vulnerability ?? Vulnerability.Default).Of(kind) / 100 >= hp;
     }
 
     /// <summary>Takes damage off a piece again. Returns how much was mended.</summary>
@@ -527,7 +543,7 @@ public sealed partial class StructureSim
             _exploding = false;
         }
         if (resets == _resets)
-            try { Exploded?.Invoke(new ExplodedEvent(centre, radius, power, damaged, broken)); }
+            try { using (_world.Telling()) Exploded?.Invoke(new ExplodedEvent(centre, radius, power, damaged, broken)); }
             catch (Exception e) { World.Note(e, ref errors); }
         World.Throw(errors);
         return broken;
