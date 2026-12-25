@@ -24,9 +24,11 @@ public sealed partial class SteamSheet
     private void BuildLevel()
     {
         (_camera.Yaw, _camera.Pitch, _camera.SizeGoal, _camera.Target) = (20, 34, 17, new(12.6f, 2, 9.4f));
+        SteamHall.AddMaterials(MaterialTables.CreateFlammable()); // for how brick and tile are laid, as in the game
         _game = new SteamGame();
         _bot = new SteamBot(SteamBot.Thrifty);
         _ails = false;
+        _tried.Clear();
         var sim = _game.Sim; // it brings its faults with it
         for (int i = 0; i < Skip * 60; i++) Step();
         if (OS.GetCmdlineUserArgs().Contains("--ail")) Ail(600);
@@ -36,7 +38,17 @@ public sealed partial class SteamSheet
         var view = new WorldView { Name = "WorldView" };
         _stage!.AddChild(view);
         view.Init(_game.World);
-        if (!_plain) _stage.AddChild(SteamScenery.EngineYard());
+        if (!_plain && _tried.Count == 0) _stage.AddChild(SteamScenery.EngineYard()); // what is tried out stands where the street would be
+        // The cooling water comes from the river, through a box of bricks at the end of each pipe.
+        foreach (var condenser in _tried.Where(e => e.Def.Name == "surface_condenser"))
+        {
+            var b = new ModelBuilder();
+            b.Add(ModelKit.Box(Stuff.Of(Laid.Brick, new(0.35f, 0.175f, 0.12f), new(0.17f, 0.12f, 0.095f), 0.7f), new(0.9f, 0.8f, 0.5f), 0.01f), new(0, 0.4f, 0));
+            b.Add(ModelKit.Box(Stuff.Enamel(SteamProps.Black, 0.4f), new(0.98f, 0.07f, 0.58f), 0.02f), new(0, 0.83f, 0));
+            var box = b.Build("River");
+            box.Position = new(condenser.Cell.X + 2.5f, 1, condenser.Cell.Z + 4.75f);
+            _stage.AddChild(box);
+        }
         var people = new List<AgentView>();
         var models = EntityModels.CreateDefault(Furnishing.Boiler);
         PlantModels.Register(models);
@@ -152,8 +164,9 @@ public sealed partial class SteamSheet
 
     public override void _PhysicsProcess(double delta)
     {
-        if (_game == null) return;
-        for (int i = 0; i < _pace; i++) Step();
+        for (int i = 0; i < _pace; i++)
+            if (_game != null) Step();
+            else if (_works != null) StepWorks();
     }
 
     private void ShowLevel(double delta)

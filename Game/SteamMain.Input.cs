@@ -89,8 +89,8 @@ public partial class SteamMain
             lines.Add(Ui.Tint(fault.Stage >= FaultStage.Seen ? Ui.Colours.Bad : Ui.Colours.Warn, fault.Name == SteamGame.Joint
                 ? "The joint behind it hisses. It costs a little steam now, and more every hour." : fault.Stage >= FaultStage.Seen ? "A bearing smokes, and will seize." : "A bearing chirps, once in every turn: it has run dry."));
         if (e.Def.Name is SteamDefs.SmallEngine or SteamDefs.NewEngine && m.Node != null) lines.Add($"Turns {_sim.Networks.Reading(m.Node, 1)} times a minute.");
-        if (e.Def.Name == "firebox") lines.Add(_game.CoalOn(e) is var coal && coal == 0 ? Ui.Tint(Ui.Colours.Bad, "No coal on the grate.") : $"{coal} scuttle{(coal == 1 ? "" : "s")} on the grate; at full fire one lasts ten seconds.");
-        if (e.Def.Name == "box") lines.Add($"{_sim.Machines.CountOf(e, _game.World.EntityDefs[e.Get(InstrumentKeys.Name).AsText == "coal" ? "coal" : "ash"])} scuttles in it. The dealer fills up the coal overnight; you pay for what was burnt.");
+        if (e.Def.Name == "firebox") lines.Add(_game.CoalOn(e) is var coal && coal == 0 ? Ui.Tint(Ui.Colours.Bad, "No coal in the fire.") : $"{coal} bucket{(coal == 1 ? "" : "s")} of coal in the fire; at full fire one lasts ten seconds.");
+        if (e.Def.Name == "box") lines.Add($"{_sim.Machines.CountOf(e, _game.World.EntityDefs[e.Get(InstrumentKeys.Name).AsText == "coal" ? "coal" : "ash"])} buckets in it. The dealer fills up the coal overnight; you pay for what was burnt.");
         if (m.Gauge is { } gauge) lines.Add($"It shows {MachineView.Words(gauge.Quantity, _sim.Networks.Read(gauge))}.");
         if (m.Control is { } control) lines.Add($"Holds the {control.Gauge.Name} at {MachineView.Words(control.Gauge.Quantity, control.Target)} with the {(control.Node.Name ?? "machine").Replace("_2", ", the second one")}.");
         if (m.Def?.Vessel is { } vessel && _sim.Networks.NetworkAt(e.Cell, _sim.Networks.Catalog.KindId(vessel)) is >= 0 and var net && _sim.Networks.TryGetState(net, out var s))
@@ -120,7 +120,7 @@ public partial class SteamMain
         {
             bool busy = _game.InCare(e);
             (string how, string what) = fault.Name == SteamGame.Joint ? ("With the valve shut and the pipe empty:", "Tighten the joint") : ("It may go on running meanwhile:", "Oil the bearing");
-            rows.Add(new(how, (busy ? "Ada is at it" : what, busy, () => Act(what, () => _game.Care(e, fault.Name)))));
+            rows.Add(new(how, (busy ? "Somebody sees to it" : what, busy, () => Act(what, () => _game.Care(e, fault.Name)))));
         }
         if (e.Def.Name == "firebox") rows.Add(new("", ("Shovel coal", false, () => Act("Shovel coal", () => _game.Stoke(e)))));
         if (m.Def?.Regulates == true && m.Control is { } control)
@@ -134,9 +134,9 @@ public partial class SteamMain
         {
             var holder = _game.HolderOf(m);
             var openings = e.Def.Name == "firebox" ? Openings.Select(o => o.Opening == 0 ? (Label: "Low", Opening: Banked) : o).ToArray() : Openings;
-            int nearest = openings.MinBy(o => Math.Abs(o.Opening - m.Node!.Opening)).Opening;
-            string what = e.Def.Name switch { "firebox" => "Damper", SteamDefs.SmallEngine => "Throttle", _ => "How far it is open" };
-            rows.Add(new(holder != null ? $"{what}: a regulator holds it" : what, openings.Select(o => (o.Label, holder == null && o.Opening == nearest, (Action)(() => SetByHand(e, m, o.Opening)))).ToArray()));
+            int nearest = openings.MinBy(o => Math.Abs(o.Opening - _game.OpeningAsked(e))).Opening;
+            string what = e.Def.Name switch { "firebox" => "Damper", SteamDefs.SmallEngine or SteamDefs.NewEngine => "Throttle", _ => "How far it is open" };
+            rows.Add(new(holder != null ? $"{what}: a regulator holds it" : _game.IsSent(e) ? $"{what}: somebody goes there" : what, openings.Select(o => (o.Label, holder == null && o.Opening == nearest, (Action)(() => SetByHand(e, m, o.Opening)))).ToArray()));
         }
         if (_sim.Building.ThingOf(e) is { } thing && _sim.Building.CheckTakeDown(new[] { thing }) is { Ok: true } check)
             rows.Add(new("", ($"Take it down, {check.Cost.Sum(g => g.Count)} crowns back", false, () => { _sim.Building.TakeDown(new[] { thing }); _journal.Write(_game, "taken down", title); })));

@@ -377,7 +377,14 @@ public sealed partial class Builder
     public IReadOnlyList<BuildConnection> Connections(string def, Int3 cell, int rotation = 0)
     {
         _ = Nets; // pipes that came with a file count
-        return _known.TryGetValue(def, out var k) ? Connections(k, new BuildItem(def, cell, rotation), new Along()) : Array.Empty<BuildConnection>();
+        return _known.TryGetValue(def, out var k) ? Connections(k.Entity, new BuildItem(def, cell, rotation), new Along()) : Array.Empty<BuildConnection>();
+    }
+
+    /// <summary>The same for a machine that stands there, also for one that nobody can build. Nothing for what is no machine or is carried.</summary>
+    public IReadOnlyList<BuildConnection> Connections(Entity e)
+    {
+        _ = Nets;
+        return e.Placement == EntityPlacement.Cells ? Connections(e.Def, new BuildItem(e.Def.Name, e.Cell, e.Rotation), new Along()) : Array.Empty<BuildConnection>();
     }
 
     private static readonly (NetworkSides Side, Int3 Way, NetworkSides Back)[] Ways =
@@ -387,11 +394,11 @@ public sealed partial class Builder
         (NetworkSides.ZNeg, new(0, 0, -1), NetworkSides.ZPos), (NetworkSides.ZPos, new(0, 0, 1), NetworkSides.ZNeg),
     };
 
-    private List<BuildConnection> Connections(Known k, BuildItem item, Along along)
+    private List<BuildConnection> Connections(EntityDef? entity, BuildItem item, Along along)
     {
         var list = new List<BuildConnection>();
-        if (k.Entity == null || _sim.MachinesIfAny?.DefOf(k.Entity.Name) is not { } machine) return list;
-        var size = k.Entity.Size;
+        if (entity == null || _sim.MachinesIfAny?.DefOf(entity.Name) is not { } machine) return list;
+        var size = entity.Size;
         if (machine.Reads is { } quantity)
         {
             var found = _sim.Machines.Watched(item.Cell, item.Rotation, quantity);
@@ -457,7 +464,7 @@ public sealed partial class Builder
 
     /// <summary>Is there no pipe yet at an end that needs one? What comes from the open world or goes there does not count.</summary>
     private bool LacksConnection(Known k, BuildItem item, Along along) =>
-        k.Def.NeedsConnection && Connections(k, item, along).Where(c => !c.World).GroupBy(c => (c.Kind, c.Cell)).Any(c => !c.Any(side => side.Joined));
+        k.Def.NeedsConnection && Connections(k.Entity, item, along).Where(c => !c.World).GroupBy(c => (c.Kind, c.Cell)).Any(c => !c.Any(side => side.Joined));
 
     private static NetworkSides SideTo(Int3 way)
     {

@@ -59,6 +59,7 @@ public sealed partial class SteamGame
         Things = Level.Things.ToDictionary(t => t.Name);
         SteamDefs.AddTo(Sim, Level, name => Things.TryGetValue(name, out var thing) ? thing.Cost : null);
         SetUpFaults();
+        SetUpErrands();
         Purse = new Purse { Cents = (long)Math.Round(Level.Purse * 100), Limit = (long)Math.Round(Level.Limit * 100) };
         Sim.Building.Funds = Purse;
         Sim.Building.Unlocked = (_, def) => IsUnlocked(def.Name);
@@ -155,6 +156,7 @@ public sealed partial class SteamGame
             }
         }
         if (_waiting != null && Sim.Tick % 6 == 0) PlaceWaiting();
+        if (_errands.Count > 0 && Sim.Tick % 6 == 0) RunErrands();
         if (Clock.TimeOfDay >= Closing) EndDay();
     }
 
@@ -191,13 +193,21 @@ public sealed partial class SteamGame
         foreach (var fire in Of("firebox"))
         {
             bool burns = CoalOn(fire.Entity!) > 0;
-            if (burns) _burnt.Add(fire.Id);
-            else if (_burnt.Remove(fire.Id)) Record("The fire has gone out. Put coal on and open the damper.", fire.Entity!.Cell, true);
+            if (burns) _burnt[fire.Id] = Sim.Tick;
+            else if (_burnt.TryGetValue(fire.Id, out long last) && (_workers.Count == 0 || Sim.Tick - last >= ColdFire))
+            {
+                _burnt.Remove(fire.Id);
+                // With a stoker it is no task for the player, but what it costs to have sent the stoker elsewhere.
+                if (_workers.Count == 0) Record("The fire has gone out. Put coal on and open the damper.", fire.Entity!.Cell, true);
+                else Record($"A fire has burnt down: nobody was there to stoke. {Sim.Agents.First().Name} puts coal on as soon as there is time.", fire.Entity!.Cell);
+            }
         }
     }
 
-    /// <summary>Fires that were seen burning, only to tell when one goes out.</summary>
-    private readonly HashSet<int> _burnt = new();
+    /// <summary>When each fire was last seen burning, only to tell when one goes out.</summary>
+    private readonly Dictionary<int, long> _burnt = new();
+    /// <summary>With a stoker, a fire that is out for a moment between two buckets is not spoken of.</summary>
+    private const int ColdFire = 4 * 60;
 
     private static string Names(IReadOnlyList<Customer> list) => string.Join(" and ", list.Select((c, i) => i == 0 ? c.Def.Title : c.Def.Title.ToLowerInvariant()));
 
@@ -335,6 +345,7 @@ public sealed partial class SteamGame
 /// <param name="Heat">Where the heat of the coal went, in the fine units of the books.</param>
 public sealed record DayPage(int Day, IReadOnlyList<(string Title, long Cents, int Share)> Sold, IReadOnlyList<(Entry What, long Cents)> Spent, IReadOnlyList<(string Where, long Heat)> Heat, long Fired, IReadOnlyList<string> Notes)
 {
-    /// <summary>What share of all that went somewhere went there, in percent. (On a day without a fire the boiler gives what it still had.)</summary>
-    public int Percent(int i) => (int)(Heat[i].Heat * 100 / Math.Max(1, Heat.Sum(h => h.Heat)));
+    /// <summary>What share of all that went somewhere went there, in percent; together they are 100. (On a day without a fire the boiler gives what it still had.)</summary>
+    public int Percent(int i) => UpTo(i + 1) - UpTo(i);
+    private int UpTo(int i) => Heat.Sum(h => h.Heat) is > 0 and var all ? (int)((Heat.Take(i).Sum(h => h.Heat) * 100 + all / 2) / all) : 0;
 }

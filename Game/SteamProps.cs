@@ -19,7 +19,10 @@ public static partial class SteamProps
         ["water_pipe"] = new(new(0.10f, 0.20f, 0.27f), 0.13f) { Flange = 0.19f, FlangeColor = new(0.62f, 0.43f, 0.18f) },
         ["thin_water_pipe"] = new(new(0.12f, 0.24f, 0.31f), 0.06f) { Flange = 0.09f, FlangeColor = new(0.62f, 0.43f, 0.18f) },
         ["exhaust_pipe"] = new(new(0.075f, 0.19f, 0.15f), 0.30f) { Flange = 0.37f, FlangeColor = new(0.62f, 0.43f, 0.18f), Glow = 0.03f },
-        ["shaft"] = new(new(0.60f, 0.60f, 0.62f), 0.06f) { Flange = 0.11f, FlangeColor = Oxblood, Glow = 0 },
+        // Harder steel for more pressure: dark, with thick bolted rings.
+        ["steel_steam_pipe"] = new(new(0.20f, 0.20f, 0.22f), 0.14f) { Flange = 0.23f, FlangeColor = new(0.42f, 0.42f, 0.45f), Glow = 0.08f },
+        ["flue"] = new(BrickTone, 0.44f) { Flange = 0, Meshes = FlueMeshes },
+        ["shaft"] = new(new(0.60f, 0.60f, 0.62f), 0.06f) { Flange = 0.11f, FlangeColor = Oxblood, Glow = 0, Stands = ShaftStands },
     };
 
     /// <summary>
@@ -43,6 +46,38 @@ public static partial class SteamProps
         Machine("electric_air_pump", () => AirPump(true));
         Machine("town_main", TownMain);
         Machine("exhaust_heater", ExhaustHeater);
+        // The boilers and engines of later years.
+        Machine("cornish_boiler", () => Turned(MillBoiler(1, plant: true)));
+        Machine("lancashire_boiler", () => Turned(MillBoiler(2, plant: true)));
+        Machine("water_tube_boiler", () => Turned(TubeBoiler()));
+        Machine("mill_engine", DropValveEngine);
+        Machine("fast_engine", FastEngine);
+        Machine("exhaust_head", ExhaustHead);
+        Machine("high_cylinder", () => RowCylinder(1));
+        Machine("middle_cylinder", () => RowCylinder(2));
+        Machine("low_cylinder", () => RowCylinder(3));
+        Machine("great_turbine", GreatTurbine);
+        Machine("generator", Dynamo);
+        Machine("great_generator", GreatGenerator);
+        // From storey to storey.
+        Machine(Sim.LargeMachines.Engine, FlywheelEngine);
+        Machine(Sim.LargeMachines.Boiler, () => Turned(DrumBoiler()));
+        // The way of the smoke.
+        Machine("furnace", () => Turned(Furnace()));
+        Machine("short_chimney", () => Chimney(4));
+        Machine("chimney", () => Chimney(9));
+        Machine("tall_chimney", () => Chimney(16, 3));
+        Machine("flue_fan", () => FlueFan(false));
+        Machine("electric_flue_fan", () => FlueFan(true));
+        Machine("steam_jet", SteamJet);
+        Machine("economiser", () => SmokeTubes(false));
+        Machine("superheater", () => SmokeTubes(true));
+        // Ten to sixteen of forty millimetres are a good draught.
+        Machine("draught_gauge", () => Gauge("mm", 0.325f));
+        // From shaft to shaft.
+        Machine("belt_drive", () => LevelBelt(3, 0.32f, 0.20f));
+        Machine("great_belt", () => LevelBelt(5, 0.43f, 0.34f));
+        Machine("line_belt", () => HangingBelt(3, 0.27f, 0.15f));
         // Where power goes out of the plant.
         Machine("power_shaft", ShaftOut);
         Machine("power_belt", BeltOut);
@@ -409,12 +444,15 @@ public static partial class SteamProps
     /// A Lancashire boiler in its brickwork, 3 x 3 x 6 cells: a drum with two fire tubes, both stoked from the front. Steam leaves at the top, smoke at
     /// the back. With <paramref name="fires"/> 1 it is a Cornish boiler of 2 x 2 x 4 cells.
     /// </summary>
-    public static SteamModel MillBoiler(int fires = 2)
+    /// <param name="plant">To the cells of the simulation: the flue goes off at the right, seen from the front, and nothing stands on top, where pipes and valves will be.</param>
+    public static SteamModel MillBoiler(int fires = 2, bool plant = false)
     {
         bool large = fires == 2;
         float wide = large ? 2.84f : 1.90f, longOf = large ? 5.45f : 3.60f, back = large ? -2.95f : -1.95f, wall = large ? 1.95f : 1.42f;
         float radius = large ? 1.13f : 0.76f, y = large ? 1.52f : 1.10f, front = back + longOf + (large ? 0.22f : 0.18f), tube = large ? 0.40f : 0.36f;
-        var tubes = large ? new[] { -0.52f, 0.52f } : new[] { 0f };
+        // In the plant a Lancashire boiler has five cells and no more than two in height, so that pipes can lie on it.
+        if (plant && large) (longOf, back, wall, radius, y, front, tube) = (4.52f, -2.46f, 1.45f, 0.95f, 1.03f, 2.24f, 0.34f);
+        var tubes = large ? plant ? new[] { -0.44f, 0.44f } : new[] { -0.52f, 0.52f } : new[] { 0f };
         float glass = large ? 0.42f : 0.30f, tubeY = y - radius * 0.30f, middle = back + longOf / 2;
         var model = new SteamModel { Name = large ? "LancashireBoiler" : "CornishBoiler" };
         model.With(Part("Body", b =>
@@ -438,7 +476,7 @@ public static partial class SteamProps
             b.Add(ModelKit.Turned(Stuff.Enamel(new(0.075f, 0.055f, 0.045f), 0.55f), 56, 0, (radius, 0.2f), (radius, longOf + 0.05f)), new(0, y, back), AlongZ);
             for (int i = 0; i < (large ? 5 : 3); i++) b.Add(Hoop(Brass, radius + 0.014f, radius - 0.02f, 0.06f, 56), new(0, y, back + 0.6f + i * (longOf - 1.0f) / (large ? 4 : 2)), AlongZ);
             // Where the smoke goes out: at the back, in the lowest row.
-            foreach (float x in large ? new[] { 0f } : new[] { -0.5f })
+            foreach (float x in plant ? new[] { large ? 1f : 0.5f } : large ? new[] { 0f } : new[] { -0.5f })
             {
                 b.Add(ModelKit.Box(Iron, new(0.86f, 0.86f, 0.06f), 0.02f), new(x, 0.5f, back - 0.02f));
                 b.Add(ModelKit.Box(b.Paint(new(0.01f, 0.01f, 0.01f), 1), new(0.66f, 0.66f, 0.07f), 0.02f), new(x, 0.5f, back - 0.02f));
@@ -459,8 +497,13 @@ public static partial class SteamProps
             Dial(b, new(0, gauges + 0.05f, front + 0.05f), large ? 0.27f : 0.17f);
             if (large) Sunburst(b, new(0, y + radius * 0.74f, front + 0.012f), 0.20f);
             // Plates to stand on, a gutter for the ash.
-            b.Add(ModelKit.Box(Stuff.Of(Laid.Plates, new(0.16f, 0.14f, 0.13f), new(0.03f, 0.03f, 0.03f), 0.6f), new(wide, 0.03f, large ? 0.62f : 0.48f), 0.01f), new(0, 0.015f, large ? 2.68f : 1.75f));
-            if (large)
+            b.Add(ModelKit.Box(Stuff.Of(Laid.Plates, new(0.16f, 0.14f, 0.13f), new(0.03f, 0.03f, 0.03f), 0.6f), new(wide, 0.03f, large ? 0.62f : 0.48f), 0.01f), new(0, 0.015f, plant && large ? 2.19f : large ? 2.68f : 1.75f));
+            if (plant)
+            {
+                Turned(b, Iron, new(0, y + radius - 0.03f, front - 1.1f), default, 32, (0.22f, 0), (0.22f, 0.06f), (0.17f, 0.08f), (0, 0.10f));
+                Studs(b, Brass, new(0, y + radius + 0.03f, front - 1.1f), Vector3.Up, 0.195f, 12, 0.014f);
+            }
+            else if (large)
             {
                 // On the crown: a manhole, the stop valve with its pipe, a safety valve with a dead weight.
                 float top = y + radius;

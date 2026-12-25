@@ -50,7 +50,7 @@ Room for a story: a customer is a load with a day curve and a mood, and nothing 
 
 | # | Height | What it does in play | Narrowness |
 |---|---|---|---|
-| 1 | The boiler stands on a platform, two metres above the yard with the engines and the line shaft | Coal comes at the height of the fire door; ash falls over the edge into a pan and is fetched in loads, a few times a day. Fire, main valve and joint are up, engine, bearing and ash are down: whoever is alone runs the stairs. Steam goes over people's heads, water has to climb | None: this is the level to learn in |
+| 1 | The boiler stands on a platform, two metres above the yard with the engines and the line shaft | Coal comes at the height of the fire door; ash falls over the edge into a pan and is fetched in loads, a few times a day. Fire, main valve and joint are up, engine, bearing and ash are down: whoever is alone runs the stairs, and the needle falls until they are back. So each trip is a decision: now, or after the rush? Steam goes over people's heads, water has to climb | None: this is the level to learn in |
 | 2 | Boilers in the cellar, the engine above, a flywheel through two storeys, a shaft out of every floor | The rope drive passes on power upwards, each floor costs some of it; the bearing of the flywheel is oiled from a gallery, not from the floor; the chimney's height decides how many fires it can feed | The pit of the flywheel: one person, and only while it stands |
 | 3 | River below, engine house on the bank | Every metre down to the river makes the cooling water harder to draw; when the river rises it reaches the condenser first | The well shaft: a ladder, nothing large can be carried |
 | 4 | Four decks: bunkers and stokehold at the bottom, gratings above | Coal falls down, ash has to be hoisted; heat rises, so the upper gratings are hard to work on; cylinder heads are reached from the middle grating only | Everywhere: gangways for one, who meets somebody waits; a bunker empties from the front to the back, and the way grows longer |
@@ -91,7 +91,7 @@ The units agree with the simulation: 1 unit of coal on the grate is 2.5 kg (what
 | Printing-house | 16 hp | 08–18 | 0.17 | 27 |
 | Fairground | 24 hp | 14–21 | 0.16 | 27 |
 
-All of them take their power from one line shaft along the wall and need 150 turns a minute, 200 for all they want. One fire boils about 10 units of steam a step, and the old engine makes as much power of it: 40 hp, enough for two and not quite for three, who get some 88 %. **The level is done when any three have been served well for a whole day** (95 % of what they wanted, and signed before they opened). There are three ways, each with 40 crowns at the beginning, and nothing is bought on credit. The rent is 4 crowns a day.
+All of them take their power from one line shaft along the wall and need 150 turns a minute, 200 for all they want. One fire boils about 10 units of steam a step, and the old engine makes as much power of it: 40 hp, enough for two and not quite for three, who get some 88 %. **The level is done when all four have been served well for a whole day** (95 % of what they wanted, and signed before they opened). There are three ways, each with 40 crowns at the beginning, and nothing is bought on credit. The rent is 4 crowns a day.
 
 | | Costs | Gives |
 |---|---|---|
@@ -99,22 +99,26 @@ All of them take their power from one line shaft along the wall and need 150 tur
 | **Growth:** a second boiler, a new engine | 46, 79 | twice the steam; two thirds more power from the same steam. Both together carry all four |
 | **Relief:** regulators for fire and pump | 20 | hands free from the first day; the rest comes later |
 
-**Two faults,** both from the sandbox's rules and never by chance. *The joint behind the main valve* is strained if the valve is opened all at once into a cold pipe; it hisses, costs a little more steam every hour, and can only be tightened with the valve shut and the pipe empty, so at noon. Whoever opens it a quarter first never has it. *The bearing* of the old engine runs dry after some hours of work, chirps, then smokes and seizes; it is oiled while it turns, and after the second time Ada does it by herself. A fault is taught when it is first heard, and has its name on the screen only when one has been there.
+**Two faults,** both from the sandbox's rules and never by chance. *The joint behind the main valve* is strained if the valve is opened all at once into a cold pipe; it hisses, costs a little more steam every hour, and can only be tightened with the valve shut and the pipe empty, so at noon. Tightening takes twenty seconds. Whoever opens it a quarter first never has it. *The bearing* of the old engine runs dry after some hours of work, chirps, then smokes and seizes; it is oiled while it turns, and after the second time Ada does it by herself when it is quiet; at a busy hour she has to be told. A fault is taught when it is first heard, with sound and card together. From then on the sound comes first, time slows down, and only 18 s later is it spoken of: whoever has learned to listen is ahead.
+
+**Ada is one person.** As long as the player is alone, a click sets a valve at once. From the moment there is a stoker, every valve and every repair is an *errand*: somebody walks there, one after the other, up or down the stair, and nobody stokes meanwhile. The fire is kept small on purpose (two buckets when one is left), so that her absence shows on the needle: oiling the bearing takes 8 s and costs about one bar of two (`WhileAdaIsDownInTheYardNobodyStokesAndTheNeedleShowsIt`). Regulators set their valves without her, which is what they are bought for; a second hand, Emil, costs 6 crowns a day from day 2 on. In the bots' games she goes down the stair three to seven times a day.
 
 **Rushes.** Once or twice a day somebody asks for half as much again for an hour or so, for double pay, an hour before. A promise kept lifts the mood, a promise broken costs twice that; a no costs nothing. The page of the day counts only what was agreed at first.
 
 As played by the bots, who react at a glance every 4 s (`Sim.Tests/SteamTests.cs`):
 
-| Bot | Done after | Purse then | What the last day brought, less coal, wages and rent | Mood of its customers |
+| Bot | Done after | Purse then | By how much the purse grew on that day | Mood of its customers after six days |
 |---|---|---|---|---|
-| greedy | day 3 | 45 | 85 | 100, 100, 100, 100 |
-| thrifty | day 2 | −17 | 48 | 100, 100, 100 |
-| cautious | day 2 | 22 | 41 | 100, 100, 100 |
-| forgetful: lets the fire go out on day 1 | day 3 | 94 | 54 | 93, 67, 100 |
-| thrifty, but buys nothing | never | 237 after six days | 37 | 4, 0, 4 |
-| does nothing after day 1 | never | 24 after six days | −14 | 0, 0 |
+| greedy | day 3 | 47 | 84 | 100, 100, 100, 100 |
+| thrifty | day 3 | 60 | 70 | 100, 98, 100, 100 |
+| cautious | day 3 | 24 | −7 (it bought) | 100, 100, 100, 100 |
+| thrifty, but engine and boiler first, no heater | day 3 | 39 | 64 | 100, 100, 100, 100 |
+| forgetful: lets the fire go out on day 1 | day 5 | 165 | 69 | 100, 98, 100, 100 |
+| thrifty, but only heater and regulators | never | 271 after six days | 56 | 81, 83, 81, 14 |
+| thrifty, but buys nothing | never | 191 after six days | 25 | 1, 0, 1 |
+| does nothing after day 1 | never | −2 after six days | −12 | 0, 0 |
 
-What fills the days: **1** fire, water, the first turn of the shaft; a hiss; the noon break, when both shut and pressure climbs; the first purchase; a rush; the first chirp. **2** the printers and two rushes; boiler or engine? **3** the fairground and its evening, for those who want more.
+What fills the days: **1** fire, water, the first turn of the shaft; a hiss; the noon break, when both shut and pressure climbs; the first purchase; a rush; the first chirp. **2** the printers and two rushes; boiler or engine? **3** the fairground and its evening: all four at once.
 
 ## 5. Going under, and being helped up
 

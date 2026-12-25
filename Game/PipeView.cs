@@ -19,6 +19,10 @@ public sealed record PipeLook(Color Color, float Radius)
     public float Glow { get; init; } = 0.35f;
     /// <summary>Lies on the floor, or on top of the block it is hidden in, instead of running through the middle of cells.</summary>
     public bool OnFloor { get; init; }
+    /// <summary>Shapes of its own, with their own materials, in place of a round pipe: from the middle of a cell half a metre up along Y, and what sits in the middle where it does not run straight.</summary>
+    public Func<(Mesh Arm, Mesh Hub)>? Meshes { get; init; }
+    /// <summary>For a shaft: a bearing on the floor half a metre below, for a shaft along X, and a case of gears for where it turns a corner or another joins it. They stand still.</summary>
+    public Func<(Mesh Bearing, Mesh Gears)>? Stands { get; init; }
     /// <summary>It is as big as its cell: a boiler or tank that no machine stands for.</summary>
     public bool Vessel { get; init; }
 }
@@ -45,8 +49,13 @@ public sealed partial class PipeView : Node3D
         ["shaft"] = new(new(0.66f, 0.70f, 0.75f), 0.06f) { Flange = 0.11f, FlangeColor = new(0.76f, 0.15f, 0.11f), Glow = 0 },
         ["wire"] = new(new(0.95f, 0.70f, 0.12f), 0.045f) { Flange = 0, Glow = 0.5f, OnFloor = true },
         ["boiler"] = new(new(0.18f, 0.40f, 0.34f), 0.47f) { Vessel = true },
+        ["cornish_boiler"] = new(new(0.18f, 0.40f, 0.34f), 0.47f) { Vessel = true },
+        ["lancashire_boiler"] = new(new(0.18f, 0.40f, 0.34f), 0.47f) { Vessel = true },
+        ["water_tube_boiler"] = new(new(0.18f, 0.40f, 0.34f), 0.47f) { Vessel = true },
         ["tank"] = new(new(0.20f, 0.42f, 0.66f), 0.47f) { Vessel = true },
     };
+    /// <summary>Machines whose models have the shaft in them that runs through their cells, with its cranks; then none is drawn there. By name of their type.</summary>
+    public HashSet<string> HaveShafts { get; } = new();
     public static PipeLook Fallback { get; set; } = new(new(0.6f, 0.6f, 0.6f), 0.12f) { Flange = 0.17f };
     public static PipeLook LookOf(string kind) => Looks.GetValueOrDefault(kind) ?? Fallback;
 
@@ -162,10 +171,10 @@ public sealed partial class PipeView : Node3D
         var into = new Dictionary<(Int3, ushort), NetworkSides>();
         foreach (var m in _sim.Machines.All)
         {
-            if (m.Entity is not { } e || _sim.Building.ThingOf(e) is not { } thing) continue;
-            foreach (var c in _sim.Building.Connections(thing.Def.Name, e.Cell, e.Rotation))
+            if (m.Entity is not { } e) continue;
+            foreach (var c in _sim.Building.Connections(e))
             {
-                if (c.World || !c.Joined || c.Side == NetworkSides.None || thing.Def.Name != e.Def.Name) continue;
+                if (c.World || !c.Joined || c.Side == NetworkSides.None) continue;
                 for (ushort k = 0; k < kinds.Count; k++)
                 {
                     if (nets.Catalog.RootOf(k) != k || !(kinds[k].Name == c.Kind || kinds[k].Medium == c.Medium || (c.Medium == PlantKit.Heat && kinds[k].Substance != null))) continue;
@@ -182,6 +191,7 @@ public sealed partial class PipeView : Node3D
             var look = _own?.GetValueOrDefault(kind.Name) ?? LookOf(kind.Name);
             if (look.Vessel && _sim.Entities.At(s.Cell).Any()) continue;
             if (_view?.IsHidden(s.Cell) == true) continue;
+            if (kind.RatedSpeed > 0 && HaveShafts.Count > 0 && _sim.Entities.At(s.Cell).Any(e => HaveShafts.Contains(e.Def.Name))) continue;
             var at = Middle(s.Cell, look);
             _pieces.Add(new(s.Cell, s.Kind, s.Network, at));
             if (look.Vessel)
@@ -211,6 +221,12 @@ public sealed partial class PipeView : Node3D
             // A straight run needs nothing in the middle.
             bool straight = arms is NetworkSides.AlongX or NetworkSides.AlongY or NetworkSides.AlongZ;
             if (!straight || look.OnFloor) Add(kind.Name, 1, look, new(Basis.Identity, at), s.Network, default);
+            if (look.Stands == null) continue;
+            bool turns = !straight && count > 1, alongZ = arms == NetworkSides.AlongZ;
+            if (turns) Add(kind.Name, 3, look, new(Basis.Identity, at), s.Network, default);
+            // A bearing under every second piece, and under every case.
+            if ((turns || straight && arms != NetworkSides.AlongY && ((alongZ ? s.Cell.Z : s.Cell.X) & 1) == 0) && _sim.World.IsFullSolid(s.Cell + Int3.Down) && !_sim.Entities.At(s.Cell).Any())
+                Add(kind.Name, 2, look, new(alongZ ? new Basis(Vector3.Up, Mathf.Pi / 2) : Basis.Identity, at), s.Network, default);
         }
         foreach (var batch in _batches.Values)
         {
@@ -237,10 +253,10 @@ public sealed partial class PipeView : Node3D
         {
             var paint = new ShaderMaterial { Shader = _code ??= new Shader { Code = PipeShader } };
             if (look.OnFloor) paint.SetShaderParameter("glow", new Color(1f, 0.80f, 0.20f));
-            var multi = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, Mesh = part == 0 ? ArmMesh(look, paint) : HubMesh(look, paint) };
-            var node = new MultiMeshInstance3D { Name = $"{kind}_{(part == 0 ? "arms" : "hubs")}", Multimesh = multi };
+            var multi = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, Mesh = part > 1 ? part == 2 ? look.Stands!().Bearing : look.Stands!().Gears : look.Meshes?.Invoke() is { } own ? part == 0 ? own.Arm : own.Hub : part == 0 ? ArmMesh(look, paint) : HubMesh(look, paint) };
+            var node = new MultiMeshInstance3D { Name = $"{kind}_{(part switch { 0 => "arms", 1 => "hubs", 2 => "bearings", _ => "gears" })}", Multimesh = multi };
             AddChild(node);
-            _batches[(kind, part)] = batch = new Batch { Mesh = multi, Node = node, Look = look, Turns = _sim.Networks.Catalog.Kinds[_sim.Networks.Catalog.KindId(kind)].RatedSpeed > 0 };
+            _batches[(kind, part)] = batch = new Batch { Mesh = multi, Node = node, Look = look, Turns = part < 2 && _sim.Networks.Catalog.Kinds[_sim.Networks.Catalog.KindId(kind)].RatedSpeed > 0 };
         }
         batch.Pieces.Add((place, net, axis));
     }

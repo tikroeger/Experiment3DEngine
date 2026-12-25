@@ -219,11 +219,14 @@ public class SteamTests(ITestOutputHelper output)
         var game = new SteamGame();
         var bot = new SteamBot(SteamBot.Greedy with { Buys = ["heater", "boiler", "engine", "regulators", "third_regulator"] });
         game.Purse.Cents = 40_000;
+        bool whole = false;
         for (int i = 0; i < 700 * 60; i++)
         {
-            bot.Act(game);
+            if (!whole || game.Phase == SteamPhase.Night) bot.Act(game);
             game.Step();
-            if (i % 60 == 0 && game.IsBuilt(game.Set("engine"))) game.SetOpening(game.Of(SteamDefs.SmallEngine).First().Entity!, 500); // for the heater on top of it
+            if (whole || !game.Sets.All(game.IsBuilt)) continue;
+            whole = true; // from here on the regulators do it, and the old engine is kept half open for the heater on top of it
+            game.SetOpening(game.Of(SteamDefs.SmallEngine).First().Entity!, 500);
         }
         Assert.All(game.Sets, s => Assert.True(game.IsBuilt(s), s.Name));
         foreach (string thing in new[] { SteamDefs.SmallEngine, SteamDefs.NewEngine, SteamDefs.Heater }) Assert.All(game.Of(thing), m => Assert.True(m.Node!.TotalCycles > 1000, $"{thing}: {m.Node!.TotalCycles}"));
