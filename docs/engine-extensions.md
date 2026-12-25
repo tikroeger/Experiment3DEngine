@@ -1,4 +1,4 @@
-# Engine extensions: height, liquids, combat
+# Engine extensions: height, liquids and sand, combat, world size
 
 Status: proposal, 2026-12-25. Nothing of it is built, except where an open branch is named. It was checked against `main` at 152e64b, partly by reading the code and partly by small experiments; what was measured is marked **(measured)**.
 
@@ -8,9 +8,11 @@ Status: proposal, 2026-12-25. Nothing of it is built, except where an open branc
 |---|---|---|
 | **1. Height** | Good base. Ladders, gratings, crawling and an upright cut are written but not merged | Merge them; then teach the AI about height; then ropes and climbing |
 | **2. Liquids** | Water floods, drains and pours through doors and hatches. All liquids behave exactly like water | Keep the method; add thickness, openings with a rate, layers, and a picture of falling liquid |
+| **Sand and snow** | Walls, corners, doors and glass hold them without a leak | Add weight and pressure, so that too much of it breaks something |
 | **3. Combat** | None. Turns, action points, sight lines, throwing and hunting NPCs exist | A new optional part, `Sim/Combat`, in which cover follows from the building itself |
+| **4. World size** | Aimed at 128 × 128 × 32; not a hard limit | Fix the search for long ways, then 64 high; a larger area only for a game that needs it |
 
-The three belong together: somebody on a gallery sees over low cover, a shove sends them down a shaft, and oil from a burst pipe makes the floor under it slippery, or burns. One test level, the Pump House (section 4), is to show all of it.
+Height, liquids and combat belong together: somebody on a gallery sees over low cover, a shove sends them down a shaft, and oil from a burst pipe makes the floor under it slippery, or burns. One test level, the Pump House (section 5), is to show all of it.
 
 Sizes below compare the pieces with each other: **S** small, **M** medium, **L** large.
 
@@ -32,7 +34,7 @@ Sizes below compare the pieces with each other: **S** small, **M** medium, **L**
 - No ropes, no climbing of walls, no letting oneself down from an edge.
 - Loads cannot be lowered on a rope, and movers do not feel weight.
 - Harm from a fall is worked out by each game anew.
-- The 32 cells of height are a target for speed and not a hard limit: a level file may be 256 high. How fast a level of 64 runs has not been measured.
+- 32 cells of height are little for deep shafts and tombs; see section 4.
 
 ### Proposal
 
@@ -44,7 +46,6 @@ Sizes below compare the pieces with each other: **S** small, **M** medium, **L**
 | **H4** | **Edges.** Let oneself down 2 to 3 m, leap down, be pushed over. One shared rule for harm by depth and by what one lands in (water, snow, sludge), which a game can replace | M |
 | **H5** | **Ropes.** A ladder that people bring along: an anchor, a length, up and down, taken away again. Then loads on a rope, by hand or winch | L |
 | **H6** | **Climbing** on faces that are marked for it, with a stock of grip and places to rest | L |
-| **H7** | Measure a level 64 high, and raise the target only if that runs well | S |
 
 **Traps** need little of their own. Pits, trapdoors, darts from above and falling blocks work already; with #218 water and sand also run through gratings. New would be a net or cage that drops, and a swinging blade, each **S**.
 
@@ -91,6 +92,22 @@ No particles and no real fluid solver. The present method is exact, can be saved
 A "super liquid" oil would not run much faster than water: water already moves about as fast as the grid allows, one cell a step. What sets it apart is that it spreads much wider, seeps under doors and is slippery. The engine knows slipperiness, but so far only ice uses it, and there it only slows people down; actually sliding would come with L5.
 
 Sludge that hurts, or changes on contact with something else, would be a small table of data and not part of the flow.
+
+### Sand and snow against walls
+
+This works, and needs no repair **(all measured)**:
+
+- A heap 4 m high against a thin wall 5 m high: nothing came through, and it stays 4 m deep at the wall and slopes away from it.
+- 300 random closed rooms, L-shaped, of thin walls and blocks mixed: no leak, not even at corners, and nothing lost.
+- Over a wall that is too low it spills, through a doorway it runs and forms a slope, and from a glass box it pours once panes are taken out. Shut doors and windows hold it; the test suite already checks that.
+- The picture agrees: the drawn surface ends inside the wall.
+
+What is missing is **force**. A pane of glass holds back 8 m of sand for ever, a roof carries any amount of snow, and a door opens against a full room.
+
+| Step | What | Size |
+|---|---|---|
+| **G1** | **Weight and pressure.** Sand, snow and liquids press on walls, doors and roofs by depth. Past what a material stands it creaks first, then breaks. A door will not open towards a heap. The same rule serves the water at the door in L2 | M |
+| **G2** | **Buried people.** Whoever is under a slide is stuck until dug out, by one shared rule instead of one for each game | S |
 
 ---
 
@@ -147,7 +164,37 @@ C6 carries the most risk, since a turn today belongs to one person only and woul
 
 ---
 
-## 4. The test: the Pump House
+## 4. World size
+
+**Can it be larger?** Yes. **Should it?** Higher, yes. Wider, only for a game that asks for it.
+
+Buildings that fill the whole area, a storey every 4 m, with rooms and stairs **(measured, on a busy machine, so rather too slow than too fast; the simulation alone, without Godot)**:
+
+| Size | Memory of the cells | All meshes once | Load | At rest | 50 NPCs, average a tick | Longest way across, without a limit |
+|---|---|---|---|---|---|---|
+| 128 × 128 × 32 | 8 MB | 0.4 s | 27 ms | 0 | 1.0 ms | 65 ms |
+| 128 × 128 × 64 | 15 MB | 0.3 s | 39 ms | 0 | 2.4 ms | 102 ms |
+| 256 × 256 × 32 | 27 MB | 0.5 s | 84 ms | 0 | 2.5 ms | 152 ms |
+| 256 × 256 × 64 | 54 MB | 1.0 s | 163 ms | 0 | 3.9 ms | 679 ms |
+| 384 × 384 × 64 | 117 MB | 2.2 s | 321 ms | 0 | 3.6 ms | 1,310 ms |
+
+So memory, loading and the world at rest are no obstacle. A tick has 16.7 ms.
+
+**The obstacle is finding long ways.** A search gives up after 20,000 cells. In *every* size of the table, today's 128 × 128 × 32 included, an order from one corner of the ground floor to the far corner of the top was refused, although there is a way. Large buildings with many storeys can run into this now.
+
+Not measured: Godot's side. There is one shadow map for the whole view, so shadows get coarser when zoomed out over a larger area. A tide costs by its area: about 1.4 ms a step for 15,000 columns and 3.8 ms for 64,000 (DESIGN.md, section 32).
+
+**Why not simply wider?** All five games play in buildings. At a run 128 m take 25 seconds, and a larger map is mostly more walking and more to fill with things worth finding. Height is different: it makes a small ground plan rich.
+
+| Step | What | Size |
+|---|---|---|
+| **W1** | **Long ways.** First search from room to room and storey to storey, then cell by cell. Worth it at today's size | M |
+| **W2** | Aim at **128 × 128 × 64**, once W1 is there and a real level of that height has been measured in Godot | S |
+| **W3** | **256 × 256**, for a street or a harbour, only when a game needs it: shadows, tide and fog measured first | M |
+
+---
+
+## 5. The test: the Pump House
 
 A small level of its own, not part of any game, to be played in 10 to 15 minutes.
 
@@ -156,18 +203,18 @@ A small level of its own, not part of any game, to be played in 10 to 15 minutes
 - **Three of yours against four,** by turns once somebody is noticed.
 - **It has worked if** there are at least three quite different ways to win: from the gallery, by flooding or sludge, or unseen through the cellar. Bots check that none of them always wins.
 
-## 5. Order
+## 6. Order
 
 1. **H1**, merge the height branches: finished work, and the steam game waits for it.
 2. **L1, L2, L3**, thick liquids, openings and their picture: independent of the rest, quickly visible, and of use to the steam game at once (leaks, oil, flooded pits).
-3. **H2, H3**, NPCs and height.
+3. **W1**, long ways, then **H2, H3**, NPCs and height.
 4. **C1 to C4**, then **H4**: a first fight against enemies that merely approach and attack. *Playtest here, before going on.*
 5. **C5**, enemies that fight. The Pump House is complete.
-6. As games need them: **L4, L5, H5, C6**, and at the very end **H6, L6**. **H7** can be done at any time.
+6. As games need them: **L4, L5, H5, C6**, and at the very end **H6, L6**. **W2** comes with the first level that is that high. **G1, G2** go well after step 2, and **W3** waits for a game.
 
 Every step is opt-in: a game that does not use it plays and saves as before, and pays nothing for it. Each comes with tests, a save that goes on exactly, and something to look at.
 
-## 6. To decide
+## 7. To decide
 
 1. **How should a hit feel?** Recommended: *no dice*. An attack always hits, and the harm depends on how much of the target is seen. The preview is then a promise, and position is everything. The Mythos game can draw cards instead.
 2. **Do people die?** Recommended: the engine only knows "taken out"; each game says what that means.
