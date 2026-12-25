@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Sim.Tests" />
+    <InternalsVisibleTo Include="Sim.Bench" />
   </ItemGroup>
 </Project>

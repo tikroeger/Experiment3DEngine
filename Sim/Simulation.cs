@@ -741,7 +741,9 @@ public sealed partial class Simulation
             if (World.LoadCount != loads) return;
             if (i >= _agents.Count || _agents[i] != agent) i = IndexFrom(agent.Id + 1) - 1;
         }
+        Lap?.Invoke("agents");
         _npcs?.Step(timeAdvances);
+        Lap?.Invoke("npcs");
         if (World.LoadCount != loads) return;
         RunSystems(StepPhase.AfterAgents, elapsed);
         if (World.LoadCount != loads) return;
@@ -777,7 +779,11 @@ public sealed partial class Simulation
     {
         World.BeginChange();
         try { StepMaterialsNow(); }
-        finally { World.EndChange(); }
+        finally
+        {
+            World.EndChange();
+            Lap?.Invoke("telling of changes");
+        }
     }
 
     private void StepMaterialsNow()
@@ -807,10 +813,19 @@ public sealed partial class Simulation
                 Air.Thermal.WeatherColumn(x, z, area.TopY, stepsNum, stepsDen);
             }
         }
+        Lap?.Invoke("weather");
         _networks?.Step();
+        Lap?.Invoke("networks");
         Materials.Step();
-        Air.Step();
+        Lap?.Invoke("fill");
+        Air.Thermal.Step(); // heat first, so that steam boiled off this step starts spreading at once
+        Lap?.Invoke("heat");
+        Air.Gas.Step();
+        Lap?.Invoke("gas");
     }
+
+    /// <summary>Told of every part of a tick when that part is through, by name: for measuring where the time goes. Nothing here looks at a clock.</summary>
+    internal Action<string>? Lap;
 
     /// <summary>Deterministic random number in [0, bound).</summary>
     private int NextRandom(int bound)

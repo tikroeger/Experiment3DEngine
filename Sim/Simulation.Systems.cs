@@ -136,8 +136,10 @@ public sealed partial class Simulation
             {
                 if (afterWorld) _owed = (_running[i].Name, _running[i].Order);
                 // The world has moved, so all have their share of it: one that fails does not stop the others.
+                string name = _running[i].Name; // (a load in the middle may empty the list)
                 try { _running[i].Run(info); }
                 catch (Exception e) when (afterWorld) { World.Note(e, ref errors); }
+                Lap?.Invoke(name);
             }
             if (afterWorld && World.LoadCount == loads) _owed = null;
         }
