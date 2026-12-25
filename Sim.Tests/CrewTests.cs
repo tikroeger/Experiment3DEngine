@@ -443,6 +443,7 @@ public class CrewTests
     }
 }
 
+[Collection("Timing")]
 public class CrewTimingTests
 {
     /// <summary>

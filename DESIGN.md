@@ -1922,6 +1922,14 @@ What it is meant to be, with its levels and numbers, stands in `docs/steam-game.
 
 **Decided.** A pump that runs on the steam of the boiler it feeds has to be weaker than the fire, or its cold water kills the steam that drives it, and boiler and pump go dry in waves; and it has to go on working at a lower pressure than the customers do, or they drink the boiler empty. The heater gets the strokes of the engine under it from the game (`SteamGame.WarmFeed`), since an exhaust that goes into the open is gone before anything can take it.
 
+**Sets.** What is only of use together is bought together: the level says which pieces and where (`sets`), the screen chalks the places on the ground, and a click on what glows builds the next one. So no purchase is useless and none can be put wrong; single pieces (C) are for whoever wants to build otherwise. If somebody stands in the way the piece follows once they have stepped aside.
+
+**Advice** is a rule and not a text of the screen: `SteamGame.Advise` names the one thing most worth doing and can do it. `AdviceBot` does nothing else and gets through the level, so a test notices when the advice leads nowhere.
+
+**The screen** (`Game/Steam*.cs`, `UiStyle.Steam`). Fast time falls back to normal for every piece of news that is not the player's own doing, good or bad: if it did so only for trouble it would give trouble away. The machine that was clicked is set with buttons for a quarter, a half and so on; taking a wheel switches its regulator off. `SteamJournal` writes what happened when to `user://steam-journal.txt`: advice, acts, refused clicks, news, speed, pages.
+
+**Scripted runs.** `-- --play=clicks [--shots=folder] [--fast=n]` plays the first day by mouse and keys, with a purchase, a save and a load in it, and ends with 0 if all went well; `--bot=greedy|thrifty|cautious [--fast=n]` lets a bot play to watch.
+
 ## 38. Machines one can hear
 
 What a machine sounds like tells the player how it is, before any gauge does. So the sounds are driven by the state of the machine and nothing else, and what does what is data. (The *Sound* of section 10 is another thing: how far a noise carries to an agent.)
@@ -1934,11 +1942,3 @@ What a machine sounds like tells the player how it is, before any gauge does. So
 - **Godot** comes in only with `SoundStage` (players, files) and `SoundBuses` (Machines, Alarms, Ambience, Interface, Music into Master, made in code). `SoundStage.AddTo(scene, camera)`, `Add(voice, machine, place)`, `Hall.Paused`, `Hall.Fast`, and it ends with the scene. Runs by script are silent unless given `--sound`. Players without a place are used, because Godot starts those with one only at the next physics step, which would make a beat limp; so the side is one of seven buses.
 - **The files** (`Game/sounds/*.ogg`) are not in the repository, as the terms they were made under do not allow that. Without them everything runs and is silent.
 - **The listening room** (`listen.tscn`, from the start screen) is a test of the voices: eight machines to judge by ear, and a page with a slider for every value in `voices.json`. `-- --play=mix --sound --out=folder` with `--audio-driver Dummy --headless` records all of them to be measured.
-
-**Sets.** What is only of use together is bought together: the level says which pieces and where (`sets`), the screen chalks the places on the ground, and a click on what glows builds the next one. So no purchase is useless and none can be put wrong; single pieces (C) are for whoever wants to build otherwise. If somebody stands in the way the piece follows once they have stepped aside.
-
-**Advice** is a rule and not a text of the screen: `SteamGame.Advise` names the one thing most worth doing and can do it. `AdviceBot` does nothing else and gets through the level, so a test notices when the advice leads nowhere.
-
-**The screen** (`Game/Steam*.cs`, `UiStyle.Steam`). Fast time falls back to normal for every piece of news that is not the player's own doing, good or bad: if it did so only for trouble it would give trouble away. The machine that was clicked is set with buttons for a quarter, a half and so on; taking a wheel switches its regulator off. `SteamJournal` writes what happened when to `user://steam-journal.txt`: advice, acts, refused clicks, news, speed, pages.
-
-**Scripted runs.** `-- --play=clicks [--shots=folder] [--fast=n]` plays the first day by mouse and keys, with a purchase, a save and a load in it, and ends with 0 if all went well; `--bot=greedy|thrifty|cautious [--fast=n]` lets a bot play to watch.
