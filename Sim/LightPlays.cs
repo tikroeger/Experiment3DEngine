@@ -3,7 +3,7 @@ namespace Sim;
 /// <summary>
 /// Living light, reached as <see cref="Simulation.LightPlays"/>. A lamp whose state value "play"
 /// (<see cref="StateKeys.Play"/>) names a <see cref="LightPlay"/> follows it from the moment the
-/// value was set or the lamp was switched on. A level can write it (<c>play=flicker</c>), so can a rule, and
+/// value was set or the lamp was switched on or, for a torch, lit. A level can write it (<c>play=flicker</c>), so can a rule, and
 /// <see cref="Play"/> and <see cref="PlayRow"/> do it with a delay.
 ///
 /// The light map keeps the field of a lamp as it is in full strength and takes the share off when it is
@@ -218,7 +218,7 @@ public sealed partial class Simulation
     private void WatchLightPlays() =>
         OnDemand(LightPlays.StateKey, LightPlays.StateVersion, () => _lightPlays != null, () => _ = LightPlays, static (reader, _) => LightPlays.Read(reader));
 
-    internal static bool GivesLight(EntityDef def) => def.LightRadius > 0;
+    internal static bool GivesLight(EntityDef def) => def.IsLamp;
 
     /// <summary>Where a thing is: its own cell, or that of who carries it or what holds it.</summary>
     internal Int3 PlaceOf(Entity e)
@@ -236,6 +236,13 @@ public sealed partial class Simulation
             if (_lightPlays != null || e.Get(StateKeys.Play).AsText.Length > 0) LightPlays.Begin(e);
         }
         else if (what == World.Event.Removed) _lightPlays?.Begin(e);
+    }
+
+    /// <summary>A thing that shines as it burns has caught fire or gone out. Lit, it is as a lamp switched on: its play begins again.</summary>
+    private void BurningLampChanged(Entity e)
+    {
+        if (Fire.IsBurning(e) && e.Get(StateKeys.Play).AsText.Length > 0) LightPlays.Begin(e);
+        RefreshEffects(e);
     }
 
     /// <summary>Lets the light of a lamp, if it shines, follow what the lamp follows.</summary>

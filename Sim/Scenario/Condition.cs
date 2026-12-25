@@ -18,7 +18,8 @@ namespace Sim.Scenarios;
 /// enabled(trigger)</c>; <c>state(objective) progress(objective)</c> and
 /// <c>hidden offered active done failed withdrawn (objective)</c>; <c>met(probe)
 /// cells_left(probe) cells(probe)</c>; <c>entity_is(entity, key)</c> and
-/// <c>entity_value(entity, key)</c> read a state value of an entity; <c>in_sight(watch)</c> says whether
+/// <c>entity_value(entity, key)</c> read a state value of an entity; <c>reading('gauge')</c> is what a
+/// gauge of the networks shows (<see cref="NetworkSim.AddGauge"/>), 0 if there is none; <c>in_sight(watch)</c> says whether
 /// those who watch for something see it, <c>out_of_sight(watch)</c> for how many seconds nobody has, and
 /// <c>can_see(tag, entity)</c> whether anybody with a tag sees a thing right now; and any test a game registered, as <c>name()</c>
 /// or <c>name('argument')</c>.
@@ -65,7 +66,7 @@ internal sealed class ConditionParser
         "and", "or", "not", "true", "false", "time", "day", "seconds", "ticks", "round", "turn_based", "stage", "outcome",
         "event.name", "event.value", "event.old", "event.text", "agent.id", "agent.team", "agent.name", "agent.traceless",
         "inside", "inside_tagged", "tagged", "count", "agents", "running", "left", "fired", "enabled", "state", "progress",
-        "hidden", "offered", "active", "done", "failed", "withdrawn", "met", "cells_left", "cells", "entity_is", "entity_value",
+        "hidden", "offered", "active", "done", "failed", "withdrawn", "met", "cells_left", "cells", "entity_is", "entity_value", "reading",
         "in_sight", "out_of_sight", "can_see",
     };
 
@@ -394,6 +395,12 @@ internal sealed class ConditionParser
                 if (Scenario.NameProblem(args[1].Text, "thing") is { } wrong) throw Fail(wrong, args[1].At);
                 var (who, what) = (Viewers.Tagged(args[0].Text), SightTarget.Things(args[1].Text));
                 return new Val(s => s.Sim.Sight.AnyoneSees(who, what));
+            }
+            case "reading":
+            {
+                if (args.Count != 1) throw Fail("reading() takes the name of a gauge", at);
+                string gauge = args[0].Text;
+                return new Val(s => (long)s.Sim.GaugeReading(gauge));
             }
             case "met": { string p = One(NameKind.Probe, "probe"); return new Val(s => s.Probes.Find(p)?.Met ?? false); }
             case "cells_left": { string p = One(NameKind.Probe, "probe"); return new Val(s => (long)(s.Probes.Find(p)?.Left ?? 0)); }
