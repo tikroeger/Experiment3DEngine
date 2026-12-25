@@ -8,16 +8,12 @@ using Sim;
 // Runs without a hand on the mouse: single pictures, and everything the yard shows, by clicks and keys that go the same way as the player's.
 public partial class HoistsMain
 {
-    /// <summary>Marks the events a script makes, to tell them from the real mouse.</summary>
-    private const int ScriptDevice = 77;
-
-    private bool _scripted;
     private int _frames, _shotFrame = 40;
     private string? _shotPath, _shots;
 
     /// <summary>
     /// `-- --play=baskets|coal|all [--shots=folder] [--fast=n]` plays by itself and quits, with 0 if all went as it should. Runs of this kind save to a file of
-    /// their own. `--shot=/path.png [--frames=n]` takes a picture and quits; `--yaw= --pitch= --zoom= --look=x,y,z` set the view.
+    /// their own. `--shot=/path.png [--frames=n]` takes a picture and quits; `--iron` shows it all in the look of the steam plant; `--yaw= --pitch= --zoom= --look=x,y,z` set the view.
     /// </summary>
     private void ReadArguments()
     {
@@ -42,15 +38,18 @@ public partial class HoistsMain
                     break;
             }
         }
-        _scripted = play != "" || _shotPath != null;
-        if (_scripted) _savePath = ScriptSave;
+        if (play != "" || _shotPath != null)
+        {
+            Scripted.Begin();
+            _savePath = ScriptSave;
+        }
         if (play != "") _ = Run(play);
     }
 
     private void RunAutomation()
     {
         if (_shotPath == null || ++_frames != _shotFrame) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 
@@ -99,17 +98,17 @@ public partial class HoistsMain
 
     private async Task Press(Key key)
     {
-        foreach (bool pressed in new[] { true, false }) Input.ParseInputEvent(new InputEventKey { Device = ScriptDevice, Keycode = key, Pressed = pressed });
+        foreach (bool pressed in new[] { true, false }) Input.ParseInputEvent(new InputEventKey { Device = Scripted.Device, Keycode = key, Pressed = pressed });
         await Frames(2);
     }
 
     private async Task ClickAt(Vector3 place)
     {
         var at = GetWindow().GetFinalTransform() * _camera.UnprojectPosition(place);
-        Input.ParseInputEvent(new InputEventMouseMotion { Device = ScriptDevice, Position = at, GlobalPosition = at });
+        Input.ParseInputEvent(new InputEventMouseMotion { Device = Scripted.Device, Position = at, GlobalPosition = at });
         await Frames(2);
         foreach (bool pressed in new[] { true, false })
-            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = MouseButton.Left, Pressed = pressed, Position = at, GlobalPosition = at });
+            Input.ParseInputEvent(new InputEventMouseButton { Device = Scripted.Device, ButtonIndex = MouseButton.Left, Pressed = pressed, Position = at, GlobalPosition = at });
         await Frames(2);
     }
 
@@ -125,8 +124,8 @@ public partial class HoistsMain
     {
         if (_shots == null) return;
         Directory.CreateDirectory(_shots);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"hoists-{name}.png"));
+        await Frames(1);
+        GetViewport().Picture().SavePng(Path.Combine(_shots, $"hoists-{name}.png"));
     }
 
     private static void Expect(bool what, string otherwise)

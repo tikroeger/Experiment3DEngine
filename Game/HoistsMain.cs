@@ -33,6 +33,8 @@ public partial class HoistsMain : Node3D
     private readonly HashSet<string> _chosen = new() { "Ada" };
     private Vector2 _mouse;
     private bool _paused;
+    /// <summary>`--iron`: in the dark iron of the steam plant.</summary>
+    private bool _iron;
     private int _speed = 1;
     private string _said = "";
     private double _saidFor;
@@ -40,7 +42,8 @@ public partial class HoistsMain : Node3D
     public override void _Ready()
     {
         Ui.Use(UiStyle.Plant, this);
-        LookRig.AddTo(this, Look.Neutral);
+        _iron = OS.GetCmdlineUserArgs().Contains("--iron");
+        LookRig.AddTo(this, _iron ? SteamHall.Light : Look.Neutral);
         _camera = new IsoCamera { Name = "Camera", Yaw = 235, SizeGoal = 17, Target = new Vector3(7, 4, 10) };
         AddChild(_camera);
         _spot = GroundMarker.Create(Ui.Colours.Walk, new Vector2(0.9f, 0.9f), corner: 0.45f, fill: 0.25f, reach: 0.3f);
@@ -52,9 +55,11 @@ public partial class HoistsMain : Node3D
         var (box, text) = Ui.TextBox(430);
         (box.Position, _text) = (new Vector2(16, 16), text);
         _layer.AddChild(box);
-        Begin(HoistsSite.New());
+        Begin(NewSite());
         ReadArguments();
     }
+
+    private HoistsSite NewSite() => _iron ? HoistsSite.New(SteamHall.AddMaterials, "stokehold", "yard_brick", "hall_boards") : HoistsSite.New();
 
     private void Begin(HoistsSite site)
     {
@@ -71,17 +76,17 @@ public partial class HoistsMain : Node3D
         _stage.AddChild(_things);
         var models = EntityModels.CreateDefault(Furnishing.Boiler);
         models.Register(HoistsSite.Tub, new(_ => TubModel()));
-        models.Register(HoistsSite.Lever, TrapProps.Lever());
+        models.Register(HoistsSite.Lever, _iron ? SteamProps.BrakeLever() : TrapProps.Lever());
         _things.Init(site.World, _view, models, id => _people.FirstOrDefault(v => v.Agent.Id == id)?.Hand);
 
         // These two lines show all there is of hoists.
         var movers = MoverView.Create(_sim, _view, _things);
         _stage.AddChild(movers);
-        _stage.AddChild(HoistView.Create(_sim, _view));
+        _stage.AddChild(HoistView.Create(_sim, _view, _iron ? SteamProps.Hoists : null));
 
         var puffs = SoftPuffs.Create(60);
         _stage.AddChild(puffs);
-        _pipes = PipeView.Create(_sim, _view, puffs);
+        _pipes = PipeView.Create(_sim, _view, puffs, _iron ? SteamProps.Pipes : null);
         _stage.AddChild(_pipes);
         var at = site.Motor.Cell;
         _flywheel = EngineModel(new Vector3(at.X + 0.5f, at.Y, at.Z + 0.5f));
@@ -215,7 +220,7 @@ public partial class HoistsMain : Node3D
     public override void _Input(InputEvent e)
     {
         // While a script plays, a hand on the real mouse must not get in its way.
-        if (_scripted && e.Device != ScriptDevice)
+        if (Scripted.Foreign(e))
         {
             GetViewport().SetInputAsHandled();
             return;
@@ -240,7 +245,7 @@ public partial class HoistsMain : Node3D
             case Key.F: _speed = _speed == 1 ? 4 : 1; break;
             case Key.F5: Say(SaveFile.Write(_savePath, _site.Save) ? "Saved" : "It could not be saved"); break;
             case Key.F9: QuickLoad(); break;
-            case Key.F8: Begin(HoistsSite.New()); break;
+            case Key.F8: Begin(NewSite()); break;
             case Key.Escape: GetTree().Quit(); break;
         }
     }
@@ -255,7 +260,7 @@ public partial class HoistsMain : Node3D
         try
         {
             using var memory = new MemoryStream(Godot.FileAccess.GetFileAsBytes(_savePath));
-            Begin(HoistsSite.Load(memory));
+            Begin(HoistsSite.Load(memory, _iron ? SteamHall.AddMaterials : null));
             Say("Loaded");
         }
         catch (Exception e) when (e is InvalidDataException or IOException)
