@@ -36,9 +36,10 @@ Three storeys of 4 m beside the mill, with a chimney; the player looks from the 
 ## What there is to buy
 
 1. **Heavier flywheel.** Jumps become small and slow; but it takes minutes to bring up in the morning, and coal to do so.
-2. **Governor.** Holds the speed by itself, sags a little under load. It takes over the job done by hand. It opens the throttle when pressure is low, too, and so empties a weak boiler faster.
-3. **Second boiler.** More steam, but both fires hang on one chimney.
-4. **Taller chimney.** Feeds both fires; the dearest thing in the level, and earns nothing by itself.
+2. **Governor, in two qualities.** It takes over the throttle, but its speed sags under load. The *plain* one keeps the engine from racing and sags too far for the mill when the third and fourth floor come on: there the hand is still needed. The *fine* one stays in the band at any load, and is dear. Neither helps an engine that is too small, or a boiler that is empty.
+   Measured by FOUNDATION (slide engine, set to 300 turns, load 25 / 50 / 75 / 100 %): band 60 gives 274, 262, 251, 242; band 30: 287, 281, 275, 271; band 10: 295, 293, 291, 290. Band 0 hunts, 289 to 317, so nobody may sell that.
+3. **Second boiler.** More steam, but all fires hang on one chimney, and the last of them hardly pays for its coal.
+4. **Taller chimney.** Lets every fire burn as it should; the dearest thing in the level, and nothing is sold by it directly: it is paid back in coal and in the steam for the last floor.
 5. **Hoist,** when level files can have one. Without it the level has to work with stairs.
 
 **The money problem:** big things must be bought before they earn. The third floor cannot be carried without 3 *and* 4, so there is an evening on which one is in debt on purpose.
@@ -47,9 +48,11 @@ Three storeys of 4 m beside the mill, with a chimney; the player looks from the 
 
 | Fault | Heard | Then | Cure |
 |---|---|---|---|
-| Two fires starve on one chimney | the fire's roar gets dull | both needles sink though both dampers are open | shut one damper a little: less is more. Later the tall chimney |
+| One fire too many on the chimney | the fires' roar gets dull, and the smoke turns black | coal goes twice as fast as it should, and the needle hardly rises | let the last fire go out, or give it a higher chimney |
 | A belt slips | a squeal at each start of a floor | that floor runs slow, the others do not | dress or tighten it, up on the gallery, while it stands |
 | Dry bearing | the chirp, known from the yard | as in the yard, but two storeys up | oil |
+
+**What the chimney teaches** (measured by FOUNDATION; the first plan had it wrong, "shut one damper and get more steam", which is not so): a fire beyond what the chimney can draw burns coal for nothing. Four fires at a quarter of the width they need: with the fourth 299 of heat for 1.01 coal a second, without it 294 for 0.85. A sixth of the coal for 2 % of the steam. Shutting dampers saves coal and costs steam; it never brings more, unless the chimney is hopeless. So the question for the player is honest: *burn dear coal today, or pay for the chimney?* To be measured for the level's own two boilers.
 
 Two are new, one is an old friend in a worse place. Nothing here comes by chance.
 
@@ -58,7 +61,7 @@ Two are new, one is an old friend in a worse place. Nothing here comes by chance
 *Is keeping a speed even any fun?* The whole level hangs on that, and it can be found out in the yard's own rules without a map, a model or a sound:
 
 1. A test level on flat ground: one boiler, one engine, four loads that come on in steps, pay by the band. Bots first: one that never touches the throttle, one that reacts, one that looks ahead. **It goes on only if looking ahead earns clearly more than reacting.**
-2. PLAYTESTER plays ten minutes of it, with throttle by hand and then with the governor. **It goes on only if both are wanted:** if the governor makes the level run by itself, the hand was the game, and the governor has to cost something in use.
+2. PLAYTESTER plays ten minutes of it, with throttle by hand and then with the governor. **It goes on only if both are wanted:** with the plain governor there must still be something to do at each start, and whoever saves for the fine one must have earned that rest.
 3. Only then the house, in grey boxes, and counting of trips: how many are a decision?
 4. Then LOOKS, sounds, words.
 
@@ -68,12 +71,14 @@ Two are new, one is an old friend in a worse place. Nothing here comes by chance
 |---|---|
 | Lancashire boiler, flue, chimneys with a shared damper, heavy flywheels, belts that slip, tachometer and regulator | in `Sim/` |
 | Ladders, steep stairs, gratings, large engine with a bearing on a gallery | in `Sim/`, shown in `Levels/storeys.level` |
+| Belt from storey to storey (4 m) | being added by FOUNDATION as `storey_belt`; it goes through a floor, so the map leaves a hole for the eye |
 | Hoists in level files | written by FOUNDATION, waiting for review |
 | Pay by the band, broken threads, the bell, the strip on the card | to be built in `Steam/` |
 | More than one level: choosing one, what the firm carries over | to be built in `Steam/` and `Game/` |
 
 ## Open questions
 
+- With no load at all a shaft stayed near 300 turns with the valve shut, for the 90 s that were looked at. How long does the engine run on when all floors stop at noon? The noon moment hangs on it.
 - Does the whole mill count as one mood or as four? One is simpler; four let the player give up a floor.
 - Is a fine for a broken thread fair in the first minutes? Perhaps the first floor forgives until the governor can be bought.
 - How does one see the cellar and the upper floor at once? The yard fits one picture; this house may need a cut through the storeys.
