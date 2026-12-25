@@ -135,17 +135,36 @@ public sealed partial class BlastView : Node3D
         bool first = _time - _lastBlast > 1;
         _lastBlast = _time;
         _shakes = 1;
+        // What is added later is drawn over the rest: the steam lies over the fire of the first cell, and that of the others over the steam.
+        Burning(at);
+        if (first)
+        {
+            RollAway(at);
+            Flash(at);
+            Sparks(at);
+        }
         foreach (var cell in _sim.Machines.CellsOf(alarm))
-            for (int i = 0; i < 9; i++)
-            {
-                var here = new Vector3(cell.X + 0.5f, cell.Y + 0.5f, cell.Z + 0.5f);
-                var way = Vector3.Right.Rotated(Vector3.Up, i * 2.4f) * 1.7f * Mathf.Sqrt(i / 9f);
-                _puffs.Add(here + way + Vector3.Up * 0.4f, new Color(1f, 0.62f - 0.04f * (i % 4), 0.22f, 0.95f), 1.5f, 1.8f, 0.7f, delay: 0.01f * i);
-                _puffs.Add(here + way * 1.3f, Black, 1.7f, 3.5f + 0.5f * (i % 4), 3.6f, delay: 0.18f + 0.05f * i);
-                _puffs.Add(here + way * 0.5f + Vector3.Up * (1.5f + 0.3f * i), i % 3 == 0 ? Grey : Black, 1.5f + 0.1f * i, 5f, 5.0f, delay: 0.35f + 0.16f * i);
-            }
-        if (!first) return;
-        // Steam rolls away along the ground.
+            if (cell != alarm.Cell) Burning(new Vector3(cell.X + 0.5f, cell.Y + 0.5f, cell.Z + 0.5f), Later);
+    }
+
+    /// <summary>Seconds by which the other cells of a boiler burn after the first: so the ball of fire lasts.</summary>
+    private const float Later = 0.1f;
+
+    /// <summary>The fire and smoke of one cell.</summary>
+    private void Burning(Vector3 here, float later = 0)
+    {
+        for (int i = 0; i < 9; i++)
+        {
+            var way = Vector3.Right.Rotated(Vector3.Up, i * 2.4f) * 1.7f * Mathf.Sqrt(i / 9f);
+            _puffs.Add(here + way + Vector3.Up * 0.4f, new Color(1f, 0.62f - 0.04f * (i % 4), 0.22f, 0.95f), 1.5f, 1.8f, 0.7f, delay: later + 0.01f * i);
+            _puffs.Add(here + way * 1.3f, Black, 1.7f, 3.5f + 0.5f * (i % 4), 3.6f, delay: later + 0.18f + 0.05f * i);
+            _puffs.Add(here + way * 0.5f + Vector3.Up * (1.5f + 0.3f * i), i % 3 == 0 ? Grey : Black, 1.5f + 0.1f * i, 5f, 5.0f, delay: later + 0.35f + 0.16f * i);
+        }
+    }
+
+    /// <summary>Steam rolls away along the ground.</summary>
+    private void RollAway(Vector3 at)
+    {
         for (int i = 0; i < 26; i++)
             for (int ring = 0; ring < 2; ring++)
             {
@@ -153,8 +172,6 @@ public sealed partial class BlastView : Node3D
                 _puffs.Add(at + Vector3.Right.Rotated(Vector3.Up, i * Mathf.Tau / 26 + ring + odd * 0.3f) * (1.6f + 1.7f * ring + 1.3f * odd) + Vector3.Down * (1.1f - 0.5f * odd), new Color(Steam, 0.35f + 0.3f * odd),
                     0.7f + 0.9f * odd, 0.3f + 0.7f * odd, 1.0f + 0.9f * odd, delay: 0.03f + 0.10f * ring + 0.06f * odd);
             }
-        Flash(at);
-        Sparks(at);
     }
 
     private void Flash(Vector3 at)
