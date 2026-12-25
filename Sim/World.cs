@@ -34,6 +34,9 @@ public sealed partial class World
     /// </summary>
     public IWorldBlockers? Blockers { get; internal set; }
 
+    /// <summary>What it costs somebody, in cells of walking, to go into a cell they know to be dangerous (see <see cref="TrapSim.DangerFor"/>). Null without traps.</summary>
+    internal Func<Agent, Int3, int>? DangerFor { get; set; }
+
     /// <summary>
     /// Raised for every cell whose content was changed through the Set* methods. What a step of
     /// the world changes (weather, heat, gas, fill, networks) is told when that step is complete,
@@ -255,7 +258,7 @@ public sealed partial class World
             chunk.West = chunk.East = chunk.Below = chunk.Above = chunk.North = chunk.South = null;
         }
         _chunks.Clear();
-        ObstacleVersion++;
+        NoteWayChange();
         _thermalChunks = 0;
         _gasLayers = 0;
         _extentChunks = -1;

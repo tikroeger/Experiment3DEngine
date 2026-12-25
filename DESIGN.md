@@ -261,11 +261,11 @@ This also gives pause and fast-forward for free, which the builder games want.
 
 - **Rounds and turns.** A round gives each agent that takes part (everybody unless the game chooses, section 23) one turn, ordered by `Agent.Initiative` (highest first), then by creation. `EndTurn()` passes on; after the last agent a new round starts. Only `ActiveAgent` accepts orders.
 - **Action points** stand in for time units for now. Each agent gets `MaxActionPoints` (default 12) at the start of a round. A step costs `Nav.StepPoints`: 2 orthogonal, 3 diagonal, multiplied by `Nav.MoveCost` of the cell entered and rounded — so 12 points are six clear steps, and snow at 100/255 doubles the price. A scoop costs `ShovelActionPoints` (default 4).
-- **Orders are priced when given** and cut down to what can be paid for: a move stops on the last affordable cell, a shovelling job stops when the next scoop is too dear. The way to a job that is too far for this turn is cut in the same way; the order ends there. Points come off as each step or scoop happens. Unfinished orders are not carried into the next round.
+- **Orders are priced when given** and cut down to what can be paid for: a move stops on the last affordable cell, a shovelling job stops when the next scoop is too dear. The way to a job that is too far for this turn is cut in the same way; the order ends there. Points come off as each step or scoop happens. Unfinished orders are not carried into the next round, except those whose way leads through a lift (section 24).
 - **One agent per cell.** A move may pass through other agents but never ends on a cell one holds (where it stands, or where it is about to stop). Entering turn-based mode lets agents finish the step they are on and walks overlapping ones apart, free of charge. In real time allies keep off each other but walk through one another if waiting is no use (section 23); others may overlap in transit.
 - **Motion is still continuous.** `Step()` runs every frame in both modes and the acting agent walks exactly as in real time; nobody is ever left between cells when a turn ends.
 - **The world waits while the player thinks.** Snow, sand, water and weather advance only on ticks during which somebody is acting (`ActionInProgress`), plus `RoundSettleSteps` material steps (default 10, one second) between rounds. This departs from "everyone advances by the time spent" above: it is simpler, and idle ticks change nothing, so the outcome depends only on the orders given.
-- **For the UI:** `ReachableCells(agent)` gives every cell the agent can end on with its remaining points and the cost of each; `PathCost(agent, goal)` gives the price of a route regardless of what is left. `PreviewMove(agent, goal, out route)` gives the answer an order would get now and the way it would take (`MoveRoute`: cells, points after each, how far this turn gets, seconds of walking), in both modes. For whatever the mouse points at, `SearchTurnRoutes(agent)` keeps one search for all goals and can spread it over several frames; orders use the same search, so the way shown is the way walked. Where the way leads through a lift (section 24), the route ends beside the stop and `MoveRoute.Ride` says what comes then. No order in a turn rides, so in turns the answer is `Unreachable` all the same, and the route is the way to the lift, with its action points: an order to its last cell is one that can be given. `PathCost` and `ReachableCells` are about walking only.
+- **For the UI:** `ReachableCells(agent)` gives every cell the agent can end on with its remaining points and the cost of each; `PathCost(agent, goal)` gives the price of a route regardless of what is left. `PreviewMove(agent, goal, out route)` gives the answer an order would get now and the way it would take (`MoveRoute`: cells, points after each, how far this turn gets, seconds of walking), in both modes. `PreviewWork` and `PreviewInteract` tell the same of an order to work or to use something: its answer, and the way to the place it would be done from. (The menu, `ActionsOn`, does not look for ways: it says what could be done there, not whether one gets there.) For whatever the mouse points at, `SearchTurnRoutes(agent)` keeps one search for all goals and can spread it over several frames; orders use the same search, so the way shown is the way walked. Where the way leads through a lift (section 24), the route ends beside the stop and `MoveRoute.Ride` says what comes then. In turns the route has its action points, and `MoveRoute.LaterTurn` says that the goal is reached in a later turn, the order going on by itself. An order that is only too far to walk does not go on: it ends where the points do. `PathCost` and `ReachableCells` are about walking only.
 
 ## 9. Navigation
 
@@ -278,6 +278,7 @@ The grid is the source of truth for movement. Godot's navigation mesh is not use
 - The same search answers the turn-based question "which cells can I reach with the time I have left".
 - If a game ends up with many agents heading to the same places, add shared flow fields then.
 - Built: `Agent.WadeBonus` raises the fill depth one agent can wade through (boots). Every route, reachable set and step check for an agent uses its own limit. It makes deep fill passable, not faster — `Nav.MoveCost` is the same for everybody — and never opens a cell that is full or has fill above it.
+- Built: **what a search costs.** `Nav` holds the rules: who can stand where, who can step from where to where, what it costs. A search comes by every cell from up to sixteen sides, so it does not ask these rules each time but notes once per cell what they say (`NavCells`, used by `FindPath`, by turn mode's search and by the one through movers). Where a door or anything else hangs on a face, the rule itself is asked every time. A game's own rule may change the world while it is asked: if anything one walks on or past has changed by then (`World.WayVersion`, `MaterialTable.Version`), everything noted is looked at afresh; a rule that only answers costs nothing extra. Whoever adds something that decides where one can walk and tells no cell of it has to call `World.NoteWayChange`, as the ice does; the search for a sound's way goes by the same number. Notes last for one search. Only their memory is kept for the next, 56 KB per chunk that searches have come by, for 256 chunks at most, so up to 14 MB per world; no way depends on what was asked before or on a load, and `FindPath` allocates nothing but its answer. A new rule for steps goes into `Nav` and into `NavCells`; `NavCellsTests` compares both, ties included. What a cell costs or forbids one agent beyond the ground (known traps) is added in the loops of the searches, not to the steps. A rule asked in the middle of a search may search itself, but not with the `TurnRoutes` that is asking: that throws. `Sim.Bench nav` measures the cases.
 
 ## 10. Perception and AI
 
@@ -634,6 +635,7 @@ object chest 1,1,3 holds=key holds.1.key=hut
 - **Cells and boxes** are written `x,y,z` and `x,y,z..x,y,z`. **Sides** are `n` (−z), `e` (+x), `s` (+z), `w` (−x), `up`, `down`. **Directions** (`facing`) are `n e s w` or whole degrees clockwise from north; `Facing.ToRadians` gives the angle agents use.
 - **`zone <name> <box> … [tags=a,b] [key=value …]`**, **`marker <name> <cell> [facing=] [key=value …]`**, **`route <name> <point> … [key=value …]`** where a point is `<cell>`, `<cell>:<facing>` or `@<marker>`. Names are unique per kind.
 - **`object <type> <cell> [face=<side>] [facing=] [key=value …]`** places something the engine does not interpret. `face` is for things mounted on a wall, floor or ceiling.
+- **`trap <name> [setting=…]`**, lines of what it does, an optional `back` with more, and `end`: section 28.3.
 - **Data** is `key=value`, values with blanks in double quotes. Inside quotes `\"` and `\\` stand for a quote and a backslash, `\n`, `\r` and `\t` for a line break, a carriage return and a tab; no other control character may appear in a file. A value `@name` (or `@a,@b`) is a reference to a marker, zone or route. Every reference is checked when the file has been read; one that points at nothing is an error at its line and column.
 - A grid row cannot be exactly `end`, and `=` and `"` cannot be symbols.
 
@@ -791,9 +793,10 @@ The parts:
 | `stages` | `name`, `title`, `advanceWhen`, `failWhen` |
 | `objectives` | `name`, `title`, `required`, `stage`, `target`, `counter`, `probe`, `daily`, `state` (default: hidden in a stage, otherwise active) |
 | `autoResolve` | true or false |
+| `traps` | `name`, the settings of section 28.3, `data`, `do` and `back` (lists of lines) |
 | `triggers` | `name`, `on`, `if`, `do`, `once` or `max`, `cooldown`, `priority`, `enabled` |
-| `on` | one of `enter` / `leave` (zone), `timer`, `event`, `flag`, `counter`, `text`, `tag`, `objective`, `stage`, `probe`, `outcome`, `mode` (a name, or `"*"` for any); `progress` (an objective's); `turn` / `round` (`"start"`, `"end"`; a round ends and the next starts at the same moment, after the world has settled); `day` (`"start"`); `entity` with `state` or `used`. Optionally `becomes`, or for counters, probes and progress `risesTo` / `fallsTo` |
-| `do` | `set`+`to`, `add`+`by`, `start`+`after`, `stop`, `pause`, `resume`, `raise`+`value`+`text`, `enable`, `disable`, `objective`+`state`, `progress`+`by`, `stage` (`"next"` or a name), `tag`, `untag`, `entity`+`state`+`to` or `entity`+`toggle`, `call`+`arg`, `win`, `lose` |
+| `on` | one of `enter` / `leave` (zone), `timer`, `event`, `flag`, `counter`, `text`, `tag`, `objective`, `stage`, `probe`, `outcome`, `mode` (a name, or `"*"` for any); `progress` (an objective's); `turn` / `round` (`"start"`, `"end"`; a round ends and the next starts at the same moment, after the world has settled); `day` (`"start"`); `entity` with `state` or `used`; `trap` (what happened to it with `becomes`). Optionally `becomes`, or for counters, probes and progress `risesTo` / `fallsTo` |
+| `do` | `set`+`to`, `add`+`by`, `start`+`after`, `stop`, `pause`, `resume`, `raise`+`value`+`text`, `enable`, `disable`, `objective`+`state`, `progress`+`by`, `stage` (`"next"` or a name), `tag`, `untag`, `entity`+`state`+`to` or `entity`+`toggle`, `trap`+`order`, `call`+`arg`, `win`, `lose` |
 
 Lengths of time are a number of seconds or a text: `"30s"`, `"0.5s"`, `"5m"`, `"2h"`, `"90t"` (ticks), `"00:20"`.
 
@@ -820,7 +823,7 @@ Not yet: `risesTo` / `fallsTo` for entity values (the entity layer does not repo
 
 **Who takes turns.** `EnterTurnMode` takes a list or a predicate; without one, whoever took turns before does, and that is everybody at first. `JoinTurns` puts an agent into the running round behind the present turn, by initiative among those still to come, with full points; nobody gets two turns in one round. When all have left, the round stays empty; as soon as somebody who takes turns is there again, the next step begins the next round. `LeaveTurns` takes it out again. What the others do is `Bystanders`: `StandStill` (default: they finish their step, take no orders, and hold their cell) or `CarryOn` (they live by the rules of real time, but only in the ticks in which time passes). NPC brains think in their own turns only, so an NPC that takes none does not think.
 
-**Jobs** (`Sim/Jobs.cs`, `Sim/WorkOrders.cs`). A `JobDef` is registered by name in `Simulation.Jobs` and ordered with `OrderWork(agent, name, target, with, data)`; the target is a cell, a face or an entity.
+**Jobs** (`Sim/Jobs.cs`, `Sim/WorkOrders.cs`). A `JobDef` is registered by name in `Simulation.Jobs` and ordered with `OrderWork(agent, name, target, with, data)`; the target is a cell, a face or an entity. The way there may lead through lifts (section 24).
 
 - Seconds and action points are functions of the agent, so a skilled one can be quicker and cheaper. Where to stand is a stance (`Beside`, `On`, `Anywhere`) or a list of spots.
 - Or in advance: a `JobDef` with `Cost` in place of `Seconds` and `ActionPoints` is asked once, when the order is accepted, and the answer is kept with the order and in the save. Interactions are such a job.
@@ -866,7 +869,7 @@ Not yet: shovel settings (`ShovelSize`, `ShovelSeconds`, `ThrowReach`) belong to
 - *At a stop* the body is written into the grid as ordinary cells and faces. Navigation, light, water, sound, heat, gas, structural support and the meshes see it without knowing about movers, and agents walk onto it like onto any floor.
 - *On the way* it is in no cell. It has an exact position on its path, and **claims** every cell it touches (`MoverClaims`): both, between two cells. A claimed cell cannot be entered by agents, entities or fill; full cells of the body stop sight and sound and its walls what thin walls stop, at the nearest cell.
 
-The alternatives were worse: a body that is always an entity would need every other system to learn about floors that are entities; a body stamped into the grid at every cell of the way would redraw chunks and wake light, heat and water at every cell, jump instead of glide, and could not be between cells at all. So nobody walks, gets on or gets off while it moves; it waits at the stop for whoever is in the middle of a step on or off (`MaxHoldTicks`, then they are stopped where they step and carried off, and go on from the next stop).
+The alternatives were worse: a body that is always an entity would need every other system to learn about floors that are entities; a body stamped into the grid at every cell of the way would redraw chunks and wake light, heat and water at every cell, jump instead of glide, and could not be between cells at all. So nobody walks, gets on or gets off while it moves; it waits at the stop for whoever is in the middle of a step on or off (`MaxHoldTicks`, 600 ticks unless said otherwise; then they are stopped where they step and carried off, and go on from the next stop).
 
 **Exactness.** Positions are whole numbers, 3,600,000 to a cell, so that 1 mm/s is 60 units a tick and 1 mm/s² one unit a tick per tick. Nothing is rounded and replays are exact. For drawing there are `Mover.X/Y/Z` (or `Position`), `InGrid` (then the chunk meshes already show the body), `Body` with `CellBroken`/`FaceBroken`, `CarriedFill`, `MoverSim.EntityOffset(entity)` and `FallSim.HeightAbove(entity)`. A view need not ask for every entity: `MoverSim.ListDisplaced(list)` gives all that are carried or pushed by a mover on its way, each with its mover, whose `Displacement` is their offset, and `FallSim.ListFalling(list)` the ids of those falling; neither allocates. `Mover.Version` goes up whenever the body looks different, so its mesh is built anew only then. Parts break off only at a stop, but carried fill can also change on the way: a platform going up into snow takes it onto its deck. Agents' positions are kept exact by the simulation.
 
@@ -878,22 +881,37 @@ The alternatives were worse: a body that is always an entity would need every ot
 
 A mover turned round in the middle of a cell takes what it is pushing back with it, by less than a cell, and lets go of it on whole cells.
 
+*In a crowd* somebody is always in the middle of a step, and a mover that waited for each would never leave. So one that would go on now, but for people who are walking in its way (`Push`, `PushOrCrush`) or on its deck after `MaxHoldTicks`, insists. From then on it waits only for steps that have begun, and nobody begins one that touches its deck or its way, whoever gives the order and however often: also none past the corner of the deck, before the crates it pushes, or from one place on the deck to another. They stand (`Agent.Waiting`) and then look whether their way is still open, as behind somebody who stands in it. Who is in the middle of a cell counts as standing there, whatever they have been told: they are pushed like anybody who stands, and who stands on the deck goes along (with a trapdoor of half blocks: down). Only off the deck or out of its way people may still set out, for half a second. So however many there are, it insists no longer than that and one step (two if it pushes crates: it looks what is before them when its deck is clear), and nobody is held for longer than 5 seconds. Orders are not touched until it really leaves; then those who are carried off go on at the next stop, and if they were on the way to another place on the deck, to that place on the deck. One that has to ask somebody aside, where it cannot push them on, waits for that step as well. With `Stop` and `Crush` people have the right of way and it holds nobody back: a door with `Stop` stays open for as long as a stream of people goes through it. Those who take turns are not held.
+
 What holds it up is in `BlockedBy`, `Blocked` is raised once, it looks again ten times a second and goes on by itself.
 
 **Side by side.** At their stops two movers may share the plane of a wall, as two cabins next to each other do, and one may stand on the roof or on the blocks of another. The wall stays for as long as one of them is there. Two floors in one place are refused: `Add` returns null, and a mover on the way waits beside the stop until it is free. Where the decks of two are in one cell, what is there rides with the one whose floor is higher (the platform, not the block it rests on), else with the older one, whichever came first.
 
-**What rides.** Everything on the *deck*: the cells above full cells and thin floors of the body, and those of its half blocks. Agents; entities standing on it with all of their feet, and what stands on those; fill lying on it. Fixed parts such as the door of a cabin or a lamp on its wall are fixed with `Attach`, which takes only what is on the body or right beside it. An agent that has left or is taken out (section 23) is not on a mover, in the way of one or on a trip. `Carries = false` makes a trapdoor: it goes from under what stands on it. What is broken out of a body while it stands at a stop stays broken; damage that has not broken a part yet is forgotten when it leaves, and a fire on it goes out. With structural support on, give a body a material of `Span` 0: it is firm then; one of wood must be held at its stops like any wood, or comes down.
+**What rides.** Everything on the *deck*: the cells above full cells and thin floors of the body, and those of its half blocks. Agents; entities standing on it with all of their feet, and what stands on those; fill lying on it. Fixed parts such as the door of a cabin or a lamp on its wall are fixed with `Attach`, which takes only what is on the body or right beside it. An agent that has left or is taken out (section 23) is not on a mover, in the way of one or on a trip. `Carries = false` makes a trapdoor: it goes from under what stands on it, and at once: who is just walking onto it or across it falls too. Only one with half blocks waits for walkers, up to `MaxHoldTicks`, since it would leave with their feet in it; with 0 there it is off as soon as those on it have ended their step, some 20 ticks, and at most half a second more if people keep setting out off it. A game whose trapdoor is to spare those who are walking looks itself who is there before it sends it. What is broken out of a body while it stands at a stop stays broken; damage that has not broken a part yet is forgotten when it leaves, and a fire on it goes out. With structural support on, give a body a material of `Span` 0: it is firm then; one of wood must be held at its stops like any wood, or comes down.
 
 **Commands and events.** `GoTo` (a call is the same), `Start`, `Stop` (at once, also between stops), `Reverse`, `SetSpeed`; by names `Command("lift", "goto", "up")`. The verb `call` on an entity type sends the mover named in the entity's values `mover` and `stop`: a button or lever needs no code. It is refused as `Reason.OutOfService` while the mover is stopped or if there is no such mover or stop, which a menu (`ActionsOn`) knows beforehand, and the game's terms for verbs (section 7) hold for it like for any other: label, note, refusal, cost. Events `Departed`, `Arrived`, `Blocked`, `RiderOn`, `RiderOff`, `Crushed`, and all of them in one as `Happened`, with a name such as `lift.arrived` for rules written as data.
 
 **Whose doing.** What a mover and a fall change is nobody's doing (`EntityChange.By` is null, section 7): what a lift carries and pushes, whoever called it or pulled the lever; what falls, whoever took away the floor. Somebody's own are only the verb itself and what its handler changes there and then. A game that wants to hold somebody responsible notes who called when the verb is used.
 
-**Ways through movers.** `OrderMove` finds them by itself: walk to the stop, call, wait, get on, ride, get off, walk on, over several movers if need be, is one order (`TripOf` tells where in it an agent is). The search is one A* over cells in which the cells beside a mover's stops are joined; riding costs what the agent could have walked in the time, waiting as things stand now included, so a lift competes with the stairs next to it. A shaft is never entered: only cells beside it are joined, and the deck is no floor while the mover is away. If a search takes long, it looks from the goal's side whether the place can be walked to at all and otherwise reckons with rides only. `UnderWayTo(agent)` says where an agent is going also while it waits or rides, when it is not `Moving`; NPCs go by it. At a mover that is held up an agent looks for a way without that one after 5 seconds, then after 10, 20 and so on; if there is none it goes on waiting. After two minutes, or when the mover is gone and there is no other way, it gives up, and `TripFailed` tells with a `Reason`. Those who take turns make no trips: an order is priced and done within the turn, so an agent walks onto the platform and somebody sends it. Orders to work or to use something do not lead through movers yet. An order that is refused leaves the trip an agent is on as it was. Terms for opening and unlocking doors hold on such ways as on others, before the ride and after it, also in `PreviewMove`. An agent under way calls the mover itself and not with a button, so the terms for the verb `call` are not asked there; a mover that nobody is to take on their own is made with `Rideable` off. What the terms do to the agent meanwhile holds here as on every way (section 7): the way found is not used, its trip is over if they stopped, moved or sent it elsewhere, without `TripFailed`; told the same way again at the door of the lift it gets on, or gives up if that door is refused. Where there is room on the deck but no way to it, an agent looks for another way after 5 seconds. If the game's terms or its lock rule throw while an agent on such a way looks for the next part, its trip is over, without `TripFailed`; everybody and everything else has its tick, and the caller of `Step` gets the exception afterwards.
+**Ways through movers.** `OrderMove` finds them by itself: walk to the stop, call, wait, get on, ride, get off, walk on, over several movers if need be, is one order (`TripOf` tells where in it an agent is). The search is one A* over cells in which the cells beside a mover's stops are joined; riding costs what the agent could have walked in the time, waiting as things stand now included, so a lift competes with the stairs next to it. A shaft is never entered: only cells beside it are joined, and the deck is no floor while the mover is away. If a search takes long, it looks from the goal's side whether the place can be walked to at all and otherwise reckons with rides only. `UnderWayTo(agent)` says where an agent is going also while it waits or rides, when it is not `Moving`; NPCs go by it. At a mover that is held up an agent looks for a way without that one after 5 seconds, then after 10, 20 and so on; if there is none it goes on waiting. After two minutes, or when the mover is gone and there is no other way, it gives up, and `TripFailed` tells with a `Reason`. The same goes for one whose mover has stood between two stops for two minutes, stopped or held up: the order is over, and the agent stays on it, shut in as it may be, until the mover goes on or the game gets it out. A ride that only takes long does not count. An order that is refused leaves the trip an agent is on as it was. Terms for opening and unlocking doors hold on such ways as on others, before the ride and after it, also in `PreviewMove`. An agent under way calls the mover itself and not with a button, so the terms for the verb `call` are not asked there; a mover that nobody is to take on their own is made with `Rideable` off. What the terms do to the agent meanwhile holds here as on every way (section 7): the way found is not used, its trip is over if they stopped, moved or sent it elsewhere, without `TripFailed`; told the same way again at the door of the lift it gets on, or gives up if that door is refused. Where there is room on the deck but no way to it, an agent tries every 10 ticks (and only then are the terms for doors asked again), and looks for another way after 5 seconds. If the game's terms or its lock rule throw while an agent on such a way looks for the next part, its trip is over, without `TripFailed`; everybody and everything else has its tick, and the caller of `Step` gets the exception afterwards.
 
-**Told beforehand.** `PreviewMove` uses the same search as the order, so the answer, the walk to the lift, the mover and its two stops are what the order would do. `MoveRoute.Ride` (`RideAhead`) holds the mover, the stops, whether it is there now, and:
+**Work at the other end.** `OrderWork`, `OrderInteract` and `OrderShovel` find such ways too, for people of the party and for NPCs: of all places the job can be done from, the one that is reached first counts, ride included. The job is the agent's from the order to its end, so whoever gives orders to those without a job, as a crew does, need not know of lifts. `Job.Away` is true from setting out until it has left the last mover on its way; until then the agent is not `Working`, and an NPC's brain hears `Moving`. When it gets off it looks again for the best place to work from. The trip and the job end together: `Stop`, another order, a target or an item that is gone take the job at once, and `WorkFailed` tells why; one who is riding then stands on the deck, free for other orders, and gets off when told to. If the trip comes to nothing, the lift taken away or waited for too long, the job fails with that reason; `WorkFailed` tells it, not `TripFailed`. What is only seen on arrival (somebody else has cleared the snow) is told on arrival, as with walking.
+
+**In turns** (`MoverSim.Turns.cs`) the same orders lead through movers, where one cannot walk to the goal at all; a walk is taken however long it is. Such an order outlives the turn. What an agent does by itself it does in its own turn, and pays for as always: it walks to the stop and, in a later turn, on from the other end. What the coming and going of the mover decides happens when it happens, whoever's turn it is, and is free: getting on when it is there, the ride, and getting off as far as the first free cell. So nobody misses a lift that comes by between two of their turns, and nobody holds one up until the next. Once there is nothing to do but wait or ride, the turn is over by itself; with everybody waiting, a round goes by in each step of the simulation. If the way to the stop takes more than the points there are, the turn stays open, as after any walk, and the walk goes on in the next. If somebody stands where one gets on, the agent goes as near as it can. If somebody stands on the goal itself when the agent comes to walk there, the order fails as `Occupied`. The stage `GoingOn` is new: off the mover, and on in its own turn. `Movers.HasPlansInTurn(agent)` tells a game that ends turns by itself whether the trip will still do something in this one.
+
+`Movers.InTurns` (`MoverTurnRules`) holds what a game may decide otherwise, all of it in one place:
+
+- `OrderGoesOn` (yes): the order goes on in the next turn. Off, it ends with the turn as any other; whoever is on the mover by then rides, and needs a new order to get off.
+- `WaitingEndsTurn` (yes). Off, whoever plays the agent ends its turn.
+- `RidePoints` (none: calling and riding are free): action points for one ride, by agent and mover, paid in the agent's own turn when it calls. With too few left it calls in its next turn; a price above `MaxActionPoints` refuses the order.
+- `RoundsToWait` (5): an agent gives up when it has only waited in so many of its turns in a row, at the stop or on a mover that stands between two, without the mover having moved or its wait at a stop having run on. The player has the turn then, and `TripFailed` or `WorkFailed` tells `WaitedTooLong`. Rounds count and not time: none passes while everybody waits and `RoundSettleSteps` is 0. The two minutes of real time hold as well, for the time that does pass.
+
+The rules are not saved, like the terms for verbs; the trips are. `Stop` works also when it is not the agent's turn, which is how a player takes back an order that would end the turn as soon as it begins. Entering turn-based mode ends all orders, as before; on leaving it trips go on in real time. A job at the other end begins once the points reach for it, in the next turn if need be. NPCs think at the start of their turn, before the trip goes on.
+
+**Told beforehand.** `PreviewMove` (and `PreviewWork`, `PreviewInteract`) uses the same search as the order, so the answer, the walk to the lift, the mover and its two stops are what the order would do. `MoveRoute.Ride` (`RideAhead`) holds the mover, the stops, whether it is there now, and:
 
 - *In real time* the wait, the time until one can get off (`Travel`) and the way from there (`Then`, which may hold another ride); `MoveRoute.Expected` is the sum. The times come from running a copy of the mover ahead by itself, with its calls, speed and timetable. They are given only where they can be known, and are null if the mover is stopped or held up, if it is called on demand and somebody else is on a trip with it, if its deck is full, if the agent will walk across its deck before and so hold it up, or if it is already moving with the agent on it (then the next stop, whichever it is, is where it searches again). They say what happens if nobody interferes, as `Seconds` does for a walk. `Then` is a forecast: the agent searches anew when it gets off, and may take another way that is as good.
-- *In turns* the way to the lift with its action points, which lift, from where to where, and whether it is standing there. Not when it comes: others may call it first, and time passes only while somebody acts, so any number would be a guess. `Wait`, `Travel`, `Then` and `Expected` are null, and the order itself is refused.
+- *In turns* the way to the lift with its action points, which lift, from where to where, whether it is standing there, and that the goal is reached in a later turn (`LaterTurn`). Not when it comes: others may call it first, and time passes only while somebody acts, so any number would be a guess. `Wait`, `Travel`, `Then` and `Expected` are null.
 
 **Seen on the way.** The walls of a moving body stop sight at the nearest cells, while people on it are drawn at their exact place, up to half a cell off. An eye there would look over the edge of its own cabin. So seeing and hearing go by the cell an agent counts as being in while it rides (`Simulation.FeetOf`, `EyesOf`): a shut cabin hides who is in it, and from them what is outside, for the whole ride, and an open platform hides nobody. `NpcBrain.WatchedCells` lists the cells of a moving deck too, where nobody can walk but somebody may ride, so that it still agrees with detection; for a certain agent (`WatchedCells(result, who)`) with its visibility and the light in its hand. A carried light shines from the cell its bearer counts as being in and rides along with it, as a lamp standing on the deck does. Who is carried takes no steps and makes no footsteps, but one who is pushed along does; what they do is heard from the deck. A body on its way casts a shadow and hides what is behind it like one that stands, so a place that ought to be lit (`ExpectLight`) should not lie in the path of a mover or under it. An NPC that goes to look at something keeps it in mind while it waits for a lift and rides, as on any long way.
 
@@ -907,7 +925,7 @@ What holds it up is in `BlockedBy`, `Blocked` is raised once, it looks again ten
 
 **Cost** (debug build, busy machine): 50 movers standing at stops 0.04 ms a tick, 50 moving 0.4 to 0.5 ms (the test allows 1.5, for a busier one); without movers nothing. An order through a lift on a large floor took 42 ms where the walk to the lift took 9, and looked at about 1,300 cells.
 
-Not yet: turning; curved or diagonal paths; walking on a moving deck; trips for work orders and in turn-based mode; gas and heat are not carried along, and gas in a cell a full block of the body comes to stand in is lost as with any block; a body holds gas back on its way with its thin walls and floors only, so gas passes through a block of full cells while it slides (it is written into the grid only at a stop, and to keep gas out of its cells before that, what is in them would have to go somewhere at each step); a collapse directly under a passing platform may take an entity off it.
+Not yet: turning; curved or diagonal paths; walking on a moving deck; gas and heat are not carried along, and gas in a cell a full block of the body comes to stand in is lost as with any block; a body holds gas back on its way with its thin walls and floors only, so gas passes through a block of full cells while it slides (it is written into the grid only at a stop, and to keep gas out of its cells before that, what is in them would have to go somewhere at each step); a collapse directly under a passing platform may take an entity off it.
 
 ## 25. Fire and ice
 
@@ -1035,8 +1053,9 @@ A crew of three takes a crown out of a museum at night. It is here to prove that
 | `Gas` | concentration, one exposure for each gas | feet and head, or the head only if it is `Breathed` |
 | `Blast` | strength of the explosion there, as `Explode` works it out: weaker with distance, stopped by walls | the stronger of feet and head |
 | `Debris` | size of what came down (63 thin wall, 128 half block, 255 block) | the first person below, unless a floor, block or blocking entity is in between |
+| `Impact` | how hard something thrown, shot or rolling, or a blade hit (`FlightSim.StrengthOf`); `Thing`, `ThingType` (null for a blade), `By`, `Cause` | who was hit |
 
-The first four last: `Began`, `GoesOn` every `Every` world steps (10, a second), `Ended` after `Linger` steps without. The other two are blows, `Struck`, told once. `HazardEvent.Acts` is true for all but `Ended`: a game that takes hit points by the second needs one handler with one `if`.
+The first four last: `Began`, `GoesOn` every `Every` world steps (10, a second), `Ended` after `Linger` steps without. The other three are blows, `Struck`, told once. `HazardEvent.Acts` is true for all but `Ended`: a game that takes hit points by the second needs one handler with one `if`.
 
 **Limits are data.** `Hazards.Define("person", new HazardLimits { HotC = 50, Gases = … })` says from which strength on a kind of agent is told of what; null leaves a kind out. `Hazards.Everyone` is the kind of all who have none of their own, `SetKind(agent, kind)` gives one. Definitions are set at every start, like jobs; who is of which kind is saved.
 
@@ -1050,13 +1069,167 @@ The first four last: `Began`, `GoesOn` every `Every` world steps (10, a second),
 
 **What tells what.** Hazards tell of what comes to somebody from the surroundings. What a mover or a fall does has its own events, because a game needs what only they know: `Movers.Crushed` (which mover, again every second), `Falls.Landed` (how deep, into how much of what) and `Falls.Struck` (what came down on whom). None of it is told twice.
 
-**Things.** `EntityDef.FeelsBlast` is the strength from which things of a type are told of in `Hazards.EntityBlasted`. The game removes, moves or damages them there; the engine throws nothing by itself, because where a thing lands is a matter of the game's look and there is no physics to answer it.
+**Things.** `EntityDef.FeelsBlast` is the strength from which things of a type are told of in `Hazards.EntityBlasted`. The game removes, moves or damages them there; the engine throws nothing by itself; a game that wants them to fly calls `Flights.Launch` (section 28) there.
 
-**Saving.** Optional block `hazards`, version 1: kinds, what lasts, and what is still to be told, so a save made in any of its events goes on exactly.
+**Saving.** Optional block `hazards`, version 2 (1 is still read): kinds, what lasts, and what is still to be told, so a save made in any of its events goes on exactly.
 
 **Cost** (`Sim.Bench`, release build, 128 × 128 × 32). Twenty people with nothing near them: 0.6 to 0.7 µs per tick, no memory. 32,000 cells of gas that could burn and do not: 0.7 µs per tick on top of what the gas costs to spread. A cloud of 4,000 cells burning off, 256 cells at a time: fire and burning gas 0.09 ms per world step in the mean, 0.7 ms at worst; the air that spreads its heat and smoke takes far more, 28 ms. The same cloud exploding in four pockets: 9.4 ms at worst.
 
 Not yet: being crushed, a fall and a thing that falls on somebody as hazards of their own, so that one handler hears all that hurts; explosions stopped by shut doors; fluid as a danger (drowning); a carried torch warming its bearer.
+
+## 28. Things that fly and roll, and traps
+
+### 28.1 Flying (`Sim/Flights`, `Simulation.Flights`)
+
+Anything that is not part of the building can fly: thrown stones, darts out of a wall, an arrow, a vase that somebody or nobody hurls. `Flights.Launch(thing or type, from, velocity in mm/s, by, cause)` is all there is to it; `by` is the person whose doing it is (it does not hit them), `cause` any text, such as the name of a trap. While it flies the entity is nowhere (`EntityPlacement.None`) and `Flights.All` says where it is, how fast, for how many ticks, by whom and why, also right after a load. When it has come to rest it is an ordinary entity again.
+
+Data on the type (`EntityDef`):
+
+| | |
+|---|---|
+| `Flies: FlightRules` | `Gravity` (mm/s²; 0 flies straight on for 20 s), `Bounce` %, `Pierces` (goes through people), `SticksFrom` (strength from which it stays in a wall; only for types that are mounted on faces and can be carried), `Damage` (blunt damage to the wall it hits, % of the strength), `Noise` (metres). Null flies like a stone. |
+| `BreaksFrom` | strength from which it breaks, when it hits something and when something hits it. What was in it is left lying. |
+| `StopsThrown` | whether it stops what flies; by default if it blocks movement. |
+
+**Strength** is one measure for all that flies and rolls: ten times the weight in kg times the speed in m/s (`FlightSim.StrengthOf`).
+
+`Flights.Happened` tells of the launch, of people, things and walls that were hit (who, how hard, by whom, where), and how it ended: landed (and into which fill), stuck, broken, lost. People hear of it through the hazards as well: `HazardKind.Impact`, with `Thing`, `ThingType`, `By` and `Cause`. What it does to them is the game's rule.
+
+**Throwing.** `Flights.PlanThrow(agent, item, cell | agent | thing)` finds the arc (flat, else high over a wall) and gives its path for the preview: points per tick, whom it hits, where it lies in the end, whether it `Reaches` the target. `Simulation.OrderThrow` does it as work (the built-in job "throw at", cost `Flights.ThrowCost`). `Flights.ThrowSpeed` is the game's rule for how strong somebody is. `Flights.Preview` is the same for a launch without a thrower.
+
+Decisions:
+- *Whole numbers.* Positions are kept in 1/3,600,000 of a cell, so that mm/s and mm/s² come out whole per tick, and borders between cells are compared as fractions. The preview takes the same steps as the flight; a test flies hundreds of them and compares every point.
+- *A point against cells, a column against people.* The thing itself has no size in the air; a person is 0.6 m wide and 1.75 m high at the exact place they are at. A chair flies through a gap a chair would not fit through, but lands only where there is room and nobody stands.
+- *After its first hit it hurts nobody any more* (unless it pierces, or breaks what it hit and goes on at half speed).
+- *A wall feels the blow after the step.* Damage raises events, so it is dealt when the step is whole; the thing waits a tick at the wall and then goes through or bounces.
+- *In turn mode a flight is an action*: time runs until all has come down. Nothing hangs in the air while a player thinks.
+- *What nothing can hold is left nowhere*, as with things put down where there is no room. What falls out of the world is removed.
+- Things that burn in the hand burn on in the air, and lamps shine on their way.
+
+**On movers** (section 24). A body on its way stops what flies as it does at a stop; it takes no damage itself.
+
+Not covered: two things do not meet in the air; a thrown thing does not lead a moving target; what a wall leaves as rubble is not in the preview.
+
+### 28.2 Rolling (`Sim/Rolling`, `Simulation.Rolling`)
+
+A type with `Rolls: RollRules` rolls: a ball of 1×1×1 to 3×3×3 cells, or with `Log` a log or barrel, which rolls only across its length. It starts by a push (`Rolling.Push(thing, direction, mm/s, by, cause)`, or the verb `push`), when a trap or a rule lets it go (`Rolling.Release`), and by itself when it stands on a slope or its support is gone. A thing whose state `held` is true is wedged and stays until it is released or the state is taken away.
+
+It rolls along x or z from cell to cell and up and down in half cells, so stairs, half blocks and slopes are all the same to it: downhill it gains speed, on the level it loses `Friction`, uphill it slows down and comes back. At a wall a ball turns into the open side of a corridor or bounces; what is weak (glass, thin brick, a vase, a chair) breaks or is pushed along. Over an edge it falls. Sand, snow and water slow it; a barrel with `Floats` stays on top. With `Fills` it becomes part of the ground in a hole of its size.
+
+People in its way are run over once per passage: `RollNews` and `HazardKind.Impact`, with who set it going. `Rolling.All` and `Rolling.Of(thing)` tell a view the exact position, the direction, the speed and how far it has turned (`Rolled`), also right after a load.
+
+Decisions:
+- *Cells, not physics.* Every step can be computed in whole numbers, a corridor steers it exactly, and a level author can foresee where it goes. It never rolls diagonally.
+- *Top speed 6 m/s* by default, between running (5.1) and hopeless: a chase that can be designed. `TopSpeed` changes it.
+- *In turn mode* it moves only while somebody acts: the boulder is a countdown, not an action that has to end before the next turn.
+- *Its noise is nobody's*, that of a throw is the thrower's: guards look for whoever threw the stone, not for the owner of a boulder.
+
+**On movers** (section 24). What rolls lies still on a lift until that has arrived, and a body on its way is a wall to it. If a mover pushes it on, its own way is over. Where things fall (`Falls`), those that roll are left out: they fall by themselves, are told of in `Rolling.Happened` only, and one that is `held` stays where it is even over a hole, as if it hung on a rope.
+
+Not covered: balls do not push each other in a row like billiard balls beyond the first; a log does not turn.
+
+### 28.3 Traps (`Sim/Traps`, `Simulation.Traps`)
+
+A trap is data: **signs** that set it off, **what it does**, and who knows of it. It has no body. Plates, wires, levers and doors are entities, known by name as in the scenario (section 22: the `name` value, else the type), so several plates can work one door and one plate several things.
+
+**Signs are states of entities.** `EntityDef.Senses` makes a type feel, and what it feels sets its state `on`:
+
+| `SenseRules` | on while |
+|---|---|
+| `Weight` | that many kg are on it: people (75 kg and what they carry; `Traps.BodyWeight`), things and what is in them, what rolls over it; for a container (a pedestal) what is in it |
+| `Crossed` | somebody or something is in its cells or flies through them |
+| `Light` | it is at least that bright there |
+| `People`, `Things` | false: these do not count |
+| `Stays` | once on it stays on: a wire that has snapped |
+
+The state `senses` on one entity replaces its type's weight or light. A lever, a chest (`chest:open`), a lamp that goes out (`!lamp`) or a taken idol (`idol:taken`) need no sense at all; their state is the sign. Because it is ordinary state, the scenario hears of plates like of any lever, and a rule of its own is never needed twice.
+
+**In a level file:**
+
+```
+object plate 8,1,2 name=p1
+object boulder 1,1,2 name=ball held=true
+
+trap darts when=p1 delay=0.2s reset=2s hidden=true notice=2 data.find=12
+  shoot dart 8,1,6;8,2,6 dir=n speed=18
+  wait 0.5s
+  noise 8,1,6 loudness=10
+end
+
+trap gate when=p2,p3 need=all avoid=0
+  set gate open=true
+back
+  set gate open=false
+end
+```
+
+| Setting | |
+|---|---|
+| `when=` | signs divided by commas: `plate` (its `on`), `chest:open`, `idol:taken`, `!lamp`. Without it the trap goes off only by hand, by a rule or in a rhythm |
+| `need=` | `any` (default), `all`, or how many |
+| `delay=`, `reset=` | before the first thing it does; after the last until it can go off again |
+| `once=true`, `uses=` | how often in all |
+| `every=`, `phase=` | a rhythm, while the signs hold, or always without signs; and when it begins |
+| `armed=false` | has to be armed first |
+| `hidden=true`, `notice=`, `known=` | nobody knows it; found by whoever sees it from so many metres; teams that know it |
+| `area=`, `avoid=` | dangerous cells besides those of the signs; what a way round is worth in cells per dangerous cell (50), or `never`, or 0 for what is no danger: without it people also walk round a plate that opens a door |
+| `at=` | further entities it can be disarmed at |
+| `data.<key>=` | for the game: how hard to find, how hard to disarm |
+
+| Line | |
+|---|---|
+| `shoot <type> <cells> dir=\|to= [speed=]` | something flies from each cell (28.1) |
+| `drop <type> <cells>` | something falls, and rolls on if it can |
+| `roll <entity> [dir=] [speed=]` | lets a boulder go (28.2) |
+| `set <entity> <key>=<value>`, `toggle <entity> <key>` | doors, lamps, a trapdoor's state, anything a view shows |
+| `strike <cells> strength= [for=]` | blades, spikes: a blow to each who is there or comes in, once each |
+| `pour <material> <cells> amount= [for=]`, `gas <gas> <cells> amount= [for=]` | sand, water, gas, once or in every world step |
+| `ignite`, `break [side=] [damage=]`, `explode radius= power=`, `noise loudness=` | |
+| `slide <name> <cells> by=<x>,<y>,<z> [side=] [speed=] [drops=true]` | parts of the building move: a slab that falls, a wall that closes, a trapdoor (below) |
+| `move <mover> home\|out\|<stop>\|start\|stop\|reverse` | sends a mover, one that a trap has made or any other |
+| `trap <name> setoff\|arm\|disarm\|jam` | one trap works another |
+| `wait <time>` | |
+
+Cells are `x,y,z`, boxes, several divided by `;`, or `@name` of a marker or zone above. `back` begins what it does when the signs have ceased. A prefab takes its traps along, turned; with `as=west` the trap is `west.<name>`, and so are the names of the fragment's own plates and doors that its traps speak of. Every mistake is an error with line and column, also a name no object has. The reader puts traps into `Level.Traps`; `LevelTraps.Set(level, sim)`, after the objects are spawned, hands them to the simulation.
+
+**Parts of the building.** `slide` takes the blocks out of the cells, or with `side=` the thin walls or floors on that side of them, and makes a mover of them (section 24) with this name and two stops, `home` where they were built and `out`, straight along one axis from there. The first time it is made and sent; after that it is only sent. `move <name> home` brings it back. Until the trap goes off it is ordinary building that can be broken, and what is gone by then does not move. If there is no room for a mover (water in the cells of a wall), all stays as it is.
+
+```
+trap hatch when=plate reset=5s
+  slide hatch 4,1,4..5,1,5 by=0,-3,0 side=down drops=true
+  wait 2s
+  move hatch home
+end
+
+trap press when=idol:taken once=true
+  slide press 2,1,3..2,3,5 by=5,0,0 speed=0.5
+end
+```
+
+It pushes people and things before it, and presses on those that cannot give way. Whom, and again every second, is told in `Movers.Crushed` with the mover, whose name is the one in the line; what that does to them is the game's rule, and `Hazards` does not tell it a second time.
+
+`drops=true` is for trapdoors: it leaves behind what stands on it, which then falls. An ordinary mover with `Carries = false` waits until whoever is just stepping onto it has done so, by default up to 600 ticks, and a trapdoor that is set off by the first step onto it would open late. All that a trap makes has `MaxHoldTicks = 0`, so it opens within about 18 ticks. **Who builds a trapdoor as a mover of their own has to set that themselves.**
+
+**In a scenario** the section `traps` takes the same settings, and the same lines in `do` and `back`. `{"trap": "darts", "becomes": "setoff"}` is a source (`setoff stuck back ready armed disarmed jammed notdisarmed found`), `{"trap": "darts", "order": "setoff"}` an action (`setoff arm disarm jam`, `reveal` to the event's agent, `mark` for everybody), `trap_is(darts, disarmed)` a condition. So a timer, a zone, a counter or a word spoken sets off a trap through a rule, and conditions no trap has are the scenario's.
+
+**In code** `Traps.Add(TrapDef)`, with `TrapEffect.Read(world, "shoot dart 8,1,6 dir=n")` for the lines; `SetOff`, `Arm`, `Disarm`, `Jam`; `Traps.Happened` tells all that happens.
+
+**Knowing.** What is not hidden everybody knows. A hidden trap is known to the teams in `known`, to who has seen it from `notice` metres, to who was shown it (`Reveal`, `RevealTo`, `Mark`), and to who set it off. `Unnoticed(agent, metres)` lists what a check of the rules toolkit could find; the check and its difficulty are the game's. Whoever knows a trap that can go off plans round it, in real time and in turn mode, on foot and on the way to a lift, and plans anew on finding one on the way; who does not walks in. With `avoid=never` a way through it is no way, but somebody sent right onto it goes. Prices in action points do not change.
+
+**Disarming.** The verb `disarm`, on the type of the plate, costs what the type says and works only for who knows the trap; `Traps.Disarming` is the game's answer: done, failed, or it goes off. A stone thrown through a wire or a barrel rolled over a plate sets it off like anybody. Jammed, it is heard to stick (`Stuck`) and does nothing.
+
+**For a view**, all there after a load: `Trap.State`, `TicksLeft`, `Fired`, `Marked`; `Traps.Active` for what lasts (blades that are out, sand that runs); the plates' `on`; `Traps.IsConcealed(entity, agent)` for what must not be shown to whom; `Traps.CellsOf(trap)` to mark the ground.
+
+Decisions:
+- *Extending, not a second rule system.* Traps have no conditions, counters or stages; the scenario has. What is new is only what rules cannot do: feel weight, run steps with waits exactly to the tick, be hidden and be walked round.
+- *It goes off on the edge*, when its signs come to hold, not again while they do. What holds when it is first looked at does not count, so a level may begin with the idol on its pedestal.
+- *Everything is done at the end of the step*, when the world is whole, and told in the same order; a handler may save, load, disarm or throw.
+- *A dart belongs to no person*: `By` is empty and `Cause` is the name of the trap, so it can hit the one who set it off. The news of the trap says who that was.
+- *In turn mode* delays and rhythms run while somebody acts, and nobody has to wait for them.
+- *What a save holds counts*: traps are saved with their definition (optional block `traps`, version 1). A scenario adds only those a save does not know. Hooks are the game's and set at every start.
+- *There is no removing* a trap: a disarmed one is out of the way.
+
+Not covered: a sense of its own for sound (a rule hears noise), traps that move with a machine, and NPCs who set or repair traps by themselves (the orders are there for a game's jobs).
 
 ## 29. Steam and pressure
 

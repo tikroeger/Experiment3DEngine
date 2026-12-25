@@ -3,12 +3,13 @@ namespace Sim.Levels;
 /// <summary>
 /// A level, or a fragment of one (a prefab): a world together with what a game needs to find
 /// its way around it. Zones, markers and routes live in the world (<see cref="World.Zones"/>,
-/// <see cref="World.Markers"/>, <see cref="World.Routes"/>) and are saved with it. Objects
+/// <see cref="World.Markers"/>, <see cref="World.Routes"/>) and are saved with it. Objects, traps
 /// and settings are read once, when a game sets the level up, and are not part of a save.
 /// </summary>
 public sealed class Level
 {
     private readonly List<LevelObject> _objects = new();
+    private readonly List<TrapDef> _traps = new();
 
     /// <summary>No cell of a level lies further from the origin than this on any axis, which leaves room to count past its edges.</summary>
     public const int MaxCoordinate = 2_000_000_000;
@@ -35,6 +36,8 @@ public sealed class Level
     public RouteSet Routes => World.Routes;
     /// <summary>In the order they were placed.</summary>
     public IReadOnlyList<LevelObject> Objects => _objects;
+    /// <summary>In the order they were placed; no two of one name. <see cref="LevelTraps.Set"/> gives them to a simulation.</summary>
+    public IReadOnlyList<TrapDef> Traps => _traps;
     /// <summary>Free settings for the game: weather, look, music.</summary>
     public SortedDictionary<string, string> Settings { get; } = new(StringComparer.Ordinal);
     /// <summary>The symbols the level was written with, reused when it is written again.</summary>
@@ -54,6 +57,17 @@ public sealed class Level
         _objects.Add(obj);
         _objectsVersion++;
     }
+
+    /// <summary>Adds a trap. Throws <see cref="ArgumentException"/> if there is one of that name.</summary>
+    public void Add(TrapDef trap)
+    {
+        ArgumentNullException.ThrowIfNull(trap);
+        if (HasTrap(trap.Name)) throw new ArgumentException($"trap '{trap.Name}' already exists");
+        _traps.Add(trap);
+    }
+
+    public bool Remove(TrapDef trap) => _traps.Remove(trap);
+    public bool HasTrap(string name) => _traps.Exists(t => t.Name == name);
 
     public bool Remove(LevelObject obj)
     {
@@ -142,6 +156,22 @@ public sealed class Level
         foreach (var r in prefab.Routes.All)
             if (Routes.Has(Rename(r.Name))) throw new ArgumentException($"route '{Rename(r.Name)}' already exists; stamp under another name with as=<prefix>");
 
+        foreach (var t in prefab.Traps)
+            if (HasTrap(Rename(t.Name))) throw new ArgumentException($"trap '{Rename(t.Name)}' already exists; stamp under another name with as=<prefix>");
+
+        // With a prefix the plates and doors its traps speak of get names of their own too, or the traps of two copies would share them.
+        var spoken = new HashSet<string>(StringComparer.Ordinal);
+        if (!string.IsNullOrEmpty(prefix) && prefab.Traps.Count > 0)
+        {
+            foreach (var t in prefab.Traps) spoken.UnionWith(TrapText.Entities(t));
+            spoken.IntersectWith(prefab.Objects.SelectMany(LevelTraps.Handles));
+        }
+        IEnumerable<KeyValuePair<string, string>> Data(LevelObject o)
+        {
+            var data = NamedData.Renamed(o.Data, Rename);
+            return spoken.Count == 0 ? data : LevelTraps.Renamed(o, data, name => spoken.Contains(name) ? Rename(name) : name);
+        }
+
         // Where its objects end up, before anything is changed: one that covers more than its
         // cell can reach out of the fragment, and turned, out of the level.
         var objects = new List<LevelObject>();
@@ -154,8 +184,12 @@ public sealed class Level
                 throw new ArgumentException($"its {o.Type} would come to lie at {CellText.Of(covered.Min)}, outside the level ({CellText.Of(Bounds)}); what it covers reaches out of the fragment");
             int? facing = o.Facing is { } given ? transform.MapFacing(given) : null;
             if (facing == null && turnsByDefault && transform.MapFacing(0) is var f and not 0) facing = f;
-            objects.Add(new LevelObject(o.Type, covered.Min, facing, o.Face is { } s ? transform.MapSide(s) : null, NamedData.Renamed(o.Data, Rename)) { Line = o.Line });
+            objects.Add(new LevelObject(o.Type, covered.Min, facing, o.Face is { } s ? transform.MapSide(s) : null, Data(o)) { Line = o.Line });
         }
+        var slides = prefab.Traps.SelectMany(TrapText.Slides).ToHashSet(StringComparer.Ordinal);
+        var traps = prefab.Traps.Select(t => TrapText.Moved(t, Rename(t.Name),
+            box => Box3.Of(TurnedCell(box.Min), TurnedCell(box.Max)), transform.MapFacing, transform.MapSide,
+            name => spoken.Contains(name) ? Rename(name) : name, name => prefab.HasTrap(name) ? Rename(name) : name, name => slides.Contains(name) ? Rename(name) : name) with { Data = NamedData.Renamed(t.Data, Rename) }).ToList();
         Int3 TurnedCell(Int3 world) => transform.MapCell(world - origin, size) + at;
 
         World src = prefab.World, dst = World;
@@ -242,6 +276,7 @@ public sealed class Level
                 say.Add(() => Routes.Tell(name));
             }
             foreach (var o in objects) Add(o);
+            foreach (var t in traps) Add(t);
         },
         () => PlaceEvents.Finish(errors =>
         {
