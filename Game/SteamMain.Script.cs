@@ -42,7 +42,8 @@ public partial class SteamMain
         }
         if (_play == "clicks" && _fast == 1) _fast = 12; // it only waits that fast; what a hand does goes at the speed of the game
         _scripted = _play != "" || _bot != null;
-        if (_scripted && slot == "") slot = "script";
+        // Nobody plays without a screen either: whatever is only tried leaves the player's files alone.
+        if ((_scripted || Ui.Scripted || DisplayServer.GetName() == "headless") && slot == "") slot = "script";
         _slot = slot;
         (_savePath, _journalPath) = PathsOf(_level);
         if (_remote != "") (_savePath, _journalPath) = ($"{_remote}/steam.save", $"{_remote}/journal.txt");
