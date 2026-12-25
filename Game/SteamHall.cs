@@ -1,0 +1,182 @@
+using Godot;
+using Sim;
+
+/// <summary>
+/// The rooms around the machines of a steam plant, 1880 to 1920, dark and warm: what they are built of, how they are lit, and their fittings in iron,
+/// brass and opal glass. Fittings stand on the ground or, where noted, hang on a wall that faces +Z.
+/// </summary>
+public static class SteamHall
+{
+    /// <summary>After dark, lit by lamps and fires; a little blue comes in from outside, which makes the lamps look warmer.</summary>
+    public static readonly Look Light = Look.Neutral with
+    {
+        Name = "steam hall",
+        BackgroundTop = new Color(0.035f, 0.030f, 0.035f), BackgroundBottom = new Color(0.075f, 0.045f, 0.030f),
+        AmbientAbove = new Color(0.62f, 0.46f, 0.34f), AmbientBelow = new Color(0.34f, 0.18f, 0.11f), AmbientEnergy = 0.36f,
+        Sun = new SunLook(Elevation: 52, Heading: 60, new Color(0.62f, 0.66f, 0.86f), Energy: 0.32f) { ShadowBlur = 2.5f },
+        Fog = new FogLook(new Color(0.10f, 0.055f, 0.030f), Strength: 0.35f, Near: 0, Far: 30),
+        White = 2.6f, Contrast = 1.10f, Saturation = 1.06f,
+        Occlusion = new OcclusionLook { Intensity = 2.4f },
+        Weather = new WeatherLook(Count: 900, Size: 0.07f, new Color(1f, 0.78f, 0.48f, 0.35f), Velocity: new Vector3(0.05f, 0.05f, 0.03f), Sway: 0.7f) { Twinkle = 0.8f },
+        Glow = new GlowLook(Strength: 0.55f, From: 1.15f, Wide: 0.7f),
+        Shine = new ShineLook(new Color(1f, 0.66f, 0.34f), new Color(0.20f, 0.11f, 0.065f), 2.6f),
+    };
+
+    /// <summary>What walls and floors are made of, by name: "hall_tile" on the floor, "green_tile" low on walls, "hall_wall" above, "stokehold" where coal lies, "hall_boards".</summary>
+    public static void AddMaterials(MaterialTable table)
+    {
+        void Add(string name, float r, float g, float b, Laid laid, Color joints, float worn)
+        {
+            if (!table.TryId(name, out _)) table.Add(new MaterialDef(name, MaterialKind.Solid, r, g, b));
+            SurfaceLook.Grains[name] = new SurfaceGrain(joints, default) { Laid = laid, Worn = worn };
+        }
+        Add("hall_tile", 0.27f, 0.095f, 0.070f, Laid.Chequer, new Color(0.115f, 0.090f, 0.080f), 0.25f);
+        Add("green_tile", 0.095f, 0.27f, 0.20f, Laid.Tile, new Color(0.030f, 0.045f, 0.035f), 0.15f);
+        Add("hall_wall", 0.47f, 0.33f, 0.215f, Laid.Plaster, default, 0.35f);
+        Add("stokehold", 0.30f, 0.20f, 0.165f, Laid.Brick, new Color(0.07f, 0.055f, 0.05f), 0.7f);
+        Add("hall_boards", 0.34f, 0.18f, 0.09f, Laid.Boards, new Color(0.05f, 0.03f, 0.02f), 0.3f);
+        Add("yard_brick", 0.44f, 0.17f, 0.11f, Laid.Brick, new Color(0.17f, 0.12f, 0.095f), 0.4f);
+    }
+
+    private static readonly Color LampLight = new(1f, 0.74f, 0.44f);
+    private static Material Brass => Stuff.Metal(new(0.90f, 0.64f, 0.27f), 0.24f);
+    private static Material Iron => Stuff.Enamel(SteamProps.Black, 0.40f);
+    private static Material Green => Stuff.Enamel(SteamProps.Bottle, 0.30f);
+
+    private static void Turned(ModelBuilder b, Material m, float y, int sides, params (float, float)[] outline) => b.Add(ModelKit.Turned(m, sides, 35, outline), new(0, y, 0));
+
+    /// <summary>A slender cast-iron column with a stepped foot, flutes and a fan of leaves under the ceiling.</summary>
+    public static Node3D Column(float high)
+    {
+        var b = new ModelBuilder();
+        b.Add(ModelKit.Box(Iron, new(0.56f, 0.14f, 0.56f), 0.015f), new(0, 0.07f, 0));
+        b.Add(ModelKit.Box(Iron, new(0.46f, 0.14f, 0.46f), 0.015f), new(0, 0.21f, 0));
+        Turned(b, Green, 0.28f, 28, (0.21f, 0), (0.21f, 0.10f), (0.17f, 0.14f), (0.16f, 1.10f), (0.19f, 1.13f), (0.19f, 1.20f), (0.125f, 1.26f), (0.105f, high - 1.10f));
+        foreach (float y in new[] { 0.42f, 1.44f, high - 0.86f }) Turned(b, Brass, y, 28, (0.10f, 0), (y < 1 ? 0.185f : 0.205f, 0), (y < 1 ? 0.185f : 0.205f, 0.035f), (0.10f, 0.035f));
+        for (int i = 0; i < 10; i++) // flutes, as raised ribs
+        {
+            var way = Vector3.Right.Rotated(Vector3.Up, i * Mathf.Tau / 10);
+            b.Rod(Green, way * 0.160f + Vector3.Up * 0.52f, way * 0.160f + Vector3.Up * 1.36f, 0.020f, 6);
+        }
+        Turned(b, Green, high - 0.83f, 28, (0.105f, 0), (0.12f, 0.20f), (0.20f, 0.42f), (0.34f, 0.56f), (0.34f, 0.60f));
+        for (int i = 0; i < 12; i++)
+        {
+            var way = Vector3.Right.Rotated(Vector3.Up, i * Mathf.Tau / 12);
+            b.Rod(Brass, way * 0.13f + Vector3.Up * (high - 0.62f), way * 0.33f + Vector3.Up * (high - 0.28f), 0.012f, 5);
+        }
+        b.Add(ModelKit.Box(Iron, new(0.76f, 0.12f, 0.76f), 0.012f), new(0, high - 0.17f, 0));
+        b.Add(ModelKit.Box(Iron, new(0.90f, 0.11f, 0.90f), 0.012f), new(0, high - 0.055f, 0));
+        return b.Build("Column");
+    }
+
+    private static OmniLight3D Shine(Vector3 at, float reach, float energy, bool shadows) => new()
+    {
+        Name = "Light", Position = at, LightColor = LampLight, OmniRange = reach, LightEnergy = energy, OmniAttenuation = 1.1f, LightSpecular = 0.6f,
+        ShadowEnabled = shadows, ShadowBlur = 2.0f, ShadowOpacity = 0.85f, OmniShadowMode = OmniLight3D.ShadowMode.DualParaboloid,
+    };
+
+    /// <summary>A lamp of opal glass in stepped rings, on a brass rod from the ceiling. The origin is where it hangs.</summary>
+    public static Node3D Pendant(float drop, float energy = 2.4f, bool shadows = false)
+    {
+        var b = new ModelBuilder();
+        Turned(b, Brass, -0.06f, 20, (0.03f, 0), (0.11f, 0.02f), (0.11f, 0.06f));
+        b.Rod(Brass, default, new(0, -drop + 0.30f, 0), 0.016f, 8);
+        Turned(b, Brass, -drop, 28, (0.16f, 0.17f), (0.30f, 0.17f), (0.30f, 0.20f), (0.20f, 0.23f), (0.20f, 0.27f), (0.10f, 0.30f), (0.05f, 0.38f), (0, 0.38f));
+        var glass = b.Paint(new Color(1f, 0.80f, 0.50f), 0.4f, 2.2f);
+        Turned(b, glass, -drop, 28, (0, -0.16f), (0.08f, -0.16f), (0.08f, -0.10f), (0.17f, -0.09f), (0.17f, -0.01f), (0.25f, 0.0f), (0.25f, 0.17f));
+        Turned(b, Brass, -drop - 0.22f, 12, (0, 0), (0.025f, 0.03f), (0.025f, 0.06f));
+        var lamp = b.Build("Pendant");
+        lamp.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        lamp.AddChild(Shine(new(0, -drop - 0.30f, 0), 9.5f, energy, shadows));
+        return lamp;
+    }
+
+    /// <summary>A fan of opal glass between brass ribs, on a wall that faces +Z.</summary>
+    public static Node3D Sconce(float energy = 1.1f)
+    {
+        var b = new ModelBuilder();
+        var glass = b.Paint(new Color(1f, 0.76f, 0.44f), 0.5f, 1.8f);
+        for (int i = 0; i < 5; i++)
+        {
+            float lean = (i - 2) * 24;
+            var turn = Basis.FromEuler(new(Mathf.DegToRad(12), 0, Mathf.DegToRad(-lean)));
+            float high = 0.46f - 0.06f * Mathf.Abs(i - 2);
+            b.Place(ModelKit.Box(glass, new(0.13f, high, 0.035f), 0.012f), new(turn, turn * new Vector3(0, high / 2 + 0.05f, 0) + new Vector3(0, 0, 0.10f)));
+            b.Place(ModelKit.Box(Brass, new(0.018f, high + 0.05f, 0.05f), 0.006f), new(Basis.FromEuler(new(Mathf.DegToRad(12), 0, Mathf.DegToRad(-lean - 12))), Basis.FromEuler(new(Mathf.DegToRad(12), 0, Mathf.DegToRad(-lean - 12))) * new Vector3(0, high / 2 + 0.05f, 0) + new Vector3(0, 0, 0.10f)));
+        }
+        for (int i = 0; i < 3; i++) b.Add(ModelKit.Box(Brass, new(0.30f - 0.08f * i, 0.07f, 0.16f - 0.02f * i), 0.01f), new(0, 0.05f - 0.07f * i, 0.08f));
+        var lamp = b.Build("Sconce");
+        lamp.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        lamp.AddChild(Shine(new(0, 0.55f, 0.45f), 4.5f, energy, false));
+        return lamp;
+    }
+
+    /// <summary>
+    /// A tall window of small panes with a rising sun in its head, for an opening in a wall that faces +Z. The origin is the middle of its sill.
+    /// </summary>
+    public static Node3D Window(float wide, float high, float deep = 0.30f)
+    {
+        var b = new ModelBuilder();
+        var night = b.Paint(new Color(0.10f, 0.17f, 0.30f), 0.15f, 0.55f);
+        var warm = b.Paint(new Color(0.36f, 0.25f, 0.12f), 0.3f, 0.12f);
+        b.Add(ModelKit.Box(night, new(wide, high, 0.03f), 0.002f), new(0, high / 2, -deep));
+        var frame = Iron;
+        void Bar(Vector3 from, Vector3 to, float thick = 0.045f) => b.Rod(frame, from + Vector3.Back * -(deep - 0.03f), to + Vector3.Back * -(deep - 0.03f), thick / 2, 6);
+        float head = high - wide * 0.52f;
+        int bars = Mathf.Max(2, Mathf.RoundToInt(wide / 0.45f)), rows = Mathf.Max(2, Mathf.RoundToInt(head / 0.5f));
+        for (int i = 0; i <= bars; i++) Bar(new(-wide / 2 + wide * i / bars, 0, 0), new(-wide / 2 + wide * i / bars, head, 0));
+        for (int i = 0; i <= rows; i++) Bar(new(-wide / 2, head * i / rows, 0), new(wide / 2, head * i / rows, 0), i == rows ? 0.08f : 0.045f);
+        for (int i = 0; i <= 8; i++)
+        {
+            float angle = Mathf.Pi * i / 8, reach = Mathf.Min(wide / 2 / Mathf.Max(Mathf.Abs(Mathf.Cos(angle)), 0.01f), (high - head) / Mathf.Max(Mathf.Sin(angle), 0.01f));
+            Bar(new(0, head, 0), new(Mathf.Cos(angle) * reach, head + Mathf.Sin(angle) * reach, 0), 0.05f);
+        }
+        b.Add(ModelKit.Turned(warm, 28, 0, (wide * 0.17f, 0), (wide * 0.17f, 0.05f), (0, 0.05f)), new(0, head, -deep + 0.02f), new(90, 0, 0));
+        // Surround and sill.
+        var stone = Stuff.Of(Laid.Plaster, new(0.42f, 0.33f, 0.24f), default, 0.3f);
+        foreach (int s in new[] { -1, 1 }) b.Add(ModelKit.Box(stone, new(0.16f, high + 0.10f, 0.14f), 0.015f), new(s * (wide / 2 + 0.06f), high / 2, 0.03f));
+        for (int i = 0; i < 3; i++) b.Add(ModelKit.Box(stone, new(wide + 0.44f - i * 0.36f, 0.11f, 0.16f), 0.012f), new(0, high + 0.10f + i * 0.11f, 0.03f));
+        b.Add(ModelKit.Box(stone, new(wide + 0.40f, 0.10f, 0.22f), 0.015f), new(0, -0.03f, 0.10f));
+        b.Add(ModelKit.Box(stone, new(wide, 0.04f, deep + 0.04f), 0.01f), new(0, 0.005f, -deep / 2)); // over what lies in the opening
+        return b.Build("Window");
+    }
+
+    /// <summary>A moulding along a wall that faces +Z: dark iron with a brass line. The origin is its middle.</summary>
+    public static Node3D Moulding(float length, float high = 0.16f)
+    {
+        var b = new ModelBuilder();
+        b.Add(ModelKit.Box(Iron, new(length, high, 0.07f), 0.01f), new(0, 0, 0.035f));
+        b.Add(ModelKit.Box(Brass, new(length, high * 0.18f, 0.085f), 0.004f), new(0, high * 0.22f, 0.0425f));
+        return b.Build("Moulding");
+    }
+
+    /// <summary>A flat pillar on a wall that faces +Z, in steps and with gold lines that run up it. The origin is at its foot.</summary>
+    public static Node3D Pilaster(float high)
+    {
+        var b = new ModelBuilder();
+        b.Add(ModelKit.Box(Green, new(0.62f, high, 0.08f), 0.012f), new(0, high / 2, 0.04f));
+        b.Add(ModelKit.Box(Green, new(0.40f, high, 0.13f), 0.012f), new(0, high / 2, 0.065f));
+        foreach (float x in new[] { -0.10f, 0f, 0.10f }) b.Add(ModelKit.Box(Brass, new(0.022f, high - 0.9f - (x == 0 ? 0 : 0.18f), 0.02f), 0.005f), new(x, (high - (x == 0 ? 0 : 0.18f)) / 2 + 0.05f, 0.135f));
+        for (int i = 0; i < 3; i++) b.Add(ModelKit.Box(Iron, new(0.66f + 0.09f * i, 0.09f, 0.16f + 0.04f * i), 0.01f), new(0, high - 0.23f + 0.09f * i, 0.08f));
+        b.Add(ModelKit.Box(Iron, new(0.72f, 0.24f, 0.18f), 0.012f), new(0, 0.12f, 0.09f));
+        return b.Build("Pilaster");
+    }
+
+    /// <summary>The clock of the works, in a stepped brass case, on a wall that faces +Z.</summary>
+    public static Node3D Clock(float radius = 0.42f)
+    {
+        var b = new ModelBuilder();
+        foreach (var (w, h, z) in new[] { (2.9f, 1.3f, 0.05f), (2.3f, 1.9f, 0.08f), (1.7f, 2.4f, 0.11f) }) b.Add(ModelKit.Box(Iron, new(w * radius, h * radius, z), 0.015f), new(0, 0, z / 2));
+        b.Add(ModelKit.Turned(Brass, 40, 35, (radius * 1.08f, 0), (radius * 1.08f, 0.05f), (radius * 0.95f, 0.06f), (radius * 0.95f, 0.02f)), new(0, 0, 0.11f), new(90, 0, 0));
+        b.Add(ModelKit.Disc(b.Paint(new Color(1f, 0.86f, 0.62f), 0.5f, 0.55f), radius * 0.96f, 0.02f, 0.002f, 40), new(0, 0, 0.135f), new(90, 0, 0));
+        var black = b.Paint(new(0.03f, 0.025f, 0.02f), 0.6f);
+        for (int i = 0; i < 12; i++)
+        {
+            var way = Vector3.Up.Rotated(Vector3.Back, i * Mathf.Tau / 12);
+            b.Rod(black, way * radius * 0.72f + Vector3.Back * 0.15f, way * radius * 0.88f + Vector3.Back * 0.15f, radius * (i % 3 == 0 ? 0.035f : 0.018f), 4);
+        }
+        b.Rod(black, new(0, 0, 0.16f), new(radius * 0.40f, radius * 0.26f, 0.16f), radius * 0.035f, 5);
+        b.Rod(black, new(0, 0, 0.17f), new(-radius * 0.10f, radius * 0.72f, 0.17f), radius * 0.022f, 5);
+        return b.Build("Clock");
+    }
+}
