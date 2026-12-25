@@ -116,15 +116,16 @@ public sealed partial class GameMenu : Control
         Choice("Size of words", "And of buttons and panels", UiSettings.TextSizeNames, UiSettings.TextSize, i => UiSettings.Set(window, textSize: i));
         Choice("Window", "", new[] { "Window", "Full screen" }, UiSettings.FullScreen ? 1 : 0, i => UiSettings.Set(window, fullScreen: i == 1));
         Choice("Picture", "Choose Fast if the game stutters", new[] { "Fast", "Sharp" }, UiSettings.FullSharpness ? 1 : 0, i => UiSettings.Set(window, fullSharpness: i == 1));
-        // Not from within the button that is being pressed: it goes with the page.
-        Callable.From(() => sheet.Show("Settings", rows, 720, ("Back", "undo-2", back))).CallDeferred();
+        sheet.Show("Settings", rows, 720, ("Back", "undo-2", back));
     }
 
-    /// <summary>Keys while the menu is open; true if the key was for it.</summary>
+    /// <summary>Keys while the menu is open, also those written beside its rows; true if the key was for it.</summary>
     public bool KeyPressed(Key key)
     {
         if (!Open) return false;
-        if (key is Key.Escape or Key.P) Close();
+        var act = key switch { Key.F5 => Save, Key.F9 => Load, Key.H or Key.F1 => Help, Key.F8 => Restart, _ => null };
+        if (act != null || key is Key.Escape or Key.P) Close();
+        act?.Invoke();
         return true;
     }
 }

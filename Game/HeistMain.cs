@@ -287,7 +287,7 @@ public partial class HeistMain : Node3D
         if (_game.Over && !_endShown)
         {
             _endShown = true;
-            _hud.ShowEnd(_game.Result!);
+            _hud.ShowEnd(_game.Result!, canLoad: Godot.FileAccess.FileExists(_savePath));
         }
         RunAutomation();
     }

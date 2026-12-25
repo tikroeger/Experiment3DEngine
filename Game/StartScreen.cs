@@ -113,7 +113,7 @@ public sealed partial class StartScreen : Control
         column.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect, margin: 20);
         column.AddThemeConstantOverride("separation", 14);
         var title = new Label { Text = game.Title, HorizontalAlignment = HorizontalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart, MouseFilter = MouseFilterEnum.Ignore };
-        title.AddThemeFontOverride("font", GD.Load<Font>($"res://ui/fonts/{game.Style.TitleFont}.ttf"));
+        title.AddThemeFontOverride("font", Ui.Face(game.Style.TitleFont));
         title.AddThemeFontSizeOverride("font_size", (int)(32 * game.Style.TitleScale));
         title.AddThemeColorOverride("font_color", c.Accent);
         var about = new Label { Text = game.About, HorizontalAlignment = HorizontalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart, MouseFilter = MouseFilterEnum.Ignore };

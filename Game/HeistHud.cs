@@ -143,7 +143,8 @@ public partial class HeistHud : Control
             860, ("Go on", "play", () => Closed?.Invoke()));
     }
 
-    public void ShowEnd(HeistResult r)
+    /// <param name="canLoad">Is there a save to go back to?</param>
+    public void ShowEnd(HeistResult r, bool canLoad)
     {
         string List(IReadOnlyList<string> names) => names.Count == 0 ? "nobody" : string.Join(", ", names);
         string text = $"[center]{r.Reason}[/center]\n\n";
@@ -152,8 +153,9 @@ public partial class HeistHud : Control
         text += $"Time: {r.Seconds / 60}:{r.Seconds % 60:00}\n\n[table=2]";
         foreach (var (what, points) in r.Lines) text += $"[cell][right]{Tint(points < 0 ? C.Bad : C.Good, $"{points:+0;-0}")}    [/right][/cell][cell]{what}[/cell]";
         text += $"[/table]\n\n[center][font_size=28][b]{Tint(C.Accent, $"{r.Score} points: {r.Rank}")}[/b][/font_size][/center]";
-        _sheet.Show(r.Won ? "You got away with it" : "The night is over", text, 620,
-            ("Play again", "rotate-ccw", () => Again?.Invoke()), ("Load the last save", "folder-open", () => LoadAsked?.Invoke()));
+        var answers = new List<(string, string, Action)> { ("Play again", "rotate-ccw", () => Again?.Invoke()) };
+        if (canLoad) answers.Add(("Load the last save", "folder-open", () => LoadAsked?.Invoke()));
+        _sheet.Show(r.Won ? "You got away with it" : "The night is over", text, 620, answers.ToArray());
     }
 
     // ---- per frame ----

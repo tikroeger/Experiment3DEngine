@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
@@ -24,7 +25,18 @@ public static class Ui
     /// <summary>Runs without a hand on the mouse: their window, settings and pictures must not depend on the player's.</summary>
     public static bool Scripted { get; } = OS.GetCmdlineUserArgs().Any(a => new[] { "--play", "--shot", "--bot", "--measure", "--menus" }.Any(p => a.StartsWith(p, StringComparison.Ordinal)));
 
-    private static Font Face(string name) => GD.Load<Font>($"res://ui/fonts/{name}.ttf");
+    private static readonly Dictionary<string, Font> Faces = new();
+
+    /// <summary>
+    /// A font of ui/fonts by its file name. Read from the file itself, because a fresh checkout has not been imported; an
+    /// exported game holds only the imported one.
+    /// </summary>
+    public static Font Face(string name)
+    {
+        if (Faces.TryGetValue(name, out var known)) return known;
+        string path = $"res://ui/fonts/{name}.ttf";
+        return Faces[name] = FileAccess.FileExists(path) ? new FontFile { Data = FileAccess.GetFileAsBytes(path) } : GD.Load<Font>(path);
+    }
 
     /// <summary>Puts on a style. Everything made after it, and everything on show, takes it from the default theme.</summary>
     public static void Use(UiStyle style, Node scene)

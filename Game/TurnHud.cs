@@ -89,7 +89,7 @@ public partial class TurnHud : Control
         const float titleWidth = 86;
         var (from, to) = Room?.Invoke() ?? (0, Size.X);
         bool above = to - from < titleWidth + ActiveWidth + 3 * (ChipWidth + Gap) + 64;
-        if (above) (from, to) = (from, Size.X);
+        if (above) to = Size.X;
         int most = Math.Clamp((int)((to - from - titleWidth - ActiveWidth - 80) / (ChipWidth + Gap)) + 1, 1, MaxChips);
         int more = Math.Max(0, order.Count - most);
         if (more > 0) order.RemoveRange(most, more);

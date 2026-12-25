@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using Godot;
 
 /// <summary>
@@ -10,9 +8,6 @@ using Godot;
 public sealed partial class Sheet : Control
 {
     private PanelContainer? _page;
-
-    /// <summary>What Enter, Space and the first button do.</summary>
-    private Action? _answer;
 
     public static Sheet Create()
     {
@@ -33,10 +28,12 @@ public sealed partial class Sheet : Control
         Show(title, words, width, answers);
     }
 
-    /// <summary>The first answer is the usual one: it stands out, and Enter gives it.</summary>
+    /// <summary>The first answer is the usual one: it stands out. Keys are up to the scene.</summary>
     public void Show(string title, Control body, float width, params (string Label, string Icon, Action Do)[] answers)
     {
-        _page?.Free();
+        // Often it is a button of the old page that asks for the new one: it has to outlive its own click.
+        _page?.Hide();
+        _page?.QueueFree();
         _page = new PanelContainer { MouseFilter = MouseFilterEnum.Stop };
         _page.AddThemeStyleboxOverride("panel", Ui.Box(Ui.Colours.Panel with { A = 0.97f }, 32, Ui.Colours.Accent, 2));
         var column = new VBoxContainer { CustomMinimumSize = new Vector2(width, 0) };
@@ -57,7 +54,6 @@ public sealed partial class Sheet : Control
             }
             column.AddChild(row);
         }
-        _answer = answers.FirstOrDefault().Do;
         AddChild(_page);
         _page.SetAnchorsAndOffsetsPreset(LayoutPreset.Center);
         (_page.GrowHorizontal, _page.GrowVertical) = (GrowDirection.Both, GrowDirection.Both);
@@ -75,7 +71,4 @@ public sealed partial class Sheet : Control
     }
 
     public void Close() => Visible = false;
-
-    /// <summary>Enter or Space.</summary>
-    public void Answer() => _answer?.Invoke();
 }
