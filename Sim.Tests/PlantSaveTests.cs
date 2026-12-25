@@ -479,6 +479,27 @@ public class PlantSaveTests
         Assert.Equal(saved, Bytes(Read(saved, Catalog())));
     }
 
+    [Fact]
+    public void AnEnormousNetworkKeepsItsHeat()
+    {
+        NetworkCatalog Catalog()
+        {
+            var catalog = new NetworkCatalog();
+            PlantTests.Define(catalog);
+            catalog.AddKind(PlantKit.Boiler with { Name = "sea", VolumePerCell = 1_000_000, Shell = 1_000_000, Stands = 0, StandsHeat = 0 });
+            return catalog;
+        }
+        var net = new NetworkSim(catalog: Catalog());
+        ushort sea = net.Catalog.KindId("sea");
+        for (int x = 0; x < 3000; x++) net.AddSegment(new(x, 0, 0), sea);
+        for (int i = 0; i < 20; i++) net.Put(default, sea, "steam", 2_000_000_000, 1000, beyond: true);
+        net.Step();
+        Assert.True(net.HeatBooks.Held > 1L << 50, $"{net.HeatBooks.Held}");
+        var again = Read(Bytes(net), Catalog());
+        Assert.Equal(net.HeatBooks, again.HeatBooks);
+        Assert.Equal(Bytes(net), Bytes(again));
+    }
+
     /// <summary>From before water and steam had heat: pipes were full to the brim, and machines had some in their buffers.</summary>
     [Fact]
     public void AnOldSaveNeitherBurstsItsPipesNorFreezesItsBuffers()
