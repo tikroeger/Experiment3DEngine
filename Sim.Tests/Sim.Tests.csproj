@@ -29,6 +29,13 @@
     <Compile Include="..\Game\TempleGame.cs" Link="TempleGame.cs" />
     <Compile Include="..\Game\PlantSite.cs" Link="PlantSite.cs" />
     <Compile Include="..\Game\PlantTasks.cs" Link="PlantTasks.cs" />
+    <!-- So does all of the sound kit but the players themselves. -->
+    <Compile Include="..\Game\Audio\IMachineSound.cs" Link="Audio\IMachineSound.cs" />
+    <Compile Include="..\Game\Audio\SoundBank.cs" Link="Audio\SoundBank.cs" />
+    <Compile Include="..\Game\Audio\MachineVoice.cs" Link="Audio\MachineVoice.cs" />
+    <Compile Include="..\Game\Audio\SoundHall.cs" Link="Audio\SoundHall.cs" />
+    <Compile Include="..\Game\Audio\ListenTest.cs" Link="Audio\ListenTest.cs" />
+    <EmbeddedResource Include="..\Game\sounds\*.json" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
