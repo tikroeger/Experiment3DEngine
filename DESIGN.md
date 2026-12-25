@@ -1912,9 +1912,9 @@ A load slows down by up to 45 %. There are three bags of sand, just enough for t
 
 ## 37. The steam game (Banked Fires)
 
-What it is meant to be, with its levels and numbers, stands in `docs/steam-game.md`; what the steam plants of the time were like in `docs/steam-1870-1930.md`. Here is only how it is built. So far: the rules of level 1, played by bots, without a scene.
+What it is meant to be, with its levels and numbers, stands in `docs/steam-game.md`; what the steam plants of the time were like in `docs/steam-1870-1930.md`. Here is only how it is built. So far: level 1, without faults and sound. The machines are the models of `SteamProps`, moved by `SteamView`; what has no model yet is a stand-in (`SteamStandIns`).
 
-**What is where.** `Steam/` holds the rules, without Godot: `SteamLevel` a level as data, `SteamDefs` the machines the engine's kit does not have, `Customer` and `Purse`, `SteamGame` the day, `.Actions` what a player does beside building, `SteamBot` the automatic players and what they buy. `Levels/steam-washhouse.json` has customers, hours, prices and locks, `Levels/steam-washhouse.level` the map. The sandbox `plant.tscn` is a thing of its own and shares only the engine.
+**What is where.** `Steam/` holds the rules, without Godot: `SteamLevel` a level as data, `SteamDefs` the machines the engine's kit does not have, `Customer` and `Purse`, `SteamGame` the day, `.Sets` what is bought as a whole, `.Actions` what a player does beside building, `.Advice` what is worth doing next, `SteamBot` the automatic players and what they buy. `Levels/steam-washhouse.json` has customers, hours, prices and locks, `Levels/steam-washhouse.level` the map. The sandbox `plant.tscn` is a thing of its own and shares only the engine.
 
 **A customer is a machine** with one input, whose opening is what they want at this hour. Every step of the networks what they got is counted, every second it is reckoned: from half on it is paid by amount, from 95 % on they are content. Money is counted in hundredths of a crown; `Purse` is the `IBuildFunds` of the builder, so buying, refund and undo need no rule of their own.
 
@@ -1934,3 +1934,11 @@ What a machine sounds like tells the player how it is, before any gauge does. So
 - **Godot** comes in only with `SoundStage` (players, files) and `SoundBuses` (Machines, Alarms, Ambience, Interface, Music into Master, made in code). `SoundStage.AddTo(scene, camera)`, `Add(voice, machine, place)`, `Hall.Paused`, `Hall.Fast`, and it ends with the scene. Runs by script are silent unless given `--sound`. Players without a place are used, because Godot starts those with one only at the next physics step, which would make a beat limp; so the side is one of seven buses.
 - **The files** (`Game/sounds/*.ogg`) are not in the repository, as the terms they were made under do not allow that. Without them everything runs and is silent.
 - **The listening room** (`listen.tscn`, from the start screen) is a test of the voices: eight machines to judge by ear, and a page with a slider for every value in `voices.json`. `-- --play=mix --sound --out=folder` with `--audio-driver Dummy --headless` records all of them to be measured.
+
+**Sets.** What is only of use together is bought together: the level says which pieces and where (`sets`), the screen chalks the places on the ground, and a click on what glows builds the next one. So no purchase is useless and none can be put wrong; single pieces (C) are for whoever wants to build otherwise. If somebody stands in the way the piece follows once they have stepped aside.
+
+**Advice** is a rule and not a text of the screen: `SteamGame.Advise` names the one thing most worth doing and can do it. `AdviceBot` does nothing else and gets through the level, so a test notices when the advice leads nowhere.
+
+**The screen** (`Game/Steam*.cs`, `UiStyle.Steam`). Fast time falls back to normal for every piece of news that is not the player's own doing, good or bad: if it did so only for trouble it would give trouble away. The machine that was clicked is set with buttons for a quarter, a half and so on; taking a wheel switches its regulator off. `SteamJournal` writes what happened when to `user://steam-journal.txt`: advice, acts, refused clicks, news, speed, pages.
+
+**Scripted runs.** `-- --play=clicks [--shots=folder] [--fast=n]` plays the first day by mouse and keys, with a purchase, a save and a load in it, and ends with 0 if all went well; `--bot=greedy|thrifty|cautious [--fast=n]` lets a bot play to watch.
