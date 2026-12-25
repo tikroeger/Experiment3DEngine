@@ -116,8 +116,8 @@ public sealed partial class SteamGame
             bool cold = Sim.Machines.Faults.Warmth(main) < 1000;
             if (!cold) return new("Open the main valve", "The pipe is warm: all the way now.", main.Cell, Opens("main", 1000));
             if (OpeningOf("main") == 0)
-                return new("Open the main valve", (started ? "" : "There is steam enough, and behind the valve the first copper is waiting. ") + "The pipe is cold: whoever is patient opens it a quarter first, and all the way when it is warm.", main.Cell, Opens("main", 250));
-            if (!started) return new("The pipe warms", "Water runs back out of it, and the first steam is on its way to the copper.", main.Cell);
+                return new("Open the main valve", (started ? "" : "There is steam enough, and behind the valve the wash-house is waiting. ") + "The pipe is cold: whoever is patient opens it a quarter first, and all the way when it is warm.", main.Cell, Opens("main", 250));
+            if (!started) return new("The pipe warms", "Water runs back out of it, and the first steam is on its way to the wash-house.", main.Cell);
         }
         if (!IsHeld("pump"))
         {
@@ -130,12 +130,12 @@ public sealed partial class SteamGame
         if (_rush == RushState.Asked && Rush is { } rush)
             return new($"Yes or no: {Customer(rush.Customer).Def.Title.ToLowerInvariant()}", $"{Capital(rush.Why)} Promise it only if the needle stands well above 2 bar. If you promise and fail they will be cross; a no costs nothing.", Customer(rush.Customer).Def.Cell);
         if (chosen != null && IsOpen(chosen) && !IsBuilt(chosen) && NextOf(chosen) is { } first)
-            return new($"{chosen.Title}: build it", $"Click the outline that glows. {(chosen.Pieces.Length > 1 ? $"There are {chosen.Pieces.Length} pieces, {CostOf(chosen)} crowns in all; n" : "N")}ext is the {SteamDefs.Title(first.Thing)}.", first.Corners[0], () => Place(chosen), Act: "Build the next piece");
+            return new($"{chosen.Title}: build it", $"Click the outline that glows. {(chosen.Pieces.Length > 1 ? $"There are {chosen.Pieces.Length} pieces, {CostOf(chosen)} crowns in all; n" : "N")}ext is the {SteamDefs.Title(first.Thing)}.", first.Corners[0], () => Place(chosen), Act: "Show the place", Buys: chosen);
         if (_customers.FirstOrDefault(c => IsOffered(c) && Powered(c)) is { } next)
             return new($"Sign: {next.Def.Title}", $"They pay up to {next.CrownsAnHour:0.0} crowns an hour. Click \"Sign\" on their card.", next.Def.Cell, () => Accept(next), Act: "Sign");
         if (Level.Sets.FirstOrDefault(s => IsOpen(s) && IsBegun(s)) is { } begun)
             return Purse.Free >= CostOf(NextOf(begun)!)
-                ? new($"{begun.Title}: go on building", $"Next is the {SteamDefs.Title(NextOf(begun)!.Thing)}, chalked on the ground.", NextOf(begun)!.Corners[0], () => Place(begun), Act: "Build the next piece")
+                ? new($"{begun.Title}: go on building", $"Next is the {SteamDefs.Title(NextOf(begun)!.Thing)}, chalked on the ground.", NextOf(begun)!.Corners[0], () => Place(begun), Act: "Show the place", Buys: begun)
                 : new($"{begun.Title}: save up", $"The next piece costs {CostOf(NextOf(begun)!)} crowns.", NextOf(begun)!.Corners[0]);
         var shop = Level.Sets.Where(s => IsOpen(s) && !IsBuilt(s)).ToList();
         long due = DueTonight, spare = (Purse.Cents - due + Overdraft) / 100;
@@ -149,7 +149,7 @@ public sealed partial class SteamGame
                 pays[0].Pieces[0].Corners[0], () => Place(pays[0]), Act: "Show the places", Buys: pays[0]);
         }
         if (_customers.FirstOrDefault(c => ComingUp(c) != null) is { } turns && ComingUp(turns) is var (runs, needs))
-            return new("The engine comes up to speed", $"{runs} turns a minute, and the {turns.Def.Title.ToLowerInvariant()} want {needs}. The wheel is heavy: give it half a minute, and good pressure.", turns.Def.Cell);
+            return new("The engine comes up to speed", $"{runs} turns a minute, and the {turns.Def.Title.ToLowerInvariant()} wants {needs}. The wheel is heavy: give it half a minute, and good pressure.", turns.Def.Cell);
         if (_customers.FirstOrDefault(c => c is { Signed: true, Open: true, Away: false } && c.Share < Steam.Customer.Enough && c.WantedToday > 10 * StepsASecond * c.Def.Wants) is { } less)
             return new($"{less.Def.Title}: not enough", pressure < 200 ? "The pressure is low: together they want more than the fire gives. A second boiler gives more, a heater saves some." : "It needs a moment.", less.Def.Cell);
         if (shop.FirstOrDefault(s => CostOf(s) <= Purse.Free) is { } hasty)
@@ -182,7 +182,7 @@ public sealed partial class SteamGame
             bool known = Cured(fault.Name) > 0, seen = fault.Stage >= FaultStage.Seen;
             if (InCare(thing)) return new(fault.Name == Joint ? "Ada tightens the joint" : "Ada oils the bearing", "A moment.", thing.Cell);
             if (fault.Name == Bearing)
-                return Cured(Bearing) >= Learnt && _workers.Count > 0 ? null
+                return SeesToBearings ? null
                     : new(known ? "The bearing is dry again" : "Do you hear that?", (known ? "" : $"A chirp, once in every turn: a bearing of the {SteamDefs.Title(thing.Def.Name)} has run dry. Click the engine to put your ear to it. ") + (seen ? "It smokes already, and will seize. Oil it now." : "It wants oil, and can be oiled while it turns."),
                         thing.Cell, () => Care(thing, Bearing), seen, Act: "Oil it");
             if (fault.Name != Joint) continue;

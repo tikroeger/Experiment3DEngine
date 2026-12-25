@@ -1,0 +1,244 @@
+using Sim;
+using Steam;
+using Xunit.Abstractions;
+
+namespace Sim.Tests;
+
+/// <summary>What fills the days of the steam game: faults that are heard and put right, customers who ask for more, and advice that can be read.</summary>
+public class SteamDayTests(ITestOutputHelper output)
+{
+    private const int Hour = 3600;
+
+    /// <summary>Somebody who reads the card and does what it says, no faster than a hand can, and answers whoever asks.</summary>
+    private sealed class Reader(SteamGame game, bool patient = true)
+    {
+        public readonly AdviceCard Card = new();
+        public readonly List<(long Tick, string Title)> Shown = [];
+        private long _acted;
+
+        public void Act()
+        {
+            if (game.Phase == SteamPhase.Night) { game.NextMorning(); Card.Done(); return; }
+            if (game.Sim.Tick % 12 != 0) return;
+            var advice = Card.Now(game);
+            if (Shown.Count == 0 || Shown[^1].Title != advice.Title) Shown.Add((game.Sim.Tick, advice.Title));
+            if (game.Sim.Tick - _acted < 180 || game.Sim.Tick - Shown[^1].Tick < 90) return;
+            if (game.RushIs == RushState.Asked) { game.AnswerRush(game.Pressure > 220); _acted = game.Sim.Tick; return; }
+            if (!patient && advice.Title == "Open the main valve") { game.SetOpening(game.Find("main")!, 1000); _acted = game.Sim.Tick; return; }
+            if (advice.Do == null) return;
+            advice.Do();
+            _acted = game.Sim.Tick;
+            Card.Done();
+        }
+    }
+
+    private static void Until(SteamGame game, Reader reader, Func<bool> done, int seconds = 600)
+    {
+        for (long end = game.Sim.Tick + seconds * 60L; !done();)
+        {
+            Assert.True(game.Sim.Tick < end, $"waited too long; it is day {game.Day}, {game.Clock.TimeText}, {game.Pressure / 100.0} bar");
+            reader.Act();
+            game.Step();
+        }
+    }
+
+    private static int Joint(SteamGame game) => game.Sim.Machines.Faults.Value(game.Find("main")!, SteamGame.Joint);
+
+    [Fact]
+    public void WhoeverOpensAColdPipeAllAtOnceHasALeakToMendAtNoon()
+    {
+        var game = new SteamGame();
+        var reader = new Reader(game, patient: false);
+        var news = new List<string>();
+        game.News += n => news.Add(n.Text);
+        Until(game, reader, () => game.Clock.TimeOfDay >= 7 * Hour);
+        Assert.Contains(news, n => n.Contains("cracks and spits"));
+        Assert.True(Joint(game) >= 50);
+        Until(game, reader, () => reader.Shown[^1].Title == "Do you hear that?");
+        Assert.InRange(game.Clock.TimeOfDay, 10 * Hour, 12 * Hour + 1800);
+        Assert.Contains("Listen! Something is not as it was.", news);
+        Assert.InRange(Joint(game), 200, 499); // to be heard, and not to be seen yet
+        Until(game, reader, () => Joint(game) == 0);
+        Assert.InRange(game.Clock.TimeOfDay, 12 * Hour, 13 * Hour + 900);
+        Assert.Contains(game.Page.Notes, n => n.Contains("opened all at once while the pipe was still cold"));
+        // Once it is tight it stays tight, for the pipe is opened by somebody who knows better now.
+        Until(game, reader, () => game.Day == 2 && game.Clock.TimeOfDay >= 11 * Hour);
+        Assert.Equal(0, Joint(game));
+    }
+
+    [Fact]
+    public void WhoeverIsPatientWithAColdPipeIsSpared()
+    {
+        var game = new SteamGame();
+        var reader = new Reader(game);
+        Until(game, reader, () => game.Day == 2);
+        Assert.Equal(0, Joint(game));
+        Assert.DoesNotContain(reader.Shown, s => s.Title == "Do you hear that?");
+    }
+
+    [Fact]
+    public void ALeakThatIsLeftAloneIsAlmostBearableOnTheFirstDay()
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(SteamBot.Thrifty with { Buys = [] });
+        while (game.Phase == SteamPhase.Day)
+        {
+            bot.Act(game);
+            if (game.OpeningOfMain() is > 0 and < 1000 || game.Pressure > 120) game.SetOpening(game.Find("main")!, 1000);
+            game.Step();
+        }
+        Assert.True(Joint(game) is >= 200 and < 1000, $"{Joint(game)}");
+        Assert.All(game.Page.Sold, s => Assert.True(s.Share >= 900, $"{s.Title} {s.Share}"));
+    }
+
+    [Fact]
+    public void AdaLearnsToOilABearing()
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(SteamBot.Thrifty);
+        int sent = 0;
+        while (game.Cured(SteamGame.Bearing) < 4)
+        {
+            Assert.True(game.Day < 8 && game.Phase != SteamPhase.Lost, "the bearing should have run dry four times by now");
+            if (game.Ails().Any(a => a.Fault.Name == SteamGame.Bearing && !game.InCare(a.Thing))) sent++;
+            bot.Act(game);
+            game.Step();
+        }
+        Assert.True(game.SeesToBearings);
+        Assert.True(sent > 0);
+        Assert.DoesNotContain(game.Of(SteamDefs.SmallEngine), e => e.Broken);
+    }
+
+    /// <summary>To the moment at which the first rush is asked for.</summary>
+    private static (SteamGame, SteamBot) Asked()
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(SteamBot.Thrifty with { Buys = ["regulators"], Signs = [] });
+        while (game.RushIs != RushState.Asked)
+        {
+            Assert.Equal(1, game.Day);
+            bot.Act(game);
+            game.Step();
+        }
+        return (game, bot);
+    }
+
+    private static void To(SteamGame game, SteamBot? bot, int time)
+    {
+        while (game.Clock.TimeOfDay < time)
+        {
+            bot?.Act(game);
+            game.Step();
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARushIsAnsweredByThePlayerAndAnHonestNoCostsNothing(bool yes)
+    {
+        var (game, bot) = Asked();
+        var who = game.Customer(game.Rush!.Customer);
+        Assert.True(game.AnswerRush(yes).IsNone);
+        Assert.False(game.AnswerRush(yes).IsNone); // once is enough
+        To(game, bot, 15 * Hour - 60);
+        int mood = who.Mood;
+        long before = who.CentsToday;
+        To(game, bot, 16 * Hour + 120);
+        Assert.Equal(RushState.None, game.RushIs);
+        double hours = 1 + 180.0 / 3600, usual = who.CrownsAnHour * hours;
+        double earned = (who.CentsToday - before) / 100.0;
+        if (yes) Assert.InRange(earned, usual * 2.6, usual * 3.1); // half as much again, for double pay
+        else Assert.InRange(earned, usual * 0.9, usual * 1.05);
+        Assert.True(who.Mood >= mood);
+        if (yes) Assert.Contains(game.Page.Notes, n => n.Contains("well done"));
+        To(game, bot, 18 * Hour);
+        Assert.True(who.GotToday <= who.WantedToday);
+        Assert.InRange(who.GotToday * 100 / who.WantedToday, 95, 100);
+    }
+
+    [Fact]
+    public void APromiseThatIsBrokenIsHeldAgainstOne()
+    {
+        var (game, bot) = Asked();
+        var who = game.Customer(game.Rush!.Customer);
+        game.AnswerRush(true);
+        To(game, bot, 15 * Hour + 60);
+        game.SetOpening(game.Find("main")!, 0);
+        int mood = who.Mood;
+        To(game, null, 16 * Hour + 60);
+        Assert.True(who.Mood <= mood - 15, $"{mood}, then {who.Mood}");
+        Assert.Contains(game.Page.Notes, n => n.Contains("you had promised"));
+    }
+
+    [Fact]
+    public void ARushAFaultAndWhatWasLearntAreInTheSave()
+    {
+        var (game, bot) = Asked();
+        game.AnswerRush(true);
+        To(game, bot, 15 * Hour + 600);
+        Assert.Equal(RushState.On, game.RushIs);
+        using var file = new MemoryStream();
+        game.Save(file);
+        file.Position = 0;
+        var other = new SteamGame();
+        other.Load(file);
+        Assert.Equal(game.Rush, other.Rush);
+        Assert.Equal(game.Page.Notes, other.Page.Notes);
+        Assert.Equal(game.Cured(SteamGame.Joint), other.Cured(SteamGame.Joint));
+        for (int i = 0; i < 60 * 60; i++) { game.Step(); other.Step(); }
+        Assert.Equal(game.Purse.Cents, other.Purse.Cents);
+        Assert.Equal(game.Page.Notes, other.Page.Notes);
+        Assert.Equal(game.Page.Notes.Count, game.Page.Notes.Distinct().Count());
+    }
+
+    [Fact]
+    public void WhatIsDueTonightIsWhatTheEveningTakes()
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(SteamBot.Thrifty);
+        while (game.Day < 3)
+        {
+            if (game.Phase == SteamPhase.Night) { game.NextMorning(); continue; }
+            long due = game.DueTonight;
+            bot.Act(game);
+            game.Step();
+            if (game.Phase != SteamPhase.Night) continue;
+            long paid = -game.Page.Spent.Where(s => s.What is Entry.Coal or Entry.Wages or Entry.Rent).Sum(s => s.Cents);
+            Assert.InRange(paid, due - 100, due + 100); // a scuttle may have been taken in the last moment
+        }
+    }
+
+    [Fact]
+    public void TheAdviceStandsLongEnoughToBeReadAndSomethingHappensAllTheTime()
+    {
+        var game = new SteamGame();
+        var reader = new Reader(game);
+        var heard = new List<(long Tick, int Day, string Time)>();
+        int alarms = 0;
+        game.News += n =>
+        {
+            heard.Add((game.Sim.Tick, game.Day, game.Clock.TimeText));
+            if (n.Bad) { alarms++; output.WriteLine($"day {game.Day} {game.Clock.TimeText}: {n.Text}"); }
+        };
+        while (game.Day < 4 && game.Phase != SteamPhase.Lost)
+        {
+            int day = game.Day;
+            reader.Act();
+            if (game.Day != day) heard.Add((game.Sim.Tick, game.Day, "dawn"));
+            game.Step();
+        }
+        var events = heard.Concat(reader.Shown.Select(s => (s.Tick, 0, s.Title))).OrderBy(e => e.Item1).ToList();
+        var gaps = events.Zip(events.Skip(1), (a, b) => (Seconds: (b.Item1 - a.Item1) / 60, b)).OrderByDescending(g => g.Seconds).ToList();
+        output.WriteLine(string.Join("\n", gaps.Take(6).Select(g => $"{g.Seconds} s until day {g.b.Item2} {g.b.Item3}")));
+        Assert.True(gaps[0].Seconds <= 62, $"{gaps[0].Seconds} s in which nothing happens");
+        Assert.Equal(0, alarms); // whoever follows it does not run into trouble by that
+        int gone = reader.Shown.Zip(reader.Shown.Skip(1), (a, b) => b.Tick - a.Tick).Count(t => t < 60);
+        Assert.True(gone <= reader.Shown.Count / 20, $"{gone} of {reader.Shown.Count} advices were gone within a second");
+    }
+}
+
+internal static class SteamDayTestHelp
+{
+    public static int OpeningOfMain(this SteamGame game) => game.Sim.Machines.Of(game.Find("main")!)!.Node!.Opening;
+}

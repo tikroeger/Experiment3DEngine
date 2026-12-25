@@ -1,41 +1,41 @@
 {
   "name": "The wash-house",
   "map": "steam-washhouse.level",
-  "edition": 3,
+  "edition": 4,
   "purse": 40,
   "limit": 60,
   "scuttle": 0.5,
   "wage": 6,
   "rent": 4,
   "rush": [
-    { "day": 1, "customer": "copper_1", "asks": "14:00", "from": "15:00", "to": "16:00", "extra": 2, "pays": 2, "why": "the hotel wants its sheets today. Half as much steam again from 15:00 to 16:00, for double pay?" },
-    { "day": 2, "customer": "copper_2", "asks": "08:30", "from": "09:30", "to": "11:00", "extra": 2, "pays": 2, "why": "a ship has come in with four weeks of washing. Half as much steam again from 9:30 to 11:00, for double pay?" },
-    { "day": 2, "customer": "mangles", "asks": "14:45", "from": "15:45", "to": "17:00", "extra": 1, "pays": 2, "why": "the theatre opens tonight and its curtain is still wet. A third more from 15:45 to 17:00, for double pay?" },
+    { "day": 1, "customer": "washhouse", "asks": "14:00", "from": "15:00", "to": "16:00", "extra": 2, "pays": 2, "why": "the hotel wants its sheets today. Half as much steam again from 15:00 to 16:00, for double pay?" },
+    { "day": 2, "customer": "dyeworks", "asks": "08:30", "from": "09:30", "to": "11:00", "extra": 2, "pays": 2, "why": "a ship has brought forty bales of wool. Half as much steam again from 9:30 to 11:00, for double pay?" },
+    { "day": 2, "customer": "joinery", "asks": "14:45", "from": "15:45", "to": "17:00", "extra": 1, "pays": 2, "why": "the theatre opens tonight and its stage is not built yet. A third more from 15:45 to 17:00, for double pay?" },
     { "day": 2, "customer": "baths", "asks": "18:30", "from": "19:15", "to": "20:15", "extra": 4, "pays": 2, "why": "the football club has won in the rain. Half as much steam again from 19:15 to 20:15, for double pay?" },
-    { "day": 3, "customer": "mangles", "asks": "08:45", "from": "09:45", "to": "11:00", "extra": 1, "pays": 2, "why": "a wedding, and forty tablecloths. A third more from 9:45 to 11:00, for double pay?" },
-    { "day": 3, "customer": "copper_2", "asks": "08:45", "from": "09:45", "to": "11:00", "extra": 2, "pays": 2, "why": "a wedding, and forty tablecloths. Half as much steam again from 9:45 to 11:00, for double pay?" },
-    { "day": 3, "customer": "copper_1", "asks": "14:30", "from": "15:30", "to": "17:00", "extra": 2, "pays": 2, "why": "the hospital sends its linen. Half as much steam again from 15:30 to 17:00, for double pay?" },
+    { "day": 3, "customer": "joinery", "asks": "08:15", "from": "09:15", "to": "10:30", "extra": 1, "pays": 2, "why": "the storm has broken half the windows in town. A third more from 9:15 to 10:30, for double pay?" },
+    { "day": 3, "customer": "dyeworks", "asks": "08:15", "from": "09:15", "to": "10:30", "extra": 2, "pays": 2, "why": "the regiment wants its new coats in blue. Half as much steam again from 9:15 to 10:30, for double pay?" },
+    { "day": 3, "customer": "washhouse", "asks": "14:30", "from": "15:30", "to": "17:00", "extra": 2, "pays": 2, "why": "the hospital sends its linen. Half as much steam again from 15:30 to 17:00, for double pay?" },
     { "day": 3, "customer": "baths", "asks": "18:15", "from": "19:00", "to": "20:15", "extra": 4, "pays": 2, "why": "the night shift comes early today. Half as much steam again from 19:00 to 20:15, for double pay?" }
   ],
   "customers": [
-    { "name": "copper_1", "title": "First copper", "type": "copper", "at": "18,1,4", "wants": 4, "from": 30, "times": [ "06:30-12:00", "13:00-18:00" ], "price": 14, "per": 8000, "sold": "steam" },
-    { "name": "copper_2", "title": "Second copper", "type": "copper", "at": "18,1,7", "wants": 3, "from": 30, "times": [ "06:30-12:00", "13:00-18:00" ], "price": 14, "per": 8000, "sold": "steam" },
-    { "name": "mangles", "title": "Mangles", "type": "mangle", "at": "19,1,13", "wants": 3, "from": 150, "times": [ "08:00-18:00" ], "price": 0.2, "per": 75, "sold": "power" },
-    { "name": "baths", "title": "Bath-house", "type": "bath", "at": "18,1,10", "wants": 8, "from": 30, "times": [ "14:00-21:00" ], "price": 16, "per": 8000, "sold": "steam" }
+    { "name": "washhouse", "title": "Wash-house", "type": "steam_outlet", "at": "18,1,4", "wants": 4, "from": 30, "times": [ "06:30-12:00", "13:00-18:00" ], "price": 14, "per": 8000, "sold": "steam" },
+    { "name": "dyeworks", "title": "Dye-works", "type": "steam_outlet", "at": "18,1,7", "wants": 3, "from": 30, "times": [ "06:30-12:00", "13:00-18:00" ], "price": 14, "per": 8000, "sold": "steam" },
+    { "name": "joinery", "title": "Joinery", "type": "power_shaft", "at": "18,1,13", "wants": 3, "from": 150, "times": [ "08:00-18:00" ], "price": 0.2, "per": 75, "sold": "power" },
+    { "name": "baths", "title": "Bath-house", "type": "steam_outlet", "at": "18,1,10", "wants": 8, "from": 30, "times": [ "14:00-21:00" ], "price": 16, "per": 8000, "sold": "steam" }
   ],
   "offers": [
-    { "customer": "copper_1", "signed": true },
-    { "customer": "copper_2", "after": { "copper_1": 90 } },
-    { "customer": "mangles", "after": { "copper_1": 120 } },
-    { "customer": "baths", "after": { "copper_1": 500 } }
+    { "customer": "washhouse", "signed": true },
+    { "customer": "dyeworks", "after": { "washhouse": 90 } },
+    { "customer": "joinery", "after": { "washhouse": 120 } },
+    { "customer": "baths", "after": { "washhouse": 500 } }
   ],
   "goal": 3,
   "sets": [
     {
-      "name": "engine", "title": "Steam engine", "called": "a steam engine", "about": "Turns a shaft, and the mangles pay for that. It drinks a third of what one fire can boil.",
+      "name": "engine", "title": "Steam engine", "called": "a steam engine", "about": "Turns a shaft that goes out through the wall, and the joinery pays for that. It drinks a third of what one fire can boil.",
       "pieces": [
         { "thing": "small_engine", "at": "14,1,13" },
-        { "thing": "shaft", "at": "16,1,13 18,1,13" },
+        { "thing": "shaft", "at": "16,1,13 17,1,13" },
         { "thing": "steam_pipe", "at": "13,4,8 13,4,13 13,1,13" }
       ]
     },
@@ -73,22 +73,22 @@
     {
       "heading": "Power",
       "things": [
-        { "name": "small_engine", "cost": 42, "after": { "copper_1": 60 } },
-        { "name": "shaft", "cost": 1, "after": { "copper_1": 60 } }
+        { "name": "small_engine", "cost": 42, "after": { "washhouse": 60 } },
+        { "name": "shaft", "cost": 1, "after": { "washhouse": 60 } }
       ]
     },
     {
       "heading": "Looking after itself",
       "things": [
-        { "name": "regulator", "cost": 10, "after": { "copper_1": 60 } }
+        { "name": "regulator", "cost": 10, "after": { "washhouse": 60 } }
       ]
     },
     {
       "heading": "Fire and steam",
       "things": [
-        { "name": "boiler", "cost": 25, "after": { "copper_1": 300 } },
-        { "name": "firebox", "cost": 12, "after": { "copper_1": 300 } },
-        { "name": "ash_pan", "cost": 3, "after": { "copper_1": 300 } },
+        { "name": "boiler", "cost": 25, "after": { "washhouse": 300 } },
+        { "name": "firebox", "cost": 12, "after": { "washhouse": 300 } },
+        { "name": "ash_pan", "cost": 3, "after": { "washhouse": 300 } },
         { "name": "safety_valve", "cost": 6 },
         { "name": "whistle", "cost": 2 },
         { "name": "steam_pipe", "cost": 1 },
@@ -99,7 +99,7 @@
       "heading": "Water",
       "things": [
         { "name": "exhaust_heater", "cost": 19, "drawing": 8 },
-        { "name": "steam_pump", "cost": 12, "after": { "copper_1": 300 } },
+        { "name": "steam_pump", "cost": 12, "after": { "washhouse": 300 } },
         { "name": "water_pipe", "cost": 1 }
       ]
     },

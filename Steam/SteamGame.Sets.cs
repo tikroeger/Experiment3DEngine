@@ -84,7 +84,7 @@ public sealed partial class SteamGame
             Sim.Machines.Regulate(regulator, piece.Target, piece.Band);
         }
         if (piece.Thing == SteamDefs.SmallEngine && Of(piece.Thing).LastOrDefault() is { Entity: { } engine }) Sim.Machines.Faults.Set(engine, Bearing, DryAtFirst);
-        if (IsBuilt(set)) Say($"{set.Title}: ready for work.", piece.Corners[0]);
+        if (IsBuilt(set)) Record($"{set.Title}: ready for work.", piece.Corners[0]);
         return Reason.None;
     }
 

@@ -17,12 +17,12 @@ public sealed class SteamBot(SteamBot.Plan plan)
     public sealed record Plan(string Name, string[] Signs, string[] Buys, int Every = 4, bool Hires = true, int LastDay = int.MaxValue, int Forgets = 0);
 
     public static readonly Plan
-        Greedy = new("greedy", ["copper_2", "mangles", "baths"], ["engine", "boiler", "regulators"]),
-        Thrifty = new("thrifty", ["copper_2", "mangles"], ["engine", "heater", "regulators"]),
-        Cautious = new("cautious", ["copper_2", "mangles", "baths"], ["regulators", "engine", "boiler"]),
-        Careless = new("careless", ["copper_2", "mangles", "baths"], ["engine", "boiler", "regulators"], Every: 25, Hires: false),
-        Forgetful = new("forgetful", ["copper_2", "mangles"], ["engine", "heater", "regulators"], Hires: false, Forgets: 200),
-        Idle = new("idle", ["copper_2"], [], LastDay: 1);
+        Greedy = new("greedy", ["dyeworks", "joinery", "baths"], ["engine", "boiler", "regulators"]),
+        Thrifty = new("thrifty", ["dyeworks", "joinery"], ["engine", "heater", "regulators"]),
+        Cautious = new("cautious", ["dyeworks", "joinery", "baths"], ["regulators", "engine", "boiler"]),
+        Careless = new("careless", ["dyeworks", "joinery", "baths"], ["engine", "boiler", "regulators"], Every: 25, Hires: false),
+        Forgetful = new("forgetful", ["dyeworks", "joinery"], ["engine", "heater", "regulators"], Hires: false, Forgets: 200),
+        Idle = new("idle", ["dyeworks"], [], LastDay: 1);
 
     private int _bought;
     private long _second = -1;
@@ -48,7 +48,7 @@ public sealed class SteamBot(SteamBot.Plan plan)
         foreach (string name in plan.Signs)
         {
             var c = game.Customer(name);
-            // Nobody signs the mangles without an engine to turn them.
+            // Nobody signs the joinery without an engine to turn its shaft.
             if (game.IsOffered(c) && (c.Def.Sold != "power" || game.Of(SteamDefs.SmallEngine).Any())) game.Accept(c);
         }
         if (_bought < plan.Buys.Length && (game.IsBuilt(game.Set(plan.Buys[_bought])) || Buy(game, game.Set(plan.Buys[_bought])))) _bought++;

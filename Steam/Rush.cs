@@ -52,7 +52,7 @@ public sealed partial class SteamGame
             if (Rush is not { } asked) return;
             _rush = RushState.Asked;
             var who = Customer(asked.Customer).Def;
-            Say($"{who.Title}: {asked.Why}", who.Cell);
+            Say($"{who.Title}: {asked.Why}", who.Cell, calls: true);
             return;
         }
         var c = Customer(rush.Customer);
@@ -62,7 +62,7 @@ public sealed partial class SteamGame
             {
                 bool well = _rushWanted > 0 && _rushGot * 1000 >= _rushWanted * 900;
                 c.Mood = Math.Clamp(c.Mood + (well ? Pleased : -LetDown), 0, 100);
-                Say(well ? $"{c.Def.Title}: well done! That rush brought {(c.CentsToday - _rushCents) / 100.0:0.0} crowns." : $"{c.Def.Title}: you had promised. Only {_rushGot * 100 / Math.Max(1, _rushWanted)} % of it came.", c.Def.Cell, !well);
+                Record(well ? $"{c.Def.Title}: well done! That rush brought {(c.CentsToday - _rushCents) / 100.0:0.0} crowns." : $"{c.Def.Title}: you had promised. Only {_rushGot * 100 / Math.Max(1, _rushWanted)} % of it came.", c.Def.Cell, !well);
             }
             ForgetRush();
         }

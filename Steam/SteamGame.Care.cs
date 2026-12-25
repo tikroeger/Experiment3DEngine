@@ -22,6 +22,9 @@ public sealed partial class SteamGame
     /// <summary>How often a fault has been put right. Whoever has done so once knows its sound.</summary>
     public int Cured(string fault) => _cured.GetValueOrDefault(fault);
 
+    /// <summary>Ada has been sent often enough to know the squeak.</summary>
+    public bool SeesToBearings => _workers.Count > 0 && Cured(Bearing) >= Learnt;
+
     /// <summary>What can be heard or seen to be wrong, the worst first.</summary>
     public IEnumerable<(Entity Thing, MachineFault Fault)> Ails() => Sim.Machines.All
         .Where(m => m is { Broken: false, Entity.Placement: EntityPlacement.Cells })
@@ -32,11 +35,15 @@ public sealed partial class SteamGame
         SteamDefs.Faults(Sim);
         Sim.Machines.Faults.StageChanged += (m, fault, before, now) =>
         {
-            if (now >= before || before == FaultStage.Broken || m.Entity is not { } e) return;
-            if (now != FaultStage.None) return;
+            if (m.Entity is not { } e) return;
+            if (now == FaultStage.Heard && before == FaultStage.None && !(fault.Name == Bearing && SeesToBearings))
+                Say(Cured(fault.Name) == 0 ? "Listen! Something is not as it was." : fault.Name == Joint ? "The joint behind the main valve hisses again." : "The bearing chirps again.", e.Cell, calls: true);
+            if (now == FaultStage.Seen) Say(fault.Name == Joint ? "Steam stands over the joint behind the main valve." : "The bearing smokes!", e.Cell, true);
+            if (now == FaultStage.Broken) Record($"The {SteamDefs.Title(e.Def.Name)} has seized: its bearing ran dry.", e.Cell, true);
+            if (now != FaultStage.None || before is FaultStage.None or FaultStage.Broken) return;
             _cured[fault.Name] = Cured(fault.Name) + 1;
             string who = _workers.Count > 0 ? "Ada has" : "You have", why = fault.Name == Joint && _spat ? " It had been strained: the valve was opened all at once while the pipe was still cold." : "";
-            Say(fault.Name == Joint ? $"{who} tightened the joint.{why}" : Cured(fault.Name) == Learnt && _workers.Count > 0 ? "Ada has oiled the bearing, and knows its squeak by now: she will see to it by herself." : $"{who} oiled the bearing.", e.Cell);
+            Record(fault.Name == Joint ? $"{who} tightened the joint.{why}" : Cured(fault.Name) == Learnt && _workers.Count > 0 ? "Ada has oiled the bearing, and knows its squeak by now: she will see to it by herself." : $"{who} oiled the bearing.", e.Cell);
             if (fault.Name == Joint) _spat = _heardJoint = false;
         };
     }
@@ -82,13 +89,13 @@ public sealed partial class SteamGame
             _spat = true;
             Say("The joint behind the main valve cracks and spits: the pipe was still cold.", main.Cell);
         }
-        if (_workers.Count > 0 && Cured(Bearing) >= Learnt)
+        if (SeesToBearings)
             foreach (var (thing, fault) in Ails().Where(a => a.Fault.Name == Bearing).ToList())
                 if (Sim.Agents.All(a => a.Job?.Name != JobNames.Mend)) Care(thing, fault.Name);
         if (!_turned && _customers.FirstOrDefault(c => c.Def.Sold == "power" && c.Served > 0) is { } turns)
         {
             _turned = true;
-            Say($"The engine is up to speed, and the {turns.Def.Title.ToLowerInvariant()} turn!", turns.Def.Cell);
+            Say($"The engine is up to speed, and the {turns.Def.Title.ToLowerInvariant()} has its power!", turns.Def.Cell);
         }
     }
 

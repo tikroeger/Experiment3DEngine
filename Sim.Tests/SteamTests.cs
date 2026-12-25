@@ -102,12 +102,12 @@ public class SteamTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void ThreeCustomersAreMoreThanOneFireCanDoAndThatShowsInTheMangles()
+    public void ThreeCustomersAreMoreThanOneFireCanDoAndThatShowsInTheShaft()
     {
         var game = Play(SteamBot.Thrifty with { Buys = ["engine", "regulators"] }, 3);
         Assert.False(game.Done);
-        var mangles = game.Page.Sold.Single(s => s.Title == "Mangles");
-        Assert.InRange(mangles.Share, 300, 940);
+        var joinery = game.Page.Sold.Single(s => s.Title == "Joinery");
+        Assert.InRange(joinery.Share, 300, 940);
         Assert.DoesNotContain(game.Of("boiler"), b => b.Broken);
     }
 
@@ -123,7 +123,7 @@ public class SteamTests(ITestOutputHelper output)
         {
             if ((game.Phase == SteamPhase.Night || game.Clock.TimeOfDay >= hour * 3600) && game.Of(SteamDefs.SmallEngine).Any())
                 foreach (var c in game.Customers.Where(c => c.Name != "baths" && game.IsOffered(c))) game.Accept(c);
-            if (game.Phase == SteamPhase.Night && game.Day > 1) Assert.InRange(game.Page.Sold.Single(s => s.Title == "Mangles").Share, 600, 930);
+            if (game.Phase == SteamPhase.Night && game.Day > 1) Assert.InRange(game.Page.Sold.Single(s => s.Title == "Joinery").Share, 600, 930);
             bot.Act(game);
             game.Step();
         }
@@ -136,7 +136,7 @@ public class SteamTests(ITestOutputHelper output)
         var game = new SteamGame();
         Seconds(game, 120);
         Assert.Equal("06:30", game.Clock.TimeText);
-        Assert.Equal(0, game.Customer("copper_1").Complaints);
+        Assert.Equal(0, game.Customer("washhouse").Complaints);
         Assert.Equal(4000, game.Purse.Cents);
         game.SetOpening(game.Find("fire")!, 1000);
         game.Stoke(game.Find("fire")!);
@@ -152,19 +152,19 @@ public class SteamTests(ITestOutputHelper output)
         var game = new SteamGame();
         var bot = new SteamBot(SteamBot.Idle);
         Seconds(game, 120, bot);
-        var copper = game.Customer("copper_1");
-        int mood = copper.Mood;
+        var dyers = game.Customer("washhouse");
+        int mood = dyers.Mood;
         game.SetOpening(game.Find("main")!, 0);
         Seconds(game, 40);
-        Assert.Equal(1, copper.Complaints);
-        Assert.Equal(Service.Badly, copper.Service);
+        Assert.Equal(1, dyers.Complaints);
+        Assert.Equal(Service.Badly, dyers.Service);
         Seconds(game, 60);
-        Assert.True(copper.Away);
-        Assert.True(copper.Mood < mood);
+        Assert.True(dyers.Away);
+        Assert.True(dyers.Mood < mood);
         while (game.Phase == SteamPhase.Day) game.Step();
         Assert.True(game.NextMorning());
-        Assert.False(copper.Away);
-        Assert.Equal(0, copper.Complaints);
+        Assert.False(dyers.Away);
+        Assert.Equal(0, dyers.Complaints);
     }
 
     [Fact]
@@ -193,25 +193,25 @@ public class SteamTests(ITestOutputHelper output)
     {
         var game = new SteamGame();
         var bot = new SteamBot(SteamBot.Thrifty with { Signs = [] });
-        var copper = game.Customer("copper_2");
+        var dyers = game.Customer("dyeworks");
         while (game.Phase == SteamPhase.Day)
         {
-            if (game.Clock.TimeOfDay >= 17 * 3600 && game.IsOffered(copper)) Assert.True(game.Accept(copper).IsNone);
+            if (game.Clock.TimeOfDay >= 17 * 3600 && game.IsOffered(dyers)) Assert.True(game.Accept(dyers).IsNone);
             bot.Act(game);
             game.Step();
         }
-        Assert.True(copper.Late && copper.GotToday * 1000 >= copper.WantedToday * Customer.Enough, "it was served well for its hour");
-        Assert.False(copper.GoodDay);
+        Assert.True(dyers.Late && dyers.GotToday * 1000 >= dyers.WantedToday * Customer.Enough, "it was served well for its hour");
+        Assert.False(dyers.GoodDay);
         var other = new SteamGame();
         other.Load(new MemoryStream(Saved(game)));
-        Assert.False(other.Customer("copper_2").GoodDay);
+        Assert.False(other.Customer("dyeworks").GoodDay);
         // In the evening it is early for tomorrow.
-        var mangles = game.Customer("mangles");
-        Assert.True(game.Accept(mangles).IsNone);
-        Assert.False(mangles.Late);
-        Assert.DoesNotContain(game.Page.Sold, s => s.Title == mangles.Def.Title);
+        var joinery = game.Customer("joinery");
+        Assert.True(game.Accept(joinery).IsNone);
+        Assert.False(joinery.Late);
+        Assert.DoesNotContain(game.Page.Sold, s => s.Title == joinery.Def.Title);
         game.NextMorning();
-        Assert.False(copper.Late);
+        Assert.False(dyers.Late);
     }
 
     [Fact]

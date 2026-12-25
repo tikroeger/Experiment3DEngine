@@ -3,8 +3,8 @@ using Sim;
 namespace Steam;
 
 /// <summary>
-/// What there is in the steam game: the machines of the engine's kit as they are, those of the game's own that are weaker or stand at a customer's,
-/// and goods. One hour of the day is half a minute; 1 unit of coal is 2.5 kg, 8 units of steam 1 kg, 1 unit of rotation a step 3 kW.
+/// What there is in the steam game: the machines of the engine's kit as they are, those of the game's own that are weaker, the places where steam and power leave
+/// the works, and goods. One hour of the day is half a minute; 1 unit of coal is 2.5 kg, 8 units of steam 1 kg, 1 unit of rotation a step 3 kW.
 /// </summary>
 public static class SteamDefs
 {
@@ -31,9 +31,9 @@ public static class SteamDefs
         defs.Add(new EntityDef(Cock) { Verbs = new VerbDef[] { new(PlantHands.OpenMore, 1, 1), new(PlantHands.OpenLess, 1, 1) } });
         defs.Add(new EntityDef(OldValve));
         defs.Add(new EntityDef(Heater));
-        defs.Add(new EntityDef("copper") { Size = new(2, 1, 2), BlocksMovement = true });
-        defs.Add(new EntityDef("bath") { Size = new(3, 1, 2), BlocksMovement = true });
-        defs.Add(new EntityDef("mangle") { Size = new(2, 1, 1), BlocksMovement = true });
+        // What is sold leaves the works through a wall; nobody sees what it is used for.
+        defs.Add(new EntityDef("steam_outlet") { Size = new(1, 2, 1), BlocksMovement = true });
+        defs.Add(new EntityDef("power_shaft") { Size = new(1, 2, 1), BlocksMovement = true });
         return defs;
     }
 
