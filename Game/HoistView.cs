@@ -35,7 +35,8 @@ public sealed partial class HoistView : Node3D
         public required Node3D Root;
         /// <summary>Of the wheels, and of the head wheel and the drum: when the mover rises they turn about it by the right hand.</summary>
         public Vector3 Axis, Drives;
-        public Node3D? Drum, Shoe, Head;
+        public Node3D? Drum, Shoe, Head, Short, Fed;
+        public NetworkNode? Winch;
         /// <summary>The axle of the drum.</summary>
         public Vector3 Lies;
         public readonly List<Fall> Falls = new();
@@ -219,7 +220,21 @@ public sealed partial class HoistView : Node3D
                 made.Transform = new(Facing(axle), at);
                 rig.Root.AddChild(made);
             }
-            rig.Lies = axle;
+            if (_look.Lamps is { } lamps)
+            {
+                Node3D Lamp(string name, Action<ModelBuilder> make)
+                {
+                    var b = new ModelBuilder();
+                    make(b);
+                    var lamp = b.Build(name);
+                    lamp.Transform = new(Facing(axle), at);
+                    rig.Root.AddChild(lamp);
+                    return lamp;
+                }
+                Lamp("Lamps", lamps.Post);
+                (rig.Short, rig.Fed) = (Lamp("Short", lamps.Short), Lamp("Fed", lamps.Fed));
+            }
+            (rig.Lies, rig.Winch) = (axle, drum);
             rig.Root.AddChild(rig.Drum = new MeshInstance3D { Name = "Drum", Mesh = _drum, Position = at });
             Stretch(Rope(rig.Root), head + Vector3.Up * WheelRadius, at + Vector3.Up * DrumRadius);
         }
@@ -269,6 +284,11 @@ public sealed partial class HoistView : Node3D
     private void Move(Hoist h, Rig rig)
     {
         rig.Shoe!.Visible = h.Braked;
+        if (rig.Short != null)
+        {
+            bool fed = Fed(h, rig.Winch!);
+            (rig.Short.Visible, rig.Fed!.Visible) = (!fed, fed);
+        }
         if (h.Mover.Y == rig.Height) return;
         rig.Height = h.Mover.Y;
         var (bottom, _) = PathOf(h.Mover);
@@ -287,6 +307,14 @@ public sealed partial class HoistView : Node3D
         if (rig.Drum == null) return;
         rig.Head!.Basis = new Basis(rig.Drives, up / WheelRadius) * Facing(rig.Drives);
         rig.Drum.Basis = new Basis(rig.Lies, up / DrumRadius) * Facing(rig.Lies);
+    }
+
+    /// <summary>Does the winch get what it needs to turn, or would it if somebody called? A shaft can be read at any time, a wire only when it fails.</summary>
+    private bool Fed(Hoist h, NetworkNode winch)
+    {
+        if (!winch.Enabled) return false;
+        var port = winch.Def.Ports[0];
+        return (port.Medium != PlantKit.Rotation || _sim.Networks.Reading(winch, 0) >= port.From) && _sim.Hoists.StateOf(h) != HoistState.NoPower;
     }
 
     private void Hang(Rig rig, Fall fall, Mover m)

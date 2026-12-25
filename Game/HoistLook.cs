@@ -44,7 +44,49 @@ public sealed class HoistLook
     };
 
     /// <summary>What the drum lies in, seen from the middle of its axle, half a metre above the floor. Not drawn where a machine stands, for that has a model.</summary>
-    public Action<ModelBuilder>? Stand { get; init; }
+    public Action<ModelBuilder>? Stand { get; init; } = b =>
+    {
+        var wood = b.Paint(Beam, 0.85f);
+        foreach (int s in new[] { -1, 1 })
+        {
+            foreach (int z in new[] { -1, 1 }) b.Rod(wood, new(s * 0.42f, -0.48f, z * 0.32f), new(s * 0.42f, -0.02f, z * 0.05f), 0.04f, 8);
+            b.Add(ModelKit.Box(wood, new(0.10f, 0.08f, 0.80f), 0.01f), new(s * 0.42f, -0.46f, 0));
+            b.Add(ModelKit.Disc(b.Paint(Iron, 0.45f), 0.08f, 0.10f), new(s * 0.42f, 0, 0), new(0, 0, 90));
+        }
+    };
+
+    /// <summary>
+    /// A post at the drum with two lamps, seen from the middle of its axle like the <see cref="Stand"/>, and what is lit of it: the upper one while the drum gets
+    /// too little to turn, the lower one while it gets enough. So one sees at the winch why a cage does not come. Null for none.
+    /// </summary>
+    public (Action<ModelBuilder> Post, Action<ModelBuilder> Short, Action<ModelBuilder> Fed)? Lamps { get; init; } = LampPost(Iron, Iron, 0.45f);
+
+    /// <summary>Two lamps on a post for <see cref="Lamps"/>, red over green.</summary>
+    public static (Action<ModelBuilder> Post, Action<ModelBuilder> Short, Action<ModelBuilder> Fed) LampPost(Color post, Color trim, float rough, float metal = 0)
+    {
+        var (red, green) = (new Color(1f, 0.13f, 0.06f), new Color(0.20f, 0.90f, 0.38f));
+        Vector3 At(float y) => new(0.43f, y, -0.40f);
+        return (b =>
+        {
+            var iron = b.Paint(post, 0.45f);
+            Material edge = metal > 0 ? Stuff.Metal(trim, rough) : b.Paint(trim, rough);
+            b.Rod(iron, At(-0.48f), At(0.50f), 0.024f, 10);
+            b.Add(ModelKit.Box(iron, new(0.13f, 0.38f, 0.13f), 0.02f), At(0.69f));
+            b.Add(ModelKit.Box(edge, new(0.18f, 0.03f, 0.18f), 0.01f), At(0.895f));
+            // Round glasses to all four sides.
+            foreach (var (y, tone) in new[] { (0.78f, red), (0.60f, green) })
+            {
+                var dark = b.Paint(tone.Darkened(0.82f), 0.2f);
+                foreach (var lie in new Vector3[] { new(0, 0, 90), new(90, 0, 0) }) b.Add(ModelKit.Disc(dark, 0.055f, 0.16f, 0.01f, 20), At(y), lie);
+            }
+        }, Lit(0.78f, red), Lit(0.60f, green));
+
+        Action<ModelBuilder> Lit(float y, Color tone) => b =>
+        {
+            var light = b.Paint(tone, 0.3f, 1.8f);
+            foreach (var lie in new Vector3[] { new(0, 0, 90), new(90, 0, 0) }) b.Add(ModelKit.Disc(light, 0.060f, 0.175f, 0.012f, 20), At(y), lie);
+        };
+    }
 
     /// <summary>The brake while it is on: a shoe that lies on a wheel from below, 0.34 long along Z.</summary>
     public Action<ModelBuilder> Brake { get; init; } = b => b.Add(ModelKit.Box(b.Paint(Red, 0.5f, 0.6f), new(0.2f, 0.12f, 0.34f), 0.03f));

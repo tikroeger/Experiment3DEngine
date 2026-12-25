@@ -7,7 +7,7 @@ public static partial class SteamProps
     /// <summary>For <see cref="HoistView"/>: riveted lattice posts, spoked wheels, a cage of iron, and a drum with an oxblood flange that shows from afar whether it turns.</summary>
     public static readonly HoistLook Hoists = new()
     {
-        Rope = b => b.Add(ModelKit.Disc(b.Paint(new Color(0.27f, 0.20f, 0.13f), 0.8f), 0.022f, 1, 0.001f, 8)),
+        Rope = b => b.Add(ModelKit.Disc(b.Paint(new Color(0.66f, 0.55f, 0.38f), 0.8f), 0.024f, 1, 0.001f, 8)),
         Wheel = b =>
         {
             const float r = HoistLook.WheelRadius;
@@ -28,7 +28,7 @@ public static partial class SteamProps
             const float half = 0.29f, r = HoistLook.DrumRadius;
             var outline = new (float, float)[turns * 2 + 1];
             for (int i = 0; i < outline.Length; i++) outline[i] = (i % 2 == 0 ? r - 0.022f : r, Mathf.Lerp(-half, half, i / (float)(outline.Length - 1)));
-            b.Add(ModelKit.Turned(b.Paint(new Color(0.30f, 0.22f, 0.14f), 0.85f), 32, 50, outline), default, AlongX);
+            b.Add(ModelKit.Turned(b.Paint(new Color(0.50f, 0.40f, 0.26f), 0.85f), 32, 50, outline), default, AlongX);
             foreach (int s in new[] { -1, 1 })
             {
                 b.Add(ModelKit.Disc(Red, r + 0.09f, 0.04f, 0.008f, 40), new(s * 0.31f, 0, 0), AlongX);
@@ -39,6 +39,7 @@ public static partial class SteamProps
             }
         },
         Stand = b => WinchBed(b, -0.5f, false),
+        Lamps = HoistLook.LampPost(Black, BrassTone, 0.24f, metal: 1),
         Brake = b =>
         {
             b.Add(ModelKit.Box(b.Paint(new Color(0.62f, 0.09f, 0.05f), 0.5f, 0.35f), new(0.15f, 0.07f, 0.34f), 0.02f), new(0, 0.02f, 0));
