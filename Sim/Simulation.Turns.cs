@@ -132,15 +132,13 @@ public sealed partial class Simulation
         }
     }
 
-    /// <summary>For several agents that lost their jobs together.</summary>
+    /// <summary>For several agents that lost their jobs together, for one reason.</summary>
     private void TellFailed(List<(Agent Agent, WorkOrder? Job)> dropped, Reason why)
     {
-        int loads = World.LoadCount;
+        var taken = new List<(Agent, WorkOrder, Reason)>();
         foreach (var (agent, job) in dropped)
-        {
-            if (World.LoadCount != loads) return;
-            TellFailed(agent, job, why);
-        }
+            if (job != null) taken.Add((agent, job, why));
+        TellFailed(taken);
     }
 
     /// <summary>Goes by the rules of turn-based mode: everybody while it lasts, except bystanders who carry on.</summary>
