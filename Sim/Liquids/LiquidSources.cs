@@ -15,7 +15,7 @@ namespace Sim;
 ///
 /// Walls, shut doors and hatches, and bodies passing by hold it as they hold any fill. Cells with
 /// other fill (snow, sand, ice, another liquid) are not touched, and no liquid comes up through floating ice.
-/// Where two sources meet, a cell goes by the one that was added first.
+/// Where two sources meet, a cell goes by the one that stands higher; of two that stand equally high, by the one that was added first.
 ///
 /// This is only done while something changes: a level, or anything in a cell or face that was looked at the last time.
 /// What is worked out follows from the world as it is, so it is not saved but worked out again; saved is only where liquid of a source has been.
@@ -61,6 +61,8 @@ public sealed class LiquidSources
     private CellSet _soaked = new(), _stillSoaked = new();
     private bool _unsettled = true, _mouthsUnknown = true, _writing, _changed;
     private long _iceSeen;
+    /// <summary>The bounds the mouths are cut to.</summary>
+    private (int MinX, int MinZ, int MaxX, int MaxZ)? _bounds;
 
     internal LiquidSources(World world, MaterialSim materials, IceSim ice)
     {
@@ -102,11 +104,13 @@ public sealed class LiquidSources
     public int Reached => _body.Count;
 
     /// <summary>
-    /// Adds a source. The liquid at its <paramref name="mouth"/> is there with the next step of the world,
-    /// as high as <paramref name="metres"/>, in all cells of it that are open. The mouth is what is always at the level: the open sea around
-    /// a house, the last cells of a pipe. What lies behind doors and walls does not belong to it.
+    /// Adds a source. The liquid at its <paramref name="mouth"/> is there at once, as high as <paramref name="metres"/>, in all
+    /// cells of it that are open; from the next step of the world on it goes further. The mouth is what is always at the level: the open sea
+    /// around a house, the last cells of a pipe. What lies behind doors and walls does not belong to it, and what lies outside of
+    /// <see cref="MaterialSim.Bounds"/> does not count. Whatever cannot be put into water, as a mover of full blocks, has to be there before.
     /// </summary>
-    public LiquidSource Add(string name, string liquid, IEnumerable<Box3> mouth, double metres)
+    /// <param name="open">False for one that is shut (<see cref="LiquidSource.Open"/>): nothing comes yet.</param>
+    public LiquidSource Add(string name, string liquid, IEnumerable<Box3> mouth, double metres, bool open = true)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentNullException.ThrowIfNull(mouth);
@@ -116,13 +120,31 @@ public sealed class LiquidSources
         var boxes = mouth.ToArray();
         if (MouthProblem(boxes) is { } wrong) throw new ArgumentException(wrong, nameof(mouth));
         Array.Sort(boxes, InOrder);
-        var source = new LiquidSource(this, name, id, boxes, LiquidSource.Units(metres), speed: 2);
+        var source = new LiquidSource(this, name, id, boxes, LiquidSource.Units(metres), speed: 2, open);
+        CutToBounds();
+        source.CutTo(_bounds);
         _sources.Add(source);
         LookAgain();
+        if (open) FillMouth(source);
         return source;
     }
 
-    public LiquidSource Add(string name, string liquid, Box3 mouth, double metres) => Add(name, liquid, [mouth], metres);
+    public LiquidSource Add(string name, string liquid, Box3 mouth, double metres, bool open = true) => Add(name, liquid, [mouth], metres, open);
+
+    /// <summary>What the next step would do first, for a source that is new. The game is told when all of it is there.</summary>
+    private void FillMouth(LiquidSource source)
+    {
+        _world.BeginChange();
+        try
+        {
+            _cursor.Forget();
+            Rank();
+            _writing = true;
+            try { SetMouths([source], all: true); }
+            finally { _writing = false; }
+        }
+        finally { _world.EndChange(); }
+    }
 
     /// <summary>Takes a source away. What it has given stays, as ordinary liquid.</summary>
     public bool Remove(string name)
@@ -133,6 +155,18 @@ public sealed class LiquidSources
         if (_sources.Count == 0) _flooded.Clear();
         LookAgain();
         return true;
+    }
+
+    /// <summary>What <see cref="Add(string, string, IEnumerable{Box3}, double, bool)"/>, and <see cref="LiquidSource.Follow"/> after it, would complain about; null if nothing.</summary>
+    internal static string? Problem(IReadOnlyList<Box3> mouth, double metres, List<(double, double)> course, bool repeats)
+    {
+        try
+        {
+            _ = LiquidSource.Units(metres);
+            if (course.Count > 0) _ = LiquidSource.CourseOf(course, repeats);
+            return MouthProblem(mouth.ToArray());
+        }
+        catch (ArgumentException e) { return e.Message; }
     }
 
     internal static string? MouthProblem(Box3[] boxes)
@@ -163,6 +197,24 @@ public sealed class LiquidSources
 
     /// <summary>Everything is looked at anew in the next step.</summary>
     internal void LookAgain() => _unsettled = _mouthsUnknown = true;
+
+    /// <summary>The bounds are the game's to set, also later: then what is outside now is lost, and what is inside now is filled.</summary>
+    private void CutToBounds()
+    {
+        if (_bounds == _materials.Bounds) return;
+        _bounds = _materials.Bounds;
+        foreach (var source in _sources)
+        {
+            var before = source.Boxes;
+            source.CutTo(_bounds);
+            foreach (var box in before)
+            {
+                if (_bounds is not { } b || box.Min.X >= b.MinX && box.Max.X <= b.MaxX && box.Min.Z >= b.MinZ && box.Max.Z <= b.MaxZ) continue;
+                foreach (var c in box.Cells()) if (!_materials.Keeps(c) && _world.GetFill(c).Amt > 0) _materials.Wake(c);
+            }
+        }
+        LookAgain();
+    }
 
     private void Clear()
     {
@@ -244,6 +296,7 @@ public sealed class LiquidSources
     internal void Step(int elapsed)
     {
         if (_sources.Count == 0 && _soaked.IsEmpty) return;
+        CutToBounds();
         bool follow = false;
         foreach (var source in _sources) follow |= source.Advance(elapsed);
         if (_iceSeen != _ice.Version)
@@ -255,14 +308,7 @@ public sealed class LiquidSources
         // (What a mouth cell holds goes by itself alone, but where there may be ice also by the cell under it.)
         bool all = follow || _mouthsUnknown || (!_disturbed.IsEmpty && _world.Materials.CanFreeze);
         _unsettled = _mouthsUnknown = _changed = false;
-        _highestFirst.Clear();
-        foreach (var source in _sources)
-        {
-            if (!source.Open) continue;
-            int at = _highestFirst.Count;
-            while (at > 0 && _highestFirst[at - 1].Shown < source.Shown) at--;
-            _highestFirst.Insert(at, source);
-        }
+        Rank();
         _cursor.Forget();
         _body.Clear();
         _looked.Clear();
@@ -270,20 +316,7 @@ public sealed class LiquidSources
         _writing = true;
         try
         {
-            // Ice has rules of its own, cell by cell.
-            bool plain = !_world.Materials.CanFreeze;
-            _written.Clear();
-            _materials.WakingHeld = true;
-            try
-            {
-                foreach (var source in _highestFirst)
-                    if (all) SetMouth(source, plain && !UnderAnother(source));
-                    else RestoreMouth(source);
-            }
-            finally { _materials.WakingHeld = false; }
-            foreach (var run in _written.InOrder())
-                if (!plain || !Calm(run))
-                    foreach (var c in CellsOf(run)) _materials.Wake(c);
+            SetMouths(_highestFirst, all);
             foreach (var source in _highestFirst) Follow(source);
             foreach (var source in _highestFirst) Ebb(source);
         }
@@ -301,6 +334,37 @@ public sealed class LiquidSources
         }
     }
 
+    private void Rank()
+    {
+        _highestFirst.Clear();
+        foreach (var source in _sources)
+        {
+            if (!source.Open) continue;
+            int at = _highestFirst.Count;
+            while (at > 0 && _highestFirst[at - 1].Shown < source.Shown) at--;
+            _highestFirst.Insert(at, source);
+        }
+    }
+
+    /// <param name="all">Every cell of them, or only those that something has changed in.</param>
+    private void SetMouths(List<LiquidSource> sources, bool all)
+    {
+        // Ice has rules of its own, cell by cell.
+        bool plain = !_world.Materials.CanFreeze;
+        _written.Clear();
+        _materials.WakingHeld = true;
+        try
+        {
+            foreach (var source in sources)
+                if (all) SetMouth(source, plain && !UnderAnother(source));
+                else RestoreMouth(source);
+        }
+        finally { _materials.WakingHeld = false; }
+        foreach (var run in _written.InOrder())
+            if (!plain || !Calm(run))
+                foreach (var c in CellsOf(run)) _materials.Wake(c);
+    }
+
     private static IEnumerable<Int3> CellsOf(CellSet.Run run)
     {
         for (uint cells = run.Cells; cells != 0; cells &= cells - 1)
@@ -311,6 +375,7 @@ public sealed class LiquidSources
     /// <param name="rows">Whether whole rows of cells can be dealt with at once.</param>
     private void SetMouth(LiquidSource source, bool rows)
     {
+        if (source.Boxes.Length == 0) return;
         Int3 low = source.Boxes[0].Min, high = source.Boxes[0].Max;
         foreach (var box in source.Boxes)
         {
@@ -660,6 +725,8 @@ public sealed class LiquidSources
         return () =>
         {
             _sources.AddRange(sources);
+            _bounds = _materials.Bounds;
+            foreach (var source in sources) source.CutTo(_bounds);
             foreach (var c in soaked) _soaked.Add(c);
             foreach (var c in flooded) _flooded.Add(c);
         };

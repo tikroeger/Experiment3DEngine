@@ -1469,7 +1469,7 @@ Not yet: machines that a fire or an explosion damages by itself; the turn of a h
 
 ### A source
 
-`sim.Liquids.Add("sea", "water", box, 2.5)`: a name, a liquid, one or more boxes (the *mouth*, always filled to the level) and a level in metres above y = 0. From the mouth the liquid goes on through every open face, sideways, down, and up out of full cells, so rooms fill one after another. It respects what fill respects: full blocks, walls, floors, shut doors and hatches (section 7), movers, the edge.
+`sim.Liquids.Add("sea", "water", box, 2.5)`: a name, a liquid, one or more boxes (the *mouth*, always filled to the level) and a level in metres above y = 0. The mouth is full as soon as the source is made, so the first picture shows the sea (`open: false` makes one that is shut and gives nothing yet); what of it lies outside `Bounds` does not count. What cannot be put into water, a mover of full blocks or a piece somebody builds, is put there first. From the mouth the liquid goes on through every open face, sideways, down, and up out of full cells, so rooms fill one after another. It respects what fill respects: full blocks, walls, floors, shut doors and hatches (section 7), movers, the edge.
 
 - **Speed**: every reached cell gains or loses at most `Speed` units (of 255) a world step, by default 2, a cell in about 13 s. In a cell on dry ground the liquid must first stand before it goes on, so a long row of rooms takes longer than a short one.
 - **The level moves** with `SetLevel(m)` at once (a layer of cells a world step), `MoveTo(m, seconds)` evenly, or `Follow(points, repeats)` along a curve in time: a tide. `Metres` is where it is now. `Open = false` shuts the source: what is there stays and behaves as ordinary liquid.
@@ -1508,7 +1508,7 @@ A calm sea costs nothing and allocates nothing. While the level moves, each worl
 | 14,800 columns | 1.4 ms | 3.0 ms | 1.8 ms |
 | 64,000 columns | 3.8 ms | 6.0 ms | 4.6 ms |
 
-A jump (`SetLevel`) goes up or down by at most one layer of cells a world step, so 3 m take 0.3 s. A new source fills its mouth at once in its first step (3.8 ms for the wider sea). Worlds in which something can freeze go cell by cell and cost up to about three times as much. What the view needs to draw a surface that changes comes on top and is not in these figures.
+A jump (`SetLevel`) goes up or down by at most one layer of cells a world step, so 3 m take 0.3 s. A new source fills its mouth when it is made (3.8 ms for the wider sea). Worlds in which something can freeze go cell by cell and cost up to about three times as much. What the view needs to draw a surface that changes comes on top and is not in these figures.
 
 ### Left out
 

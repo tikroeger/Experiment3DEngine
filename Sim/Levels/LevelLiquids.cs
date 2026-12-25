@@ -42,19 +42,12 @@ public static class LevelLiquids
         int speed = 2;
         if (o.Data.Text("speed") is { } text && (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out speed) || speed is < 1 or > LiquidSource.Metre))
             throw Wrong(o, $"speed={text} should be a whole number from 1 to {LiquidSource.Metre}");
-        LiquidSource? source = null;
-        try
-        {
-            source = sim.Liquids.Add(name, liquid, mouth.Boxes, level);
-            source.Speed = speed;
-            source.Open = !o.Data.Flag("closed");
-            if (course.Count > 0) source.Follow(course, o.Data.Flag("repeat"));
-        }
-        catch (ArgumentException e)
-        {
-            if (source != null) sim.Liquids.Remove(name);
-            throw Wrong(o, e.Message);
-        }
+        bool repeat = o.Data.Flag("repeat");
+        // Looked at before there is a source, as with it there is water.
+        if (LiquidSources.Problem(mouth.Boxes, level, course, repeat) is { } wrong) throw Wrong(o, wrong);
+        var source = sim.Liquids.Add(name, liquid, mouth.Boxes, level, open: !o.Data.Flag("closed"));
+        source.Speed = speed;
+        if (course.Count > 0) source.Follow(course, repeat);
     }
 
     private static void BuildEdge(Simulation sim, Level level, LevelObject o)

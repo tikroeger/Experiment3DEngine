@@ -272,10 +272,10 @@ public class LiquidSourceTests
             for (int i = 0; i < 25; i++)
                 if (Somewhere() is var c && random.Next(2) == 0) sim.World.SetSolid(c, stone);
                 else sim.World.SetFace(c, (Axis)random.Next(3), stone);
+            long poured = Total(sim);
             var sea = sim.Liquids.Add("sea", "water", Sea, 1 + random.NextDouble() * 4);
             sea.Speed = 1 + random.Next(12);
             if (random.Next(3) == 0) sim.Liquids.Add("spring", "water", new Box3(new(20, -3, 7), new(20, -3, 7)), sea.Metres);
-            long poured = Total(sim);
             for (int i = 0; i < 40; i++)
             {
                 switch (random.Next(7))
@@ -486,9 +486,11 @@ public class LiquidSourceTests
         var sim = House(door: false);
         var one = sim.Spawn("one", new(19, 1, 1));
         var sea = sim.Liquids.Add("sea", "water", Sea, 1.3);
+        long mouth = Total(sim);
+        Assert.Equal(sea.Given, mouth);
         sim.EnterTurnMode();
         Run(sim, 600);
-        Assert.Equal((0L, 0), (sea.Given, Total(sim))); // a player thinks
+        Assert.Equal((mouth, mouth), (sea.Given, Total(sim))); // a player thinks
         for (int i = 0; i < 400 && !(sim.Liquids.Settled && sim.Materials.AwakeCount == 0); i++)
         {
             var again = LoadHouse(Save(sim));
@@ -616,6 +618,106 @@ public class LiquidSourceTests
         // One it does not know, or that is no liquid, is refused.
         foreach (var table in new[] { Table("tar"), Table() })
             Assert.Throws<InvalidDataException>(() => WorldSerializer.LoadInto(House(door: false, materials: table).World, new MemoryStream(Save(sim))));
+    }
+
+    /// <summary>What of a mouth lies outside the bounds was emptied and filled again in every step.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMouthThatReachesOutOfTheWorldEndsAtItsEdge(bool boundsLater)
+    {
+        var sim = House(door: false);
+        var bounds = sim.Materials.Bounds;
+        if (boundsLater) sim.Materials.Bounds = null;
+        var sea = sim.Liquids.Add("sea", "water", [new Box3(new(-20, 1, -9), new(-3, 7, 20)), new Box3(new(-5, 1, -30), new(3, 7, 40))], 2.5);
+        sim.Materials.Bounds = bounds;
+        Calm(sim);
+        LevelIn(sim, Sea.Min, Sea.Max, sea.Level);
+        LevelIn(sim, new(5, 1, 1), new(15, 6, 7), sea.Level);
+        Assert.Equal(0, Water(sim, new(-1, 1, 4)));
+        if (!boundsLater) Assert.Equal(sea.Given, Total(sim));
+        Assert.Equal(2, sea.Mouth.Count);
+        Assert.Equal(-30, sea.Mouth.Min(b => b.Min.Z));
+        var again = LoadHouse(Save(sim));
+        foreach (var s in new[] { sim, again })
+        {
+            s.Liquids["sea"].SetLevel(3.5);
+            Run(s, 300);
+        }
+        Assert.Equal(Save(sim), Save(again));
+        Calm(again);
+        // A world that grows is filled up to its new edge, and one that lies wholly elsewhere holds nothing of it.
+        again.World.SetSolidBox(new(-3, 0, 0), new(-1, 0, 8), again.World.Materials.Id("stone"));
+        again.Materials.Bounds = (-3, 0, 21, 8);
+        Calm(again);
+        LevelIn(again, new(-3, 1, 0), Sea.Max, again.Liquids["sea"].Level);
+        again.Liquids.Add("lake", "water", new Box3(new(50, 1, 50), new(60, 3, 60)), 2);
+        Calm(again);
+        Assert.Equal(0, again.Liquids["lake"].Given);
+    }
+
+    /// <summary>The first picture of a game shows its sea.</summary>
+    [Fact]
+    public void ANewSourceFillsItsMouthAtOnceAndTheNextStepGoesOnFromThere()
+    {
+        var sim = House(door: false);
+        int told = 0;
+        bool whole = true;
+        byte[]? inside = null;
+        sim.World.Changed += _ =>
+        {
+            if (sim.Tick > 0) return;
+            if (told++ == 0) sim.AtSavePoint(() => inside = Save(sim));
+            whole &= Water(sim, Sea.Min) == M && Water(sim, new(3, 2, 8)) == 128 && sim.UnderWay;
+        };
+        var sea = sim.Liquids.Add("sea", "water", Sea, 2.5);
+        LevelIn(sim, Sea.Min, Sea.Max, sea.Level);
+        Assert.Equal(0, Water(sim, Room));
+        Assert.Equal(sea.Given, Total(sim));
+        Assert.Equal(2 * 4 * 9, told);
+        Assert.True(whole);
+        var again = LoadHouse(Save(sim));
+        foreach (var s in new[] { sim, again }) Run(s, 600);
+        Assert.NotNull(inside); // once the next step is over
+        Assert.Equal(Save(sim), Save(again));
+        Calm(sim);
+        LevelIn(sim, new(5, 1, 1), new(15, 6, 7), sea.Level);
+
+        // One that is shut gives nothing until it is opened, and one that lies in a higher one takes nothing from it.
+        long before = Total(sim);
+        var spring = sim.Liquids.Add("spring", "water", new Box3(new(18, 4, 4), new(18, 4, 4)), 5, open: false);
+        sim.Liquids.Add("low", "water", new Box3(new(0, 1, 0), new(1, 7, 8)), 1.5);
+        Assert.Equal(before, Total(sim));
+        Run(sim, 60);
+        Assert.Equal(0, spring.Given);
+        spring.Open = true;
+        Run(sim, 60);
+        Assert.True(spring.Given > 0);
+    }
+
+    /// <summary>What hears of the new water may do away with the source, or load a file.</summary>
+    [Fact]
+    public void AHandlerOfTheFirstWaterMayDoAnything()
+    {
+        var sim = House();
+        byte[] empty = Save(sim);
+        bool load = false;
+        Action<Int3> meddle = _ =>
+        {
+            if (load) WorldSerializer.LoadInto(sim.World, new MemoryStream(empty));
+            else sim.Liquids.Remove("sea");
+        };
+        sim.World.Changed += meddle;
+        sim.Liquids.Add("sea", "water", Sea, 2);
+        Assert.Empty(sim.Liquids.All);
+        Assert.True(Total(sim) > 0);
+        load = true;
+        sim.Liquids.Add("sea", "water", Sea, 3);
+        Assert.Empty(sim.Liquids.All);
+        Assert.Equal(0, Total(sim));
+        sim.World.Changed -= meddle;
+        Run(sim, 60);
+        Assert.Equal(0, Total(sim));
     }
 
     [Fact]

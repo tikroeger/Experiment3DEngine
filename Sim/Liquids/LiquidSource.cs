@@ -26,21 +26,23 @@ public sealed class LiquidSource
     internal const long MaxTicks = 60L * 60 * 60 * 24 * 365;
 
     private readonly LiquidSources _owner;
-    internal readonly Box3[] Boxes;
+    private readonly Box3[] _mouth;
     private LevelPoint[] _course = Array.Empty<LevelPoint>();
     private int _speed;
     private bool _open = true;
 
-    internal LiquidSource(LiquidSources owner, string name, ushort liquid, Box3[] mouth, int level, int speed)
+    internal LiquidSource(LiquidSources owner, string name, ushort liquid, Box3[] mouth, int level, int speed, bool open)
     {
-        (_owner, Name, Liquid, Boxes, Level, Shown, _speed) = (owner, name, liquid, mouth, level, level, speed);
+        (_owner, Name, Liquid, _mouth, Boxes, Level, Shown, _speed, _open) = (owner, name, liquid, mouth, mouth, level, level, speed, open);
     }
 
     public string Name { get; }
     /// <summary>The material.</summary>
     public ushort Liquid { get; }
-    /// <summary>Where it comes from.</summary>
-    public IReadOnlyList<Box3> Mouth => Boxes;
+    /// <summary>Where it comes from, as it was given. Only the cells within <see cref="MaterialSim.Bounds"/> count.</summary>
+    public IReadOnlyList<Box3> Mouth => _mouth;
+    /// <summary>What of the mouth lies within the bounds. There may be nothing left of it.</summary>
+    internal Box3[] Boxes { get; private set; }
 
     /// <summary>Where the level is now, in units.</summary>
     public int Level { get; private set; }
@@ -112,12 +114,17 @@ public sealed class LiquidSource
     public void Follow(IEnumerable<(double Second, double Metres)> points, bool repeats = false)
     {
         ArgumentNullException.ThrowIfNull(points);
-        SetCourse(points.Select(static p => new LevelPoint(Ticks(p.Second), Units(p.Metres))).ToArray(), repeats);
+        SetCourse(CourseOf(points, repeats), repeats);
+    }
+
+    internal static LevelPoint[] CourseOf(IEnumerable<(double Second, double Metres)> points, bool repeats)
+    {
+        var course = points.Select(static p => new LevelPoint(Ticks(p.Second), Units(p.Metres))).ToArray();
+        return CourseProblem(course, repeats) is { } wrong ? throw new ArgumentException(wrong, nameof(points)) : course;
     }
 
     private void SetCourse(LevelPoint[] course, bool repeats)
     {
-        if (CourseProblem(course, repeats) is { } wrong) throw new ArgumentException(wrong, nameof(course));
         (_course, Repeats, Elapsed) = (course, repeats, 0);
         Level = LevelAt(0);
     }
@@ -184,6 +191,16 @@ public sealed class LiquidSource
     /// <summary>The height of the highest cells that anything of it stands in.</summary>
     internal int TopY => Shown > 0 ? (Shown - 1) / Metre : -(-Shown / Metre) - 1;
 
+    /// <summary>Leaves away what lies outside, where nothing stays: it would be filled again in every step.</summary>
+    internal void CutTo((int MinX, int MinZ, int MaxX, int MaxZ)? bounds)
+    {
+        Boxes = _mouth;
+        if (bounds is not { } b) return;
+        Boxes = _mouth.Select(box => new Box3(new(Math.Max(box.Min.X, b.MinX), box.Min.Y, Math.Max(box.Min.Z, b.MinZ)), new(Math.Min(box.Max.X, b.MaxX), box.Max.Y, Math.Min(box.Max.Z, b.MaxZ))))
+            .Where(static box => box.IsValid).ToArray();
+        Array.Sort(Boxes, LiquidSources.InOrder);
+    }
+
     internal bool InMouth(Int3 c)
     {
         foreach (var box in Boxes) if (box.Contains(c)) return true;
@@ -206,8 +223,8 @@ public sealed class LiquidSource
     {
         w.Write(Name);
         w.Write(_owner.Materials[Liquid].Name);
-        w.Write(Boxes.Length);
-        foreach (var box in Boxes)
+        w.Write(_mouth.Length);
+        foreach (var box in _mouth)
         {
             Write(w, box.Min);
             Write(w, box.Max);
@@ -266,9 +283,9 @@ public sealed class LiquidSource
         bool sound = repeats <= 1 && (points == 0 ? repeats == 0 && elapsed == 0
             : CourseProblem(course, repeats == 1) == null && elapsed >= 0 && elapsed < Math.Max(course[^1].Tick, 1));
         if (!sound) throw LiquidSources.Damaged($"the course of '{name}'");
-        var source = new LiquidSource(owner, name, liquid, boxes, level, speed)
+        var source = new LiquidSource(owner, name, liquid, boxes, level, speed, open == 1)
         {
-            Shown = shown, Given = given, Taken = taken, _open = open == 1, _course = course, Repeats = repeats == 1, Elapsed = elapsed,
+            Shown = shown, Given = given, Taken = taken, _course = course, Repeats = repeats == 1, Elapsed = elapsed,
         };
         if (points > 0 && source.LevelAt(elapsed) != level) throw LiquidSources.Damaged($"the level of '{name}'");
         return source;
