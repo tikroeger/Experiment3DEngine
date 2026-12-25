@@ -160,7 +160,8 @@ public sealed partial class SteamGame
         {
             int all = PeakWith(wish);
             return new($"Yes or no: {Customer(wish.Def.Customer).Def.Title.ToLowerInvariant()}", $"{Capital(wish.Def.Why)} All together want {all} of power then, and the works make about {Makes}: "
-                + (all > Makes ? "too much as things stand. Buy something before then, or say no." : "that can be done, with the needle well above 2 bar.") + " A promise that fails makes them cross; a no costs nothing.", Customer(wish.Def.Customer).Def.Cell);
+                + (all <= Makes ? "that can be done, with the needle well above 2 bar." : all * 4 <= Makes * 5 ? "a little more than they can keep up. It can be done with steam saved up: go into it with the needle at 3 bar and more, and the glass full." : "too much as things stand. Buy something before then, or say no.")
+                + " The higher price is for the whole of it: if a tenth is missing they pay as usual. A no costs nothing.", Customer(wish.Def.Customer).Def.Cell);
         }
         if (chosen != null && IsOpen(chosen) && !IsBuilt(chosen) && NextOf(chosen) is { } first && CostOf(first) <= Purse.Free)
             return new($"{chosen.Title}: build it", $"Click the outline that glows. {(chosen.Pieces.Length > 1 ? $"There are {chosen.Pieces.Length} pieces, {CostOf(chosen)} crowns in all; n" : "N")}ext is the {SteamDefs.Title(first.Thing)}.{Drags(first)}{(TakesTheLastPlaceOf(chosen) is { Length: > 0 } gone ? $" With it there is no place left for a {gone}." : "")}", first.Corners[0], () => Place(chosen), Act: "Show the place", Buys: chosen, Holds: () => !IsBuilt(chosen));
@@ -225,7 +226,7 @@ public sealed partial class SteamGame
     }
 
     /// <summary>A new engine's wheel stands still, and joined to a shaft that turns it takes the speed away: said before its shaft is put down.</summary>
-    private string Drags(PieceDef next) => next.Thing == "shaft" && _customers.Any(c => c.Spins) ? " Its wheel stands still and will drag the line shaft down: wait until noon, or the threads break." : "";
+    private string Drags(PieceDef next) => next.Thing == "shaft" && _customers.Any(c => c.Spins) ? $" Its wheel stands still and will drag the line shaft down: wait until {(Clock.TimeOfDay < 12 * 3600 ? "noon" : $"they shut at {_customers.Where(c => c.Spins).Max(c => c.Def.Hours[^1].To) / 3600}:00")}, or the threads break." : "";
 
     private Advice? OpenMain(bool started)
     {
@@ -287,7 +288,7 @@ public sealed partial class SteamGame
         if (_workers.Count == 1 && FireUpstairs != null) return $"Two fires on two floors, and only {Stoker} to feed them: one goes out while the other is fed. {Helper} would take the upper one, for {Level.Wage:0.#} crowns a day.";
         if (Done && _customers.All(c => !c.Signed || c.GoodDay)) return "All of them are content. How long can you keep it so, and what is left over at the end of a day?";
         if (_customers.Where(c => c.Signed && !c.Late && !c.GoodDay && c.WantedToday > 0).MinBy(c => c.GotToday * 1000 / c.WantedToday) is { } worst)
-            return worst.GotToday * 1000 < worst.WantedToday * 900 && Peak() > Makes
+            return Peak() > Makes
                 ? $"{worst.Def.Title}: only {worst.GotToday * 100 / worst.WantedToday} % of what they wanted. Together they want {Peak()} at the busiest hour, and the works make about {Makes}. More fire, or less waste?"
                 : $"{worst.Def.Title}: {worst.GotToday * 100 / worst.WantedToday} %, and 95 make a good day. When did the needle fall, and why?";
         if (_customers.FirstOrDefault(IsOffered) is { } next) return $"{next.Def.Title}: they would like to sign. Is there power enough for them?";
