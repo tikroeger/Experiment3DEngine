@@ -550,7 +550,7 @@ public partial class GasView : Node3D
         }
         var texture = new ImageTexture3D();
         texture.Create(Image.Format.Rgba8, size, size, size, false, images);
-        GC.KeepAlive(images); // see Surfaces.AddTriangles
+        images.Free();
         return texture;
     }
 

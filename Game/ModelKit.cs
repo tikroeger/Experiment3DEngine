@@ -69,9 +69,9 @@ public sealed class ModelBuilder
         {
             using var arrays = new Godot.Collections.Array();
             arrays.Resize((int)Mesh.ArrayType.Max);
-            arrays[(int)Mesh.ArrayType.Vertex] = surface.Points.ToArray();
-            arrays[(int)Mesh.ArrayType.Normal] = surface.Normals.ToArray();
-            arrays[(int)Mesh.ArrayType.Index] = surface.Indices.ToArray();
+            arrays.Put(Mesh.ArrayType.Vertex, surface.Points.ToArray());
+            arrays.Put(Mesh.ArrayType.Normal, surface.Normals.ToArray());
+            arrays.Put(Mesh.ArrayType.Index, surface.Indices.ToArray());
             mesh.AddTriangles(arrays);
             mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, material);
         }
@@ -206,9 +206,9 @@ public static class ModelKit
     {
         using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = points.ToArray();
-        arrays[(int)Mesh.ArrayType.Normal] = normals.ToArray();
-        arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
+        arrays.Put(Mesh.ArrayType.Vertex, points.ToArray());
+        arrays.Put(Mesh.ArrayType.Normal, normals.ToArray());
+        arrays.Put(Mesh.ArrayType.Index, indices.ToArray());
         var mesh = new ArrayMesh();
         mesh.AddTriangles(arrays);
         mesh.SurfaceSetMaterial(0, material);
