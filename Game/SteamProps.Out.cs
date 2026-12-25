@@ -2,7 +2,7 @@ using Godot;
 using static SteamModel;
 
 /// <summary>
-/// Where power leaves the plant. Who uses it is never seen: steam and a shaft go into a wall, a belt out through a slot, a line off to a pole. Each has a dial with two
+/// Where power leaves the plant. Who uses it is never seen: a shaft goes into a wall, a belt out through a slot, a line off to a pole. Each has a dial with two
 /// hands: red for what is wanted out there ("wanted"), black for what it gets ("served"). As long as the black one covers the red, all is well.
 /// </summary>
 public static partial class SteamProps
@@ -66,52 +66,6 @@ public static partial class SteamProps
             }, at), (n, s, _) => n.Visible = Mathf.RoundToInt(s["mark"]) == mark);
         }
         return model;
-    }
-
-    /// <summary>
-    /// Steam that goes out through a wall, on one cell and two high: it comes at -X in the upper cell, through a stop valve and a meter, and into the same pier of brick
-    /// as a <see cref="ShaftOut"/>. The spindle of the valve rises as it opens ("wanted"); the little wheel on the meter runs with what goes through.
-    /// </summary>
-    public static SteamModel SteamOut()
-    {
-        var model = new SteamModel { Name = "SteamOut" };
-        const float pipe = 1.5f, valve = -0.24f;
-        model.With(Part("Body", b =>
-        {
-            b.Add(ModelKit.Box(Bricks, new(0.46f, 1.86f, 0.92f), 0.01f), new(0.26f, 0.93f, 0));
-            foreach (float y in new[] { 0.06f, 1.92f }) b.Add(ModelKit.Box(Stone, new(0.52f, 0.12f, 0.98f), 0.02f), new(0.24f, y, 0));
-            b.Rod(Copper, new(-0.52f, pipe, 0), new(0.04f, pipe, 0), 0.13f, 22);
-            b.Rod(Brass, new(-0.52f, pipe, 0), new(-0.46f, pipe, 0), 0.19f, 24);
-            // Through the wall in a flange.
-            b.Add(ModelKit.Disc(Green, 0.27f, 0.06f, 0.015f, 32), new(0.02f, pipe, 0), AlongX);
-            Studs(b, Brass, new(-0.012f, pipe, 0), Vector3.Left, 0.225f, 8, 0.017f);
-            // The valve: a round body, its bonnet and a yoke for the spindle.
-            b.Add(SoftMesh.Ball(Iron, 0.17f, 0.17f, 0.17f, 24), new(valve, pipe, 0));
-            Turned(b, Iron, new(valve, pipe + 0.12f, 0), default, 20, (0.10f, 0), (0.10f, 0.05f), (0.13f, 0.05f), (0.13f, 0.09f), (0.05f, 0.11f));
-            foreach (int s in new[] { -1, 1 }) b.Rod(Brass, new(valve + s * 0.07f, pipe + 0.20f, 0), new(valve + s * 0.05f, pipe + 0.40f, 0), 0.013f, 8);
-            b.Rod(Brass, new(valve - 0.07f, pipe + 0.40f, 0), new(valve + 0.07f, pipe + 0.40f, 0), 0.020f, 8);
-            // A thin pipe leads from it to the meter with its dial.
-            Pipe(b, Copper, 0.022f, new(valve, pipe - 0.14f, 0.06f), new(valve, 0.98f, 0.06f), new(valve, 0.98f, 0.55f), new(0.10f, 0.98f, 0.55f));
-            b.Add(ModelKit.Box(Green, new(0.46f, 0.74f, 0.07f), 0.03f), new(0.26f, 0.92f, 0.475f));
-            Counter(b, new(0.26f, 1.04f, 0.53f), 0.19f, "STEAM");
-        }));
-        model.With(Part("Handwheel", b =>
-        {
-            b.Rod(Steel, new(0, -0.24f, 0), default, 0.018f, 8);
-            Handwheel(b, default, default, 0.14f);
-        }), (n, s, _) => (n.Position, n.Rotation) = (new(valve, pipe + 0.44f + 0.09f * s["wanted"], 0), new(0, 5 * s["wanted"], 0)));
-        float ran = 0, last = 0;
-        model.With(Part("Vane", b =>
-        {
-            b.Add(ModelKit.Disc(Brass, 0.05f, 0.012f, 0.003f, 16), default, AlongZ);
-            for (int i = 0; i < 3; i++) b.Add(ModelKit.Box(Red, new(0.018f, 0.045f, 0.014f), 0.002f), Vector3.Up.Rotated(Vector3.Back, i * Mathf.Tau / 3) * 0.025f, new(0, 0, i * 120));
-        }, new(0.26f, 0.62f, 0.52f)), (n, s, t) =>
-        {
-            ran += Mathf.Clamp(t - last, 0, 0.1f) * 7 * s["served"];
-            last = t;
-            n.Rotation = new(0, 0, -ran);
-        });
-        return model.TwoHands(new(0.26f, 1.04f, 0.53f), 0.19f).Marked(new(0.26f, 2.26f, 0.20f)).Joint("leaking_joint", new(-0.49f, pipe + 0.12f, 0), 0.11f);
     }
 
     /// <summary>
