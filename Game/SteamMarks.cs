@@ -9,7 +9,9 @@ using Steam;
 public sealed partial class SteamMarks : Node3D
 {
     private static readonly Color Chalk = new(1f, 0.90f, 0.66f), Amber = new(1f, 0.62f, 0.14f);
-    private readonly StandardMaterial3D _next = Paint(Amber, 1), _fill = Paint(Amber, 0.2f), _later = Paint(Chalk, 0.16f);
+    private readonly StandardMaterial3D _next = Paint(Amber, 1), _fill = Paint(Amber, 0.2f), _later = Paint(Chalk, 0.30f);
+    /// <summary>Around the glowing lines, so that they stand out by day and beside copper as well.</summary>
+    private readonly StandardMaterial3D _casing = Paint(new(0.05f, 0.025f, 0.01f), 0.72f, behind: true);
     private readonly List<Aabb> _bodies = new();
     private SteamGame _game = null!;
     private (string Set, int Left) _drawn = ("", -1);
@@ -25,8 +27,9 @@ public sealed partial class SteamMarks : Node3D
         return marks;
     }
 
-    private static StandardMaterial3D Paint(Color color, float alpha) => new()
+    private static StandardMaterial3D Paint(Color color, float alpha, bool behind = false) => new()
     {
+        RenderPriority = behind ? 0 : 1,
         AlbedoColor = color with { A = alpha }, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
     };
 
@@ -39,8 +42,8 @@ public sealed partial class SteamMarks : Node3D
     public override void _Process(double delta)
     {
         _time += delta;
-        _next.AlbedoColor = Amber with { A = 0.80f + 0.20f * Mathf.Sin((float)_time * 4) };
-        _fill.AlbedoColor = Amber with { A = 0.22f + 0.10f * Mathf.Sin((float)_time * 4) };
+        _next.AlbedoColor = Amber with { A = 0.88f + 0.12f * Mathf.Sin((float)_time * 4) };
+        _fill.AlbedoColor = Amber with { A = 0.34f + 0.12f * Mathf.Sin((float)_time * 4) };
         var key = Shown == null ? ("", 0) : (Shown.Name, Shown.Pieces.Sum(p => _game.Missing(p).Count));
         if (key == _drawn) return;
         _drawn = key;
@@ -70,6 +73,7 @@ public sealed partial class SteamMarks : Node3D
                 Box(cells[i], Vector3.One * 0.20f, line);
                 _bodies.Add(new Aabb(cells[i] - Vector3.One * 0.45f, Vector3.One * 0.9f));
                 if (i + 1 < cells.Count && cells[i].DistanceTo(cells[i + 1]) < 1.1f) Box((cells[i] + cells[i + 1]) / 2, (cells[i + 1] - cells[i]).Abs() * 0.8f + Vector3.One * 0.08f, line);
+                if (next) Box(cells[i], Vector3.One * 0.30f, _casing);
             }
             if (next) Top = cells[cells.Count / 2] + Vector3.Up * 0.6f;
             return;
@@ -84,11 +88,17 @@ public sealed partial class SteamMarks : Node3D
             foreach (float a in new[] { -0.5f, 0.5f })
                 foreach (float b in new[] { -0.5f, 0.5f })
                 {
-                    Box(middle + new Vector3(0, a * wide.Y, b * wide.Z), new(wide.X, 0.04f, 0.04f), line);
-                    Box(middle + new Vector3(a * wide.X, 0, b * wide.Z), new(0.04f, wide.Y, 0.04f), line);
-                    Box(middle + new Vector3(a * wide.X, b * wide.Y, 0), new(0.04f, 0.04f, wide.Z), line);
+                    Edge(new(0, a * wide.Y, b * wide.Z), Vector3.Right * wide.X);
+                    Edge(new(a * wide.X, 0, b * wide.Z), Vector3.Up * wide.Y);
+                    Edge(new(a * wide.X, b * wide.Y, 0), Vector3.Back * wide.Z);
                 }
             if (next) Top = middle + Vector3.Up * (wide.Y / 2 + 0.25f);
+
+            void Edge(Vector3 at, Vector3 length)
+            {
+                Box(middle + at, length + Vector3.One * (next ? 0.055f : 0.04f), line);
+                if (next) Box(middle + at, length + Vector3.One * 0.13f, _casing);
+            }
         }
     }
 
