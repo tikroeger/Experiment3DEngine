@@ -207,8 +207,8 @@ public sealed class SightSim
         return true;
     }
 
-    /// <summary>For how many ticks of simulated time nobody has seen it: 0 if somebody did at the last look. Null if there is no such watch.</summary>
-    public long? UnseenFor(string name) => Find(name) is not { } w ? null : w.Seen || w.LastSeen < 0 ? 0 : _sim.Time - w.LastSeen;
+    /// <summary>For how many ticks of simulated time nobody has seen it: 0 if somebody did at the last look, or if nobody ever has (unless <see cref="SightWatchDef.NeverSeenCounts"/>). Null if there is no such watch.</summary>
+    public long? UnseenFor(string name) => Find(name) is not { } w ? null : w.Seen || w.LastSeen < 0 || w.NotMet ? 0 : _sim.Time - w.LastSeen;
 
     internal static string? Problem(SightWatchDef def)
     {
@@ -234,6 +234,7 @@ public sealed class SightSim
             if ((now + watch.Number) / LookInterval == (now + watch.Number - elapsed) / LookInterval) continue;
             Look(watch, now);
             var told = watch.Seen ? SightWatch.Told.Seen
+                : watch.NotMet ? SightWatch.Told.Nothing
                 : now - watch.LastSeen >= watch.Def.After ? SightWatch.Told.Unseen : watch.LastTold;
             if (told == watch.LastTold) continue;
             watch.LastTold = told;
@@ -308,6 +309,7 @@ public sealed class SightSim
             w.Write(def.Of.Id);
             w.Write(def.Of.Name ?? "");
             w.Write(def.After);
+            w.Write(def.NeverSeenCounts);
             w.Write(def.Eyes != null);
             if (def.Eyes is { } e)
             {
@@ -351,7 +353,7 @@ public sealed class SightSim
                     SightTargetKind.Entity or SightTargetKind.Agent => SightTarget.Numbered((SightTargetKind)kind, id),
                     _ => SightTarget.Named((SightTargetKind)kind, target),
                 };
-                def = new SightWatchDef(name, Viewers.From(tags, agents), of) { After = r.ReadInt64() };
+                def = new SightWatchDef(name, Viewers.From(tags, agents), of) { After = r.ReadInt64(), NeverSeenCounts = Flag(r) };
             }
             catch (ArgumentException) { throw Damaged(); }
             if (Flag(r))
