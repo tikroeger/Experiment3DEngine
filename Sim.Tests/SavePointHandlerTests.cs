@@ -25,6 +25,8 @@ public class SavePointHandlerTests
     {
         var defs = EntityTestWorld.Defs();
         defs.Add(new EntityDef("crate") { BlocksMovement = true, Burn = Flammability.Wood, FuelUnits = 40 });
+        defs.Add(new EntityDef("grain") { Carriable = true, Weight = 1, Stack = 20 });
+        defs.Add(new EntityDef("mill") { BlocksMovement = true });
         defs.Add(new EntityDef("boulder") { BlocksMovement = true, Weight = 1500, Rolls = new RollRules() });
         defs.Add(new EntityDef("plate") { Senses = new SenseRules { Weight = 30 } });
         var w = new World(MaterialTables.Freezing(MaterialTables.CreateFlammable()), defs) { AmbientTemperature = 10 };
@@ -39,6 +41,11 @@ public class SavePointHandlerTests
         var c = sim.Networks.Catalog;
         c.AddMedium(new NetworkMediumDef("water") { Material = "water" });
         c.AddKind(new NetworkKindDef("pipe", "water") { VolumePerCell = 40 });
+        sim.Machines.Add(new MachineDef("mill") { Slots = 2, HitPoints = 10, Connections = new MachineConnection[] { new("pipe", new(0, 0, 0), NetworkSides.XNeg) } });
+        sim.Belts.AddKind(new BeltDef("belt"));
+        sim.Building.Add(new BuildDef("mill", BuildForm.Stands, "mill"));
+        sim.Building.Add(new BuildDef("block", BuildForm.Block, "wood") { Units = 2 });
+        sim.Building.Add(new BuildDef("belt", BuildForm.Belt, "belt"));
         return sim;
     }
 
@@ -88,12 +95,14 @@ public class SavePointHandlerTests
         var parts = new object[]
         {
             sim, w, w.Entities, w.Zones, w.Markers, w.Routes, sim.Ice, sim.Hazards, sim.Networks, sim.Fire, sim.GasFire, sim.Falls, sim.Movers, sim.Flights, sim.Rolling, sim.Traps,
+            sim.Machines, sim.Building, sim.Crew,
             sim.Npcs!, sim.Structure, kit.Stats, kit.Effects, kit.Chance.CreateDeck("deck"), sc, sc.State, sc.Zones, sc.Triggers, sc.Objectives, sc.Timers,
         };
         var types = ListenToAll(parts, Heard);
         var all = typeof(Simulation).Assembly.GetTypes().Where(t => t.GetEvents(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly).Length > 0);
         Assert.Empty(all.Except(types)); // a part that is new has to be put in the list above
 
+        EntityDef Good(string name) => w.EntityDefs[name];
         void Do(Action call)
         {
             call();
@@ -149,6 +158,24 @@ public class SavePointHandlerTests
         Do(() => Assert.True(sim.Traps.SetOff(trap)));
         Do(() => { sim.Traps.Jam(trap); sim.Traps.Arm(trap); sim.Traps.RevealTo(trap, 1); sim.Traps.Mark(trap); });
         Do(() => sim.Traps.Disarm(trap));
+
+        // A works: building, machines, belts and hauls.
+        var plant = sim.Building;
+        BuildSite site = null!;
+        Do(() => Assert.True(plant.Build(new BuildOrder(new BuildItem("mill", new(20, 1, 24)))).Ok));
+        Do(() => Assert.True(plant.Build(new BuildOrder(new BuildItem("belt", new(20, 1, 27)))).Ok));
+        Do(() => site = plant.Build(new BuildOrder(new BuildItem("block", new(23, 1, 24))) { AsPlan = true }).Sites[0]);
+        Do(() => { plant.WorkAt(site); plant.WorkAt(site); });
+        Do(() => { site = plant.Build(new BuildOrder(new BuildItem("block", new(24, 1, 24))) { AsPlan = true }).Sites[0]; plant.Cancel(site); });
+        Do(() => Assert.True(plant.TakeDown(plant.At(new(23, 1, 24))).Ok));
+        var mill = w.Entities.At(new(20, 1, 24)).Single();
+        Do(() => Assert.Equal(3, sim.Machines.Put(mill, Good("grain"), 3)));
+        Do(() => { sim.Machines.Hit(mill, 10); sim.Machines.Mend(mill, 10); });
+        Do(() => { w.Entities.PlaceInCells(mill, new(21, 1, 25)); _ = sim.Machines.Of(mill); });
+        Do(() => sim.Crew.Cancel(sim.Crew.Add(Good("grain"), 2, mill, new Int3(18, 1, 26))));
+        told.Remove("NetworkSim.SegmentDestroyed");
+        Do(() => sim.Machines.Destroy(mill));
+        Assert.Contains("NetworkSim.SegmentDestroyed", told); // the end of a pipe it had brought
 
         // People: their orders, coming and going, what guards notice.
         Agent guard = null!, thief = null!;
@@ -209,6 +236,7 @@ public class SavePointHandlerTests
             "ZoneSet.Changed", "MarkerSet.Changed", "RouteSet.Changed",
             "StructureSim.Placed", "StructureSim.Damaged", "StructureSim.Removed", "StructureSim.Broken", "StructureSim.Exploded", "StructureSim.EntityUnseated",
             "StructureSim.BlueprintChanged", "StructureSim.BlueprintCompleted", "StructureSim.BlueprintCancelled",
+            "MachineSim.StatusChanged", "Builder.Built", "Builder.TakenDown", "Builder.SiteChanged", "Builder.SiteEnded", "Crew.HaulEnded",
             "NetworkSim.SegmentDestroyed", "FireSim.Ignited", "FireSim.Extinguished",
             "Simulation.AgentSpawned", "Simulation.AgentTakenOut", "Simulation.AgentLeft", "Simulation.Interacted", "Simulation.WorkFailed", "Simulation.NoiseEmitted",
             "Simulation.ModeChanged", "Simulation.TurnStarted", "Simulation.RoundStarted",
@@ -222,7 +250,7 @@ public class SavePointHandlerTests
 
     /// <summary>The file holds the call whole, not as far as it had got when it was asked for.</summary>
     [Theory]
-    [InlineData("explosion")] [InlineData("stimulus")] [InlineData("reset")] [InlineData("level")]
+    [InlineData("explosion")] [InlineData("stimulus")] [InlineData("reset")] [InlineData("level")] [InlineData("plant")]
     public void AFileAskedForInTheMiddleOfACallHoldsAllOfIt(string what)
     {
         var sim = Hall(out _);
@@ -250,6 +278,11 @@ public class SavePointHandlerTests
             case "explosion": sim.Structure.Explode(new(14, 5, 14), 6, 200); break;
             case "stimulus": sim.Npcs.RaiseStimulus(new(6, 1, 8), InterestKind.Noise, 40, sightRequired: false); break;
             case "reset": sim.Npcs.Brains[0].Reset(); break;
+            case "plant":
+                var works = new Level(w, new Box3(new(0, 0, 0), new(30, 10, 30)));
+                for (int i = 0; i < 4; i++) works.Add(new LevelObject("mill", new(20 + 2 * i, 1, 20)));
+                LevelPlant.Spawn(sim, works, (_, _) => Ask());
+                break;
             default:
                 var level = new Level(w, new Box3(new(0, 0, 0), new(30, 10, 30)));
                 for (int i = 0; i < 4; i++) level.Add(new LevelObject("lamp-post", new(20 + i, 1, 20)));

@@ -784,7 +784,7 @@ public sealed partial class NetworkSim
         return Take(cell, kind, destroyed: true, out gone);
     }
 
-    internal void TellDestroyed(NetworkSegment gone) => SegmentDestroyed?.Invoke(gone);
+    internal void TellDestroyed(NetworkSegment gone) { using (_world?.Telling()) SegmentDestroyed?.Invoke(gone); }
 
     /// <summary><see cref="Remove(Int3, ushort, bool)"/> without telling anybody.</summary>
     private bool Take(Int3 cell, ushort kind, bool destroyed, out NetworkSegment gone)
