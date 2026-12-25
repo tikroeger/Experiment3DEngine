@@ -122,8 +122,78 @@ public class PlantSiteTests
 
         site.Sim.Building.Funds!.Take(0, PlantSite.Money, (int)site.Sim.Building.Funds.Has(0, PlantSite.Money) - 3);
         var not = Assert.Throws<PlantSite.CannotBuild>(() => tasks.All[1].Do());
-        Assert.Equal(BuildReason.TooExpensive, not.Check.First);
+        Assert.Equal(BuildReason.TooExpensive, not.Check!.First);
         Assert.NotEmpty(not.Check.Missing);
+    }
+
+    private static Entity Put(PlantSite site, string what, int x, int y, int z, int turn = 0)
+    {
+        var check = site.Sim.Building.Build(new BuildOrder(new BuildItem(what, new(x, y, z), turn)));
+        Assert.True(check.Ok, $"{what}: {check.First}");
+        return check.Built[0].Entity!;
+    }
+
+    private static void Finish(PlantSite site, PlantTasks tasks, int i)
+    {
+        tasks.All[i].Do();
+        for (int s = 0; s < 200 && !tasks.IsDone(i); s++) { site.Run(1); tasks.Look(); }
+        Assert.True(tasks.IsDone(i), tasks.All[i].Title);
+    }
+
+    /// <summary>One cell beside the planned place, at the edge of the yard, and in a corner far from the pond, where it has to be turned.</summary>
+    [Theory]
+    [InlineData(12, 21)]
+    [InlineData(27, 20)]
+    [InlineData(33, 33)]
+    public void TheFirstPlantIsBuiltAroundTheFireboxThatIsThere(int x, int z)
+    {
+        var site = PlantSite.Empty();
+        var fire = Put(site, "firebox", x, 1, z);
+        var tasks = new PlantTasks(site);
+        for (int i = 0; i < tasks.All.Count; i++) Finish(site, tasks, i);
+        Assert.Equal(fire, One(site, "firebox"));
+        Assert.Equal(fire.Cell + Int3.Up, One(site, "boiler").Cell);
+        foreach (string once in new[] { "firebox", "boiler", "safety_valve", "well", "hand_pump", "steam_valve", "open_engine", "generator", "lathe" })
+            Assert.Single(site.Sim.Entities.All, e => e.Def.Name == once);
+    }
+
+    [Fact]
+    public void ATaskGoesOnWithTheWellAndThePumpThatAreThere()
+    {
+        var site = PlantSite.Empty();
+        Put(site, "firebox", 12, 1, 21);
+        Put(site, "boiler", 12, 2, 21);
+        Put(site, "safety_valve", 12, 3, 21);
+        var well = Put(site, "well", 14, 1, 27);
+        var pump = Put(site, "hand_pump", 13, 2, 23, 1); // its way out points away from the boiler
+        var tasks = new PlantTasks(site);
+        Finish(site, tasks, 0);
+        Assert.Single(site.Sim.Entities.All, e => e.Def.Name == "safety_valve");
+        Finish(site, tasks, 1);
+        Assert.Equal(well, Assert.Single(site.Sim.Entities.All, e => e.Def.Name == "well"));
+        Assert.Equal(pump, One(site, "hand_pump"));
+        Assert.Equal(3, pump.Rotation);
+    }
+
+    [Fact]
+    public void WithoutRoomATaskSaysWhatIsInTheWayAndTakesNothing()
+    {
+        var site = PlantSite.Empty();
+        Put(site, "firebox", 12, 1, 21);
+        var box = Put(site, "box", 13, 2, 21);
+        long iron = site.Sim.Building.Funds!.Has(0, PlantSite.Money);
+        var tasks = new PlantTasks(site);
+        var not = Assert.Throws<PlantSite.CannotBuild>(() => tasks.All[0].Do());
+        Assert.Equal(("boiler", BuildReason.NoSpace), (not.Item!.Def, not.Check!.First));
+        Assert.Equal(iron, site.Sim.Building.Funds.Has(0, PlantSite.Money));
+        Assert.True(site.Sim.Building.TakeDown(new[] { site.Sim.Building.ThingOf(box)! }).Ok);
+        Finish(site, tasks, 0);
+
+        // Something on one side of the boiler only: the plant goes to another.
+        Put(site, "box", 16, 1, 21);
+        Finish(site, tasks, 1);
+        Finish(site, tasks, 2);
+        Finish(site, tasks, 3);
     }
 
     private static double Far(Int3 a, Int3 b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z));
