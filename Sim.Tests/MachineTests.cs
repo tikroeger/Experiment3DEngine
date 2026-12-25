@@ -253,6 +253,104 @@ public class MachineTests
     }
 
     [Fact]
+    public void A_hopper_and_a_chute_that_go_leave_the_loose_part_of_a_piece()
+    {
+        var sim = New();
+        ushort coal = sim.World.Materials.Id("coal");
+        var hopper = sim.Entities.Spawn("hopper", new(5, 1, 5))!;
+        sim.World.SetFill(new(5, 1, 5), coal, 130);
+        var chute = sim.Entities.Spawn("chute", new(15, 1, 15))!;
+        sim.Machines.Put(chute, sim.Good("coal"), 1);
+        sim.Steps(1);
+        Assert.Equal((40, 21), (sim.Machines.Of(hopper)!.LooseIn, sim.Machines.Of(chute)!.LooseOut));
+        Assert.Equal(130 + 51, Loose());
+        sim.Entities.Remove(hopper);
+        sim.Machines.Destroy(chute);
+        Assert.Empty(sim.Machines.All);
+        Assert.Equal(130 + 51, sim.World.Chunks.Values.Sum(c => Enumerable.Range(0, Chunk.Volume).Sum(i => c.FillMat[i] == coal ? (long)c.FillAmt[i] : 0)));
+
+        long Loose() => sim.World.Chunks.Values.Sum(c => Enumerable.Range(0, Chunk.Volume).Sum(i => c.FillMat[i] == coal ? (long)c.FillAmt[i] : 0))
+            + sim.Machines.All.Sum(m => m.LooseIn + m.LooseOut);
+    }
+
+    [Fact]
+    public void A_crate_with_something_in_it_is_not_counted_among_crates()
+    {
+        var sim = New();
+        var crate = sim.Entities.Spawn("crate", new(5, 1, 5))!;
+        var box = sim.Entities.Spawn("box", new(8, 1, 5))!;
+        Assert.True(sim.Entities.IsPlainGoods(crate));
+        sim.Machines.Put(crate, sim.Good("ore"), 7);
+        Assert.False(sim.Entities.IsPlainGoods(crate));
+
+        // Nobody puts it into a box, and carried about it keeps what it holds.
+        var hand = sim.Spawn("hand", new(6, 1, 5));
+        Assert.True(sim.Entities.GiveTo(hand, crate));
+        Assert.Equal(Reason.WrongGoods, sim.OrderWork(hand, JobNames.Load, box, crate).Why);
+        sim.Steps(5);
+        Assert.True(sim.Entities.PlaceInCells(crate, new(5, 1, 8)));
+        Assert.Equal(7, sim.Machines.CountOf(crate, sim.Good("ore")));
+
+        // A file knows it as well, before the machines have had a step.
+        var other = Load(Bytes(sim));
+        Assert.False(other.Entities.IsPlainGoods(other.Entities.Get(crate.Id)!));
+        Assert.True(sim.Entities.GiveTo(hand, crate));
+        sim.Machines.Take(crate, sim.Good("ore"), 7);
+        Assert.True(sim.OrderWork(hand, JobNames.Load, box, crate));
+        sim.Steps(60);
+        Assert.Equal(1, sim.Machines.CountOf(box, sim.Good("crate")));
+    }
+
+    /// <summary>Whoever saves because a stack is gone, in the middle of the step, has in the file what was made in it.</summary>
+    [Fact]
+    public void What_was_made_is_noted_before_anybody_is_told_anything()
+    {
+        var sim = New();
+        var smelter = sim.Entities.Spawn("smelter", new(5, 1, 5))!;
+        sim.Entities.Spawn("arm", new(10, 1, 10));
+        sim.Entities.Spawn("box", new(10, 1, 9));
+        int noted = 0, both = 0;
+        sim.GoodsMadeNoted += (_, ever) => noted = (int)ever;
+        sim.Entities.Removed += _ =>
+        {
+            int made = (int)sim.Machines.Ledger(sim.Good("plate")).Made;
+            if (made > 0 && sim.Machines.Of(smelter)!.Progress == 0) both++;
+            Assert.Equal(made, noted);
+        };
+        for (int i = 0; i < 120; i++)
+        {
+            sim.Machines.Put(smelter, sim.Good("ore"), 1);
+            sim.Machines.Put(smelter, sim.Good("coal"), 1);
+            sim.Machines.Take(smelter, sim.Good("plate"), 1);
+            if (sim.Entities.At(new(10, 1, 11)).Count == 0) sim.Entities.SpawnStack(sim.Good("ore"), new(10, 1, 11), 1);
+            sim.Steps(1);
+        }
+        Assert.True(both > 0);
+    }
+
+    /// <summary>A machine the game no longer makes, gone, with goods for which there is no place: the file stays one that can be read.</summary>
+    [Fact]
+    public void A_machine_without_a_definition_goes_cleanly()
+    {
+        var sim = New();
+        sim.Machines.Put(Press(sim), sim.Good("ore"), 3);
+        sim.Steps(1);
+        var late = new Simulation(Hall());
+        WorldSerializer.LoadInto(late.World, new MemoryStream(Bytes(sim)));
+        late.Steps(2);
+        late.World.SetSolidBox(new(8, 1, 8), new(14, 6, 14), late.World.Materials.Id("stone"));
+        late.Entities.Remove(late.Entities.All.Single());
+        late.Steps(2);
+        Assert.Single(late.Machines.All); // it still holds the ore
+        var again = new Simulation(Hall());
+        WorldSerializer.LoadInto(again.World, new MemoryStream(Bytes(late)));
+        again.World.SetSolidBox(new(8, 1, 8), new(14, 6, 14), 0);
+        again.Steps(2);
+        Assert.Empty(again.Machines.All);
+        Assert.Equal(3, again.Entities.All.Sum(again.Entities.CountOf));
+    }
+
+    [Fact]
     public void Arms_feed_a_machine_from_a_box_and_take_away_what_it_makes()
     {
         var sim = New();

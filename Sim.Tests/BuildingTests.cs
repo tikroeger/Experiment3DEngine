@@ -264,7 +264,8 @@ public class BuildingTests
         Assert.Empty(b.Sites);
         Assert.Equal(2, All(sim, "ore"));
 
-        var press = b.Build(new BuildOrder(I("press", 10, 1, 14))).Built[0];
+        b.Funds = new BoxFunds(sim, _ => Array.Empty<Entity>()); // what comes back lies there
+        var press = b.Build(new BuildOrder(I("press", 10, 1, 14)) { Quiet = true }).Built[0];
         site = b.TakeDown(new[] { press }, asPlan: true).Sites[0];
         Assert.Equal(BuildReason.AlreadyPlanned, b.CheckTakeDown(new[] { press }, asPlan: true).First);
         var worker = sim.Spawn("worker", new(3, 1, 3));
@@ -272,6 +273,47 @@ public class BuildingTests
         sim.Steps(200);
         Assert.False(press.Entity!.Alive);
         Assert.Equal(12, All(sim, "plate")); // half of the ten lies there
+    }
+
+    [Fact]
+    public void Without_funds_nothing_was_paid_and_nothing_comes_back()
+    {
+        var sim = New();
+        var b = sim.Building;
+        var press = b.Build(new BuildOrder(I("press", 10, 1, 14))).Built;
+        Assert.Empty(b.CheckTakeDown(press, asPlan: true).Cost);
+        var site = b.TakeDown(press, asPlan: true).Sites[0];
+        while (!site.Units.Equals(site.Done)) Assert.True(b.WorkAt(site).IsNone);
+        Assert.Empty(sim.Entities.All);
+    }
+
+    [Fact]
+    public void A_price_the_game_works_out()
+    {
+        var sim = New();
+        var box = Depot(sim, ("plate", 25), ("gear", 3));
+        var b = sim.Building;
+        // Half price: of the one gear nothing is left.
+        b.CostOf = (_, def) => def.Cost.Select(c => c with { Count = c.Count / 2 }).ToList();
+        var order = new BuildOrder(I("press", 5, 1, 5));
+        Assert.Equal("plate:5", string.Join(",", b.Check(order).Cost));
+        Assert.True(b.Build(order).Ok);
+        var site = b.Build(new BuildOrder(I("press", 10, 1, 5)) { AsPlan = true }).Sites[0];
+        Assert.Equal("plate:5", string.Join(",", b.MissingAt(site)));
+        b.TakeDown(b.At(new(5, 1, 5)));
+        Same(sim, Load(Bytes(sim)));
+
+        // What cannot be a price is refused before anything has happened.
+        byte[] before = Bytes(sim);
+        foreach (int count in new[] { -1, 1_000_001 })
+        {
+            b.CostOf = (_, _) => new GoodsAmount[] { new("plate", count) };
+            foreach (bool plan in new[] { false, true })
+                Assert.Contains("press", Assert.Throws<InvalidOperationException>(() => b.Build(order with { AsPlan = plan })).Message);
+        }
+        b.CostOf = (_, _) => new GoodsAmount[] { new("plate", 1), new("plate", 2) };
+        Assert.Throws<InvalidOperationException>(() => b.Check(order));
+        Assert.Equal(before, Bytes(sim));
     }
 
     [Fact]
@@ -459,6 +501,18 @@ public class BuildingTests
             }
             catch (Exception e) { Assert.True(e is InvalidDataException or EndOfStreamException or ArgumentException or FormatException, e.ToString()); }
         }
+    }
+
+    [Fact]
+    public void What_was_moved_was_the_same_thing_before()
+    {
+        var sim = New();
+        var b = sim.Building;
+        b.Move(b.Build(new BuildOrder(I("sofa", 10, 1, 10))).Built[0].Entity!, new(15, 1, 10), 1);
+        byte[] block = sim.World.CollectState().Single(x => x.Key == "building").Bytes;
+        int at = block.AsSpan().LastIndexOf("sofa"u8);
+        block[at + 3] ^= 1;
+        Assert.Throws<InvalidDataException>(() => Builder.Check(sim.World, new BinaryReader(new MemoryStream(block)), 1));
     }
 
     [Fact]

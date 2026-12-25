@@ -992,9 +992,9 @@ Things that make something of something, what they make, and how all of it gets 
 
 ### Goods
 
-**A kind of goods is a carriable entity type.** Lying about or in somebody's hands it is an entity that stands for `count` of them (a state value, at most `EntityDef.Stack`, 1 unless said otherwise; weight counts for each). In a machine or box it is a number beside the type. Only `EntityStore.SpawnGoods`, `Split`, `Merge`, `Machines.Put` and `Take` and the jobs turn one into the other. An entity with anything of its own (a name, a changed state, contents) is not plain goods (`IsPlainGoods`) and is never counted in, because that would be lost.
+**A kind of goods is a carriable entity type.** Lying about or in somebody's hands it is an entity that stands for `count` of them (a state value, at most `EntityDef.Stack`, 1 unless said otherwise; weight counts for each). In a machine or box it is a number beside the type. Only `EntityStore.SpawnGoods`, `Split`, `Merge`, `Machines.Put` and `Take` and the jobs turn one into the other. An entity with anything of its own (a name, a changed state, contents, a crate that holds goods, a machine that is damaged or at work) is not plain goods (`IsPlainGoods`) and is never counted in, because that would be lost.
 
-**Bulk.** Coal and sand stay loose material. A goods type with `Bulk = "coal"` and `BulkUnits` says how much of the material one of it is; a hopper (`MachineDef.Intake`) counts material from a cell into goods, a chute (`Outlet`) pours it out through `MaterialSim`. What is left of a unit is kept in the machine, so the sum is exact. Entities hold no material up, so what falls onto a hopper lies in the hopper's own cell: that is the cell to name.
+**Bulk.** Coal and sand stay loose material. A goods type with `Bulk = "coal"` and `BulkUnits` says how much of the material one of it is; a hopper (`MachineDef.Intake`) counts material from a cell into goods, a chute (`Outlet`) pours it out through `MaterialSim`. What is left of a unit is kept in the machine, and lies there loose if the machine goes, so the sum is exact. Entities hold no material up, so what falls onto a hopper lies in the hopper's own cell: that is the cell to name.
 
 **Books.** `Machines.Ledger(good)` has what was ever made, used up, taken in and poured out; what there is, is what was put into the world plus made minus used.
 
@@ -1019,7 +1019,7 @@ Things that make something of something, what they make, and how all of it gets 
 
 `Build`, `Move` (contents, run and media stay), `TakeDown` (refund; contents lie there; what stood on it comes down) and `Undo` do it, each as one change. **Undo** goes by player, order by order, up to 64, and is saved. It is all or nothing too: if somebody stands in the way it says so and can be tried again; what is no longer there is passed over.
 
-**The game decides** by hooks: `Funds` (who pays; `BoxFunds` takes goods from boxes; without any, building at once is free and nothing comes back), `Unlocked`, `Rule`, `CostOf`, `Reach`, `Bounds`. An agent who builds at once pays the action points of the work on their turn.
+**The game decides** by hooks: `Funds` (who pays; `BoxFunds` takes goods from boxes; without any, building at once is free and nothing comes back, of a plan to take down neither; a game that has only plans and wants a refund gives a `BoxFunds` without boxes, and it lies there), `Unlocked`, `Rule`, `CostOf` (0 of something is none of it; below 0, over a million or the same goods twice is refused at the call), `Reach`, `Bounds`. An agent who builds at once pays the action points of the work on their turn.
 
 **Plans** (`BuildSite`, `Building.Sites`) ask first for what the thing costs, as far as it is goods, and then for units of work: jobs `supply` and `build` (`Simulation.OrderSupply`, `OrderBuild`), or `Building.Bring` and `WorkAt` for a game's own rule. If something is in the way at the end the site says what (`Blocked`) and is finished as soon as it is gone. For structure there is a blueprint of section 19 underneath, whose progress follows what is brought. Things can be planned to be taken down in the same way; the refund then lies there.
 
