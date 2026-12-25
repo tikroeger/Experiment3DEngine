@@ -84,7 +84,24 @@ public sealed class PlantSite
         }) sim.Building.Add(Priced(belt));
         sim.Building.Bounds = (new(0, 0, 0), new(Size - 1, 12, Size - 1));
         sim.Building.Funds = new BoxFunds(sim, _ => sim.Entities.All.Where(e => e.Get(InstrumentKeys.Name).AsText == "depot"));
+        sim.Networks.Alarm += alarm => Shatter(sim, alarm);
         return new PlantSite(sim);
+    }
+
+    /// <summary>
+    /// What a boiler that goes up does to the machines around it; the engine leaves that to the game. It is told once for each of the boiler's four cells, so
+    /// what stands close is broken at once and what is a little farther off is damaged for certain and broken only by a second one.
+    /// </summary>
+    private static void Shatter(Simulation sim, NetworkAlarm alarm)
+    {
+        if (alarm.What != NetworkAlarmKind.Burst || sim.Networks.Catalog.Kinds[alarm.Kind].Name != "boiler") return;
+        foreach (var m in sim.Machines.All.ToList())
+        {
+            if (m.Entity is not { Placement: EntityPlacement.Cells } e || m.Def is not { HitPoints: > 0 } || m.Broken) continue;
+            double x = e.Cell.X + e.Size.X / 2.0 - alarm.Cell.X - 0.5, y = e.Cell.Y + e.Size.Y / 2.0 - alarm.Cell.Y - 0.5, z = e.Cell.Z + e.Size.Z / 2.0 - alarm.Cell.Z - 0.5, far = Math.Sqrt(x * x + y * y + z * z);
+            if (far < 2.6) sim.Machines.Hit(e, 100);
+            else if (far < 5) sim.Machines.Hit(e, 15);
+        }
     }
 
     // ---- the empty yard ----
