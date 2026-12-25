@@ -33,7 +33,7 @@ public sealed partial class PlantHud : Control
 
     private Simulation _sim = null!;
     private Label _fund = null!, _clock = null!, _heading = null!, _unit = null!, _taskHead = null!, _taskTitle = null!, _warnTitle = null!, _warnAbout = null!;
-    private RichTextLabel _hint = null!, _about = null!, _piece = null!, _taskHow = null!;
+    private RichTextLabel _hint = null!, _aboutName = null!, _about = null!, _piece = null!, _taskHow = null!;
     private PanelContainer _hintBox = null!, _aboutBox = null!, _build = null!, _task = null!, _status = null!, _warn = null!;
     private Button _aboutMenu = null!, _doIt = null!, _all = null!;
     private Control _taskButtons = null!;
@@ -469,16 +469,22 @@ public sealed partial class PlantHud : Control
         (_aboutBox.OffsetLeft, _aboutBox.OffsetRight, _aboutBox.OffsetTop, _aboutBox.OffsetBottom) = (-Ui.Margin, -Ui.Margin, Ui.Margin, Ui.Margin);
         var column = Column(10);
         _aboutBox.AddChild(column);
-        column.AddChild(_about = Ui.RichText(AboutWide - 24));
+        column.AddChild(_aboutName = Ui.RichText(AboutWide - 24));
+        // Above all that changes while the machine works, or it would jump away from under the mouse.
         column.AddChild(_aboutMenu = LowButton("What can be done ...", () => MenuAsked?.Invoke(), "hand"));
+        column.AddChild(_about = Ui.RichText(AboutWide - 24));
     }
 
-    /// <summary>All about one machine; empty for nothing. Only the one that was clicked has a button for its menu, for the mouse can get there.</summary>
+    /// <summary>All about one machine, its name in the first line; empty for nothing. Only the one that was clicked has a button for its menu, for the mouse can get there.</summary>
     public void AboutMachine(string text, bool clicked)
     {
         _aboutBox.Visible = text.Length > 0;
         if (text == _aboutText && _aboutMenu.Visible == clicked) return;
-        _about.Text = _aboutText = text;
+        _aboutText = text;
+        int name = text.IndexOf('\n');
+        _aboutName.Text = name < 0 ? text : text[..name];
+        _about.Text = name < 0 ? "" : text[(name + 1)..];
+        _about.Visible = name >= 0;
         _aboutMenu.Visible = clicked;
         _aboutBox.ResetSize();
     }
