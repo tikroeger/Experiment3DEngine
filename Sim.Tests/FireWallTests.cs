@@ -499,6 +499,74 @@ public class FireWallTests
         }
     }
 
+    /// <summary>
+    /// A small closed hut of thin wood keeps its smoke in as long as nothing is burnt through, so a fire inside chokes and the
+    /// hut stays. With a window or a doorway, lit from outside, or of wood that burns on both sides at once, it burns down.
+    /// </summary>
+    [Theory]
+    [InlineData(4, "closed", false)]
+    [InlineData(6, "closed", false)]
+    [InlineData(4, "window", true)]
+    [InlineData(6, "window", true)]
+    [InlineData(4, "doorway", true)]
+    [InlineData(6, "doorway", true)]
+    [InlineData(4, "lit from outside", true)]
+    [InlineData(6, "lit from outside", true)]
+    [InlineData(4, "both sides at once", true)]
+    public void ASmallClosedHutChokesTheFireInsideIt(int size, string how, bool burnsDown)
+    {
+        var table = MaterialTables.CreateFlammable();
+        ushort wood = table.Id("wood");
+        if (how == "both sides at once") table.Override(table[wood] with { Burn = table[wood].Burn! with { BurnsThrough = 0 } });
+        var w = new World(table) { AmbientTemperature = 10 };
+        w.SetSolidBox(new(0, 0, 0), new(15, 0, 15), table.Id("stone"));
+        w.SetSolid(new(0, 20, 0), table.Id("stone")); // open sky above it
+        var at = new Int3(5, 1, 5);
+        int pieces = 0;
+        void Put(Int3 c, Axis axis) { w.SetFace(at + c, axis, wood); pieces++; }
+        for (int i = 0; i < size; i++)
+        {
+            for (int y = 0; y < 3; y++)
+            {
+                bool gap = i == size / 2 && (how == "doorway" && y < 2 || how == "window" && y == 1);
+                if (!gap) Put(new(0, y, i), Axis.X);
+                Put(new(size, y, i), Axis.X);
+                Put(new(i, y, 0), Axis.Z);
+                Put(new(i, y, size), Axis.Z);
+            }
+            for (int x = 0; x < size; x++) Put(new(x, 3, i), Axis.Y);
+        }
+        var sim = new Simulation(w);
+        int burnt = 0;
+        sim.Fire.BurntOut += _ => burnt++;
+        var corner = at + new Int3(size - 1, 0, size - 1);
+        Assert.True(sim.Fire.Ignite(FireTarget.Face(corner + new Int3(1, 0, 0), Axis.X), how == "lit from outside" ? corner + new Int3(1, 0, 0) : corner));
+        for (int i = 0; i < 1000 && sim.Fire.BurningCount > 0; i++) FireScenes.Steps(sim, 1);
+        Assert.Equal(0, sim.Fire.BurningCount);
+        Assert.Equal(burnsDown ? pieces : 0, burnt);
+    }
+
+    /// <summary>Water puts a wall or a shut door out from either side, also from the one that does not burn yet.</summary>
+    [Theory]
+    [InlineData(4, false)]
+    [InlineData(5, false)]
+    [InlineData(4, true)]
+    [InlineData(5, true)]
+    public void WaterOnEitherSidePutsAWallOrADoorOut(int x, bool isDoor)
+    {
+        var sim = Flat(out var door, wall: "wood");
+        var t = isDoor ? FireTarget.Of(door) : FireTarget.Face(new(5, 1, 4), Axis.X);
+        Assert.True(sim.Fire.Ignite(t, isDoor ? Inside : new Int3(4, 1, 4)));
+        FireScenes.Steps(sim, 3);
+        Assert.Equal(FaceSide.Negative, sim.Fire.FireAt(t)!.Value.Side);
+        FireEnd? end = null;
+        sim.Fire.Extinguished += (f, e) => { if (f.Target == t) end = e; };
+        for (int z = 1; z <= 4; z++) sim.World.SetFill(new(x, 1, z), sim.World.Materials.Id("water"), 255);
+        FireScenes.Steps(sim, 1);
+        Assert.Equal(FireEnd.Doused, end);
+        Assert.False(sim.Fire.IsBurning(t));
+    }
+
     /// <summary>A file from before there were sides: what burnt on both of them then does so still.</summary>
     [Fact]
     public void InAFileWithoutSidesWoodThatBurnsGoesOnBurningOnBoth()
