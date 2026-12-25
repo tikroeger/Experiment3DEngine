@@ -130,6 +130,7 @@ public sealed partial class SteamModel : Node3D
             Mouths(signs, puffs);
             Exhausts(signs, puffs);
             Wafts(signs, puffs);
+            Burns(signs, puffs);
         }
         if (puffs == null || signs.Fire <= 0.02f || _stacks.Count == 0 || _time - _puffed < 0.22f) return;
         _puffed = _time;
@@ -196,6 +197,24 @@ public sealed partial class SteamModel : Node3D
         int i = 0;
         foreach (var (at, radius) in _wafts)
             puffs.Add(GlobalTransform * (at + new Vector3(radius * Mathf.Sin(_time * 3.7f + i++), 0, radius * Mathf.Cos(_time * 2.9f + i))), new Color(0.97f, 0.95f, 0.92f, 0.06f + 0.42f * served), radius * (1.0f + 1.1f * served), 0.4f + 1.5f * served, 2.4f);
+    }
+
+    /// <summary>A place where leather slips on iron and burns: brown smoke with "slips".</summary>
+    public SteamModel Rubs(Vector3 at, float radius)
+    {
+        _rubs.Add((at, radius));
+        return this;
+    }
+
+    private readonly List<(Vector3 At, float Radius)> _rubs = new();
+    private float _rubbed;
+
+    private void Burns(SteamSigns signs, SoftPuffs puffs)
+    {
+        float slips = Mathf.Clamp((signs["slips"] - 0.12f) / 0.6f, 0, 1);
+        if (_rubs.Count == 0 || slips <= 0 || _time - _rubbed < 0.32f - 0.18f * slips) return;
+        _rubbed = _time;
+        foreach (var (at, radius) in _rubs) puffs.Add(GlobalTransform * at, new Color(0.40f, 0.30f, 0.20f, 0.22f + 0.45f * slips), radius * (0.8f + 1.2f * slips), 1.1f, 1.5f);
     }
 
     private readonly List<Vector3> _exhausts = new();

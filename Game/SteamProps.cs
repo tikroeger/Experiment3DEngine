@@ -42,6 +42,10 @@ public static partial class SteamProps
         Machine("electric_air_pump", () => AirPump(true));
         Machine("town_main", TownMain);
         Machine("exhaust_heater", ExhaustHeater);
+        // From shaft to shaft.
+        Machine("belt_drive", () => LevelBelt(3, 0.32f, 0.20f));
+        Machine("great_belt", () => LevelBelt(5, 0.43f, 0.34f));
+        Machine("line_belt", () => HangingBelt(3, 0.27f, 0.15f));
         // Where power goes out of the plant.
         Machine("power_shaft", ShaftOut);
         Machine("power_belt", BeltOut);

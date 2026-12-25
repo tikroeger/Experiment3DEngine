@@ -104,7 +104,7 @@ public static partial class SteamProps
 
     /// <summary>
     /// A broad belt that runs out through a slot in a wall, on two cells by two and three high. The shaft comes at -X at half a metre in the front row; the wall is at
-    /// the back. With "loose_belt" it flaps, and squeals.
+    /// the back. With "slipping_belt" it flaps.
     /// </summary>
     public static SteamModel BeltOut()
     {

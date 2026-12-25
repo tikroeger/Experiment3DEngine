@@ -31,10 +31,11 @@ public static partial class SteamProps
 
     /// <summary>
     /// A flat belt over two pulleys whose shafts lie along X. It runs with the first of them: show it the same <see cref="SteamSigns.Turn"/>.
-    /// With "loose_belt" it flaps and lags behind.
+    /// With "slipping_belt" it is slack and flaps, and it shudders while it "slips".
     /// </summary>
     /// <param name="until">Beyond this Z nothing of it is drawn: for one that goes out through a wall.</param>
-    public static SteamModel Belt(Vector3 a, float radiusA, Vector3 b, float radiusB, float wide, float until = -1000)
+    /// <param name="turn">The angle of the first pulley, if that is not <see cref="SteamSigns.Turn"/>.</param>
+    public static SteamModel Belt(Vector3 a, float radiusA, Vector3 b, float radiusB, float wide, float until = -1000, Func<SteamSigns, float>? turn = null)
     {
         // In the plane of the pulleys: Z to the right, Y up. The belt leaves both where a common tangent touches them.
         Vector2 from = new(a.Z, a.Y), to = new(b.Z, b.Y);
@@ -93,13 +94,16 @@ public static partial class SteamProps
         paint.SetShaderParameter("leather", Leather());
         paint.SetShaderParameter("until", until);
         mesh.SurfaceSetMaterial(0, paint);
-        float all = length;
+        float all = length, ran = 0, was = 0;
         return new SteamModel { Name = "Belt" }.With(new MeshInstance3D { Name = "Leather", Mesh = mesh, ExtraCullMargin = 0.3f }, (n, s, t) =>
         {
-            // A turn about X carries +Z downwards, against the way the belt is listed.
-            paint.SetShaderParameter("run", Mathf.PosMod(-s.Turn * radiusA / all * (1 - 0.4f * s.Seen("loose_belt")), 1));
+            // A turn about X carries +Z downwards, against the way the belt is listed. An angle starts anew with each turn, the belt does not.
+            float now = turn?.Invoke(s) ?? s.Turn;
+            ran = Mathf.PosMod(ran - Mathf.Wrap(now - was, -Mathf.Pi, Mathf.Pi) * radiusA / all, 1);
+            was = now;
+            paint.SetShaderParameter("run", ran);
             paint.SetShaderParameter("clock", t % 1000);
-            paint.SetShaderParameter("slack", 0.14f * s.Seen("loose_belt"));
+            paint.SetShaderParameter("slack", 0.14f * s.Seen("slipping_belt") + 0.05f * Mathf.Clamp(s["slips"] * 2, 0, 1));
             paint.SetShaderParameter("ripple", 0.075f * s.Racing);
         });
     }
