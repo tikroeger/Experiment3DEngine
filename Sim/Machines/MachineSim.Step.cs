@@ -26,9 +26,10 @@ public sealed partial class MachineSim
             bool relaid = false;
             if (_all.Exists(static m => m.Own.Length > 0 || IsInstrument(m)) && _networks() is { HasPendingState: false } nets && nets.TopologyRevision != _topology)
                 (relaid, _topology) = (true, nets.TopologyRevision);
-            if (relaid)
+            // A pipe that a gauge was waiting for, or a name that the game's own gauge had.
+            if (relaid || _all.Exists(static m => IsInstrument(m)) && _networks() is { HasPendingState: false } read && read.GaugeRevision != _gaugesSeen)
             {
-                _unwired = true; // a pipe that a gauge was waiting for
+                _unwired = true;
                 Wire();
             }
             List<Entity>? apart = null;

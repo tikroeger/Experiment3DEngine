@@ -23,10 +23,11 @@ public static class InstrumentKeys
 // A gauge reads the pipe, boiler or shaft in its own cell, or else the one in the cell it is turned to; a
 // regulator goes by a gauge and sets a machine, both by name. What does the work are the gauges
 // and controls of the networks: this only makes them, renames them and takes them away. It is done over (Wire) whenever a
-// machine, a name or a pipe has changed, and changes nothing if all is as it should be; so it may be done once more after a load.
+// machine, a name or a pipe has changed or the game has hung up or taken away a gauge of its own, and changes nothing if all is as it should be; so it may be done once more after a load.
 public sealed partial class MachineSim
 {
     private bool _unwired = true;
+    private int _gaugesSeen; // NetworkSim.GaugeRevision when it was last done
 
     private static bool IsInstrument(Machine m) => m.Type is { Def: { Reads: not null } or { Regulates: true } };
 
@@ -36,33 +37,59 @@ public sealed partial class MachineSim
         if (!_all.Exists(static m => IsInstrument(m))) { _unwired = false; return; }
         if (_networks().HasPendingState) return; // with the first step
         _unwired = false;
-        foreach (var m in _all)
-            if (m.Type?.Def.Reads is { } quantity && m.Entity != null) WireGauge(m, quantity);
+        WireGauges();
         foreach (var m in _all)
             if (m.Type?.Def.Regulates == true && m.Entity != null) WireRegulator(m);
+        _gaugesSeen = _networks().GaugeRevision;
     }
 
-    private void WireGauge(Machine m, NetworkQuantity quantity)
+    /// <summary>
+    /// Hangs the gauges where they belong and gives them their names. First every one lets go of a name it no longer goes by, then they are handed
+    /// out: who has the name it wants keeps it, the others get theirs in order of id, with the id behind it as long as it is taken. So nobody
+    /// is left waiting for a name given up in the same go, and doing it again, as after a load, gives everybody the same.
+    /// </summary>
+    private void WireGauges()
     {
         var nets = _networks();
-        var now = m.GaugeName.Length > 0 ? nets.FindGauge(m.GaugeName) : null;
-        if (now == null) m.GaugeName = "";
-        if (!m.Joined) { DropGauge(m); return; }
-        if (Watched(m.Cell, m.Rotation, quantity) is not var (cell, kind))
+        var hung = new List<(Machine M, NetworkQuantity Quantity, NetworkGauge? Now, Int3 Cell, ushort Kind, string Wanted)>();
+        foreach (var m in _all)
         {
-            // Of a pipe that burst it shows nothing until the pipe is mended; moved away from it, it is without one.
-            if (now != null && now.Cell != m.Cell && now.Cell != m.Cell + Turning.Ahead(m.Rotation)) DropGauge(m);
-            return;
+            if (m.Type?.Def.Reads is not { } quantity || m.Entity == null) continue;
+            var now = m.GaugeName.Length > 0 ? nets.FindGauge(m.GaugeName) : null;
+            if (now != null && hung.Exists(h => h.Now == now)) now = null; // two of one gauge: only in a damaged file
+            if (now == null) m.GaugeName = "";
+            if (!m.Joined) { DropGauge(m); continue; }
+            Int3 cell;
+            ushort kind;
+            if (Watched(m.Cell, m.Rotation, quantity) is var (there, what)) (cell, kind) = (there, what);
+            else
+            {
+                if (now == null) continue;
+                // Of a pipe that burst it shows nothing until the pipe is mended; moved away from it, it is without one.
+                if (now.Cell != m.Cell && now.Cell != m.Cell + Turning.Ahead(m.Rotation)) { DropGauge(m); continue; }
+                if (!nets.Catalog.TryKindId(now.Kind, out kind)) continue;
+                cell = now.Cell;
+            }
+            string wanted = m.Entity.Get(InstrumentKeys.Name).AsText;
+            hung.Add((m, quantity, now, cell, kind, wanted.Length > 0 ? wanted : $"{m.TypeName}_{m.Id}"));
         }
-        string name = m.Entity!.Get(InstrumentKeys.Name).AsText;
-        if (name.Length == 0) name = $"{m.TypeName}_{m.Id}";
-        if (nets.FindGauge(name) is { } other && other != now) name = $"{name}_{m.Id}";
-        string kindName = nets.Catalog.Kinds[kind].Name;
-        if (now != null && now.Name == name && now.Cell == cell && now.Kind == kindName) return;
-        if (nets.FindGauge(name) is { } still && still != now) return; // two names more than taken: it stays without
-        m.GaugeName = name;
-        if (now == null) nets.AddGauge(name, quantity, cell, kind);
-        else nets.Regauge(now, name, cell, kind);
+
+        var taken = new HashSet<string>(nets.Gauges.Select(g => g.Name));
+        foreach (var h in hung)
+            if (h.Now != null && h.Now.Name != h.Wanted) taken.Remove(h.Now.Name);
+        foreach (var h in hung)
+        {
+            if (h.Now?.Name == h.Wanted) continue;
+            string name = h.Wanted;
+            while (!taken.Add(name)) name = $"{name}_{h.M.Id}";
+            h.M.GaugeName = name;
+        }
+        // Those that are there first, so that a new one finds its name free.
+        foreach (var h in hung)
+            if (h.Now is { } now && (now.Name != h.M.GaugeName || now.Cell != h.Cell || now.Kind != nets.Catalog.Kinds[h.Kind].Name))
+                nets.Regauge(now, h.M.GaugeName, h.Cell, h.Kind);
+        foreach (var h in hung)
+            if (h.Now == null) nets.AddGauge(h.M.GaugeName, h.Quantity, h.Cell, h.Kind);
     }
 
     private void DropGauge(Machine m)

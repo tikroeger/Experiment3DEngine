@@ -514,10 +514,14 @@ public sealed partial class MachineSim
         return true;
     }
 
-    /// <summary>Takes damage off a machine; a broken one works again once all of it is gone. Returns how much there was to mend.</summary>
+    /// <summary>
+    /// Takes damage off a machine; a broken one works again once all of it is gone. Returns how much there was to mend: 0 for one whose
+    /// definition the game no longer has, as nobody knows what it is made of. It stays as it is until there is one again.
+    /// </summary>
     public int Mend(Entity machine, int amount)
     {
         var m = Require(machine);
+        if (m.Type == null) return 0;
         int mended = Math.Clamp(amount, 0, m.Damage);
         m.Damage -= mended;
         if (m.Damage > 0 || !m.Broken) return mended;

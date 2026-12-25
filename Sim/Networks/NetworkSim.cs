@@ -759,6 +759,7 @@ public sealed partial class NetworkSim
                 seg.Index = j;
             }
             target.Content = content * part.Count / total;
+            target.Changed(shape: true);
             given += target.Content;
         }
         // Whatever rounding left over goes to the first pieces that still have room.

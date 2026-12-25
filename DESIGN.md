@@ -433,10 +433,11 @@ A file written directly in a handler loads and is sound, and news not yet told i
 Sim/          shared foundation, plain C# library
 SnowDay/      rules of game B, plain C# library on top of Sim (level, day cycle, economy, test bot)
 Heist/        rules of a museum heist, the second game: verbs, guards, alarm, bots
-Levels/       levels as text and scenarios as JSON, among them the heist's
+Opera/        rules of a haunted opera house, the third game: the forecast of what is seen, the evening, It, bots
+Levels/       levels as text and scenarios as JSON, among them the heist's and the opera's
 Sim.Tests/    unit tests for the foundation and for game rules
 Sim.Bench/    benchmark of the foundation at 128 × 128 × 32 (`dotnet run -c Release --project Sim.Bench`)
-Game/         Godot project: presentation. snow.tscn is game B (the main scene), sandbox.tscn the foundation sandbox, heist.tscn the heist
+Game/         Godot project: presentation. snow.tscn is game B (the main scene), sandbox.tscn the foundation sandbox, heist.tscn the heist, opera.tscn the opera
 DESIGN.md     this document
 ```
 
@@ -1447,6 +1448,7 @@ Things that make something of something, what they make, and how all of it gets 
 - `pressure_gauge`, `water_glass`, `thermometer`, `tachometer`, `power_meter` (`MachineDef.Reads`, for a game's own too) read the pipe or vessel in their own cell, or else the one they are turned to. `Machine.Gauge.Value` is the reading, and `reading('boiler')` finds it by the entity's name. Without anything to read it is `Waits pressure`; if its pipe bursts it shows nothing until that is mended.
 - A `regulator` (`MachineDef.Regulates`) sets an opening by a gauge, a `handwheel` or `lever` by hand. **They are pointed**: `Machines.Point(regulator, gauge)`, then `Point(regulator, valve)`; `WhyNotPoint` tells the cursor whether it would work. A regulator that has no target takes what the gauge shows at that moment, with a tenth of it as band, so "hold it as it is now" needs no number; `Regulate(regulator, target, band, above)` or the state says otherwise. `open_more` and `open_less` shift the target, `toggle` hands the valve back to whoever is at the wheel. What is missing is its status: `Waits gauge`, `machine` or `target`.
 - **The link is a name** (states `gauge` and `sets`), as in level text and for levers. So it survives moving, saving, undoing and a machine that is torn down and built anew. Pointing names what has no name (`steam_valve_1`). In a copied print whose names are taken, things get new ones and the links among them follow; a link to something outside of it stays.
+- **Two gauges of one name**: who has it keeps it, the other shows under its name with its id behind it (`boiler_12`), and gets the name itself as soon as it is given up, in whatever order names change. A gauge of the level's or the game's own (`AddGauge`) always keeps its name.
 
 ### Belts
 
@@ -1620,3 +1622,92 @@ A jump (`SetLevel`) goes up or down by at most one layer of cells a world step, 
 - A trickle under 8 units over a sill onto ground that takes it up never rests.
 - What is added on top has no curve of its own and no word in a trigger; an action that calls the game does it.
 - Currents, waves, and people or things carried along.
+
+## 33. Low Water: the mystery adventure
+
+One evening in Tern House, a house on a tidal rock. The sea climbs through it floor by floor, what comes with the sea cannot bear light, and three people have to find out who called it, with which thing and where. Start: `godot-mono --path Game tide.tscn`.
+
+**What is where.** The house is `Levels/tern-house.level`; what follows from what (turns, the boat, winning and losing) is `Levels/tern-house.json`. `Tide/` holds the rules, `Game/Tide*.cs` shows them. `Tide/` knows nothing of Godot, uses no clock and no chance but the seed's.
+
+**The riddle** (`Puzzle.cs`, `Lore.cs`). The seed picks one of 64 answers and ten true clues. Any nine of them leave only the answer, most ways to pick seven do, no three do. A clue rules one out, tells a trait two of four share, or ties two questions together. The notebook crosses out only what a clue says outright.
+
+**The water** (`TideGame.Water.cs`). The engine's water does not rise by itself, so one place wells up all water that hangs together with the sea to the sea's level. The sea reaches the ground floor after 5:15, upstairs after 13:20. Under a ceiling a room is filled to 252 of 255: water as high as the floor above would show through it, and from a difference of 4 on the full sea beside the room would flow in for ever, with whole chunks meshed anew all the time.
+
+**Light.** A cell from light level 64 on keeps the Drowned out; they have a path search of their own through the dark. Oil is short. The game runs in real time until one of them is after somebody in the dark, then by turns.
+
+**Playing it.** The house is cut open from the first click on, and a mark shows the first two places to go to. Whoever is chosen comes along when one of them is sent to a thing (`TideGame.GoWith`), so nobody stays behind in the dark by accident. One line in the goals says what matters now. A name is never said by a plain click, only from the list.
+
+**Bots**, 100 evenings each (seeds 1 to 100):
+
+| Bot | Tide turned | Away by boat | Lost |
+|---|---|---|---|
+| Careful, all three at once, orders without a pause | 98 % | 1 % | 1 % |
+| Careful, 6 s of thought after every order | 92 % | 2 % | 6 % |
+| Careful, 12 s of thought | 42 % | 24 % | 34 % |
+| Careful, never splits the party, 3 s of thought | 31 % | 48 % | 21 % |
+| Guesser: three clues, then one name after another | 42 % | 1 % | 57 % |
+| Hasty: no thought for light or doors | 0 % | 1 % | 99 % |
+| Fleer: up to the roof, and the flare | 0 % | 100 % | 0 % |
+
+So splitting the party well and deciding quickly is what wins. The bots know the plan of the house and hold every clue against all answers, which people do not; they plan their ways worse than people do.
+
+**Frame time.** `-- --measure=frames` prints what each part of a frame takes, together with `--play=` for a whole evening. The sea is the dear part: every rise by 4/255 m has nine chunks meshed anew. Release code (`dotnet build --no-incremental -p:Optimize=true`) takes about a third of the time of the usual Debug build for everything written in C#.
+
+**Tested** (`Sim.Tests/Tide*Tests.cs`): the riddle for all answers, the sea, doors, light, whole evenings by bots, damaged saves, and evenings of random clicking saved every few seconds, which go on byte for byte like the one never loaded.
+
+**Scripted runs.** `-- --play=win|lost|flare` plays an evening by mouse and keys; `--play=find` looks for everything there is to click, `--play=screen` tries the clicks and keys that are meant for the writing on the screen; with `--headless` they need no window.
+
+## 34. Full House: the haunted opera
+
+A game on the engine, like the heist: rules in `Opera/` (no Godot, deterministic), the screen in `Game/Opera*.cs`
+(not `OperaProps.cs`, which is the engine's model kit), the house in `Levels/opera-house.level`, tests in `Sim.Tests/OperaTests.cs`.
+Start: `cd Game && dotnet build && godot-mono --path . opera.tscn`.
+
+**The rule everything hangs on:** It can only act where nobody is looking. `OperaGame.Sees(agent, cell)` is the one place where that is
+decided: the engine's rule of sight, and mirrors on top of it. Deeds, being driven off, the explanation afterwards and the forecast
+all go by the same rule, so what the morning promises is what the evening shows; a test compares the two for every cell of the
+floor, every act and everybody in the house.
+
+- **The morning** (`OperaGame.Build.cs`, `Forecast.cs`): time stands still. `Forecast` holds light maps of its own, one for each act and one
+  for the gas lamps, and for every pair of eyes to come what lies before it (`Looking.Reaches`, `Reflects`). `Forecast.Adds` says
+  what one more thing would let people see without building it. Building, prices, refunds and undo are the engine's `Builder`; the game
+  brings only its purse and its rules for what may stand where.
+- **The evening** (`OperaGame.Show.cs`, `OperaGame.Hands.cs`): three acts, quiet, loud and dark, which differ in how far a noise carries and in
+  the light. Guests look at the stage, turn round for a noise (two of three do), and leave after three frights. Three people can be sent about.
+- **It** (`OperaGame.It.cs`): each evening it needs three of the five things of its purpose. It picks one nobody sees; if there is none it throws its
+  voice so that heads turn, or puts out a lamp nobody sees. The sign of a deed shows for exactly the last five seconds of the work, never
+  less. What it has done stays done until morning, but for one spare part an evening, which only an order to put a broken thing right uses
+  (`Hand.Mends`): whoever was sent to watch and comes too late just stands there, so the part is there for the last moment. The piece asks
+  only for machines that are in play, since only those have a sign and a line in the list. From the third evening on it is in two places, at the gala in three.
+  Chance is only `Npcs.NextRandom`, which is saved.
+- **The bots** (`OperaBot.cs`) differ only in how they build; in the evening they all do the same. That is what measures whether covering what
+  nobody sees pays.
+- **The screen**: `OperaMain` (the house, overlays; `.Input` mouse and keys, `.Script` runs by made-up clicks, `.Measure` frame times), `OperaHud`
+  (all text), `OperaMarks` (the signs over the house, and the lines of those whose view was missing), `OperaModels`. `LiveSight` counts for the picture
+  who sees what at this moment, two new pairs of eyes a frame; the rules do not use it.
+- **Runs without a hand**: `-- --play=win` and `--play=lose` play a season by clicks and end with 0; `--evening=n --ahead=seconds --bot=ushers` begin
+  in the middle, `--shot=file.png` takes a picture, `--measure=frames` prints where the time goes, `--seed=n`.
+
+## 35. Hold the Stairs: a fire brigade on the foundation
+
+Four people and one engine at a tenement that burns, around 1910. It is here to find out whether the engine's fire, smoke, heat, water, doors and falling floors make a game by themselves. Start: `godot-mono --path Game brigade.tscn`. It is not one of the planned games.
+
+**What is where.** `Brigade/` holds the rules, without Godot; one file for each question (`BrigadeGame.cs` lists them). `Levels/brigade-*.level` are three houses stamped from one storey, `Levels/brigade-calls.json` the three calls: how many are at home, how long it has burnt, how many doors are locked, how often the neighbours are wrong. The seed draws the rest. `Game/Brigade*.cs` shows it.
+
+**Every door is a decision.** That is the engine's doing, with data in `BrigadeDefs`: boards, lath and doors burn through from one side to the other (`BurnsThrough`, section 25), so a shut door keeps the stairs clear of smoke for two to four minutes. An open one fills the top landing within one and a half. The hatch over the stairs lets the smoke out. The hose is a line of real cells and keeps the doors open that it runs through. Heat steps are small on doors and walls: what warms the far side while a door is eaten through would otherwise cook the crew on the landing behind a shut one.
+
+**Not from the engine:** the plaster under a floor holds for three and a half minutes, then the boards over a hot room catch here and there (`Smoulder`), or floors would hardly ever come down; the first pane bursts before the engine is there, or a shut room chokes its own fire and the call is over before it begins. `FindWay` and `Leap` were written before `Simulation.WayCost` and `Agent.Leap` existed and could be replaced by them.
+
+**Measured with bots**, 20 nights each, how many of the people were saved, and in how many nights all of them:
+
+| Call | Careful | Rushing | Nothing done |
+|---|---|---|---|
+| Easy | 100 %, 20 of 20 | 99 %, 19 of 20 | 61 %, 5 of 20 |
+| Middle | 100 %, 20 of 20 | 92 %, 13 of 20, half a firefighter lost a night | 58 %, 4 of 20 |
+| Hard | about 95 % | about 65 % | 44 %, 2 of 20 |
+
+The careful one opens the hatch first, shuts doors and leaves the burning flat shut until the others are out; the rushing one does neither. In the easy call it makes no difference: it is there to learn the mouse.
+
+**The end** tells the moments that mattered (`BrigadeGame.Story`), what each of the lost died of, and what made the difference (`Lesson`).
+
+**A bot at the mouse.** While `BrigadeGame.Dictation` is set, orders are checked as always and then only written down. The scripted run `-- --play=good` has the careful bot decide and gives each of its orders by mouse and key events, time stopped, as a player would; it fails if the call is not won or more than one order in six cannot be given that way. `--play=lost` and `--play=tour` play the rest, `--call=easy|middle|hard --seed=n` choose the night, `--log` writes out what happens, `--measure=frames` where the time goes. All but pictures works with `godot --headless` too.
