@@ -30,7 +30,7 @@ public sealed partial class FlightSim
         (int)Math.Min(14_000, 1000 * Math.Sqrt(120 / (Math.Clamp(weight, 0, 1e6) + 0.4)));
 
     private int SpeedFor(Agent agent, Entity item) =>
-        Math.Clamp(_throwSpeed?.Invoke(agent, item) ?? UsualThrowSpeed(_world.Entities.WeightOf(item)), 0, MaxSpeed);
+        Math.Clamp(_throwSpeed != null ? _world.Ask(_throwSpeed, agent, item) : UsualThrowSpeed(_world.Entities.WeightOf(item)), 0, MaxSpeed);
 
     /// <summary>
     /// The speed along each axis (mm/s) with which something thrown at a point gets there, if nothing

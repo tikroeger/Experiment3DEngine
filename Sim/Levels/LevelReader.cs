@@ -435,6 +435,7 @@ public static class LevelReader
             (float R, float G, float B)? color = null;
             bool? destructible = null;
             byte? repose = null, wade = null, conductivity = null, drain = null;
+            int? insulation = null;
             foreach (var (key, value, t) in Pairs(null, toks, 2, usage))
             {
                 switch (key)
@@ -462,8 +463,12 @@ public static class LevelReader
                     case "wade": wade = ByteOf(t, value, 255); break;
                     case "drain": drain = ByteOf(t, value, 255); break;
                     case "conductivity": conductivity = ByteOf(t, value, MaxConductivity); break;
+                    case "insulation":
+                        insulation = int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int times) && times is >= 1 and <= ThermalSim.MaxInsulation
+                            ? times : throw Error(t, $"expected insulation=<whole number from 1 to {ThermalSim.MaxInsulation}>, found '{value}'");
+                        break;
                     default:
-                        throw Error(t, $"unknown material setting '{key}'; expected kind, color, destructible, repose, wade, conductivity or drain");
+                        throw Error(t, $"unknown material setting '{key}'; expected kind, color, destructible, repose, wade, conductivity, insulation or drain");
                 }
             }
 
@@ -486,6 +491,7 @@ public static class LevelReader
             if (wade is { } wl) def = def with { WadeLimit = wl };
             if (drain is { } dr) def = def with { Drain = dr };
             if (conductivity is { } cd) def = def with { Conductivity = cd };
+            if (insulation is { } ins) def = def with { Insulation = ins };
             if (exists) _shared.Override(def);
             else _shared.Add(def);
         }

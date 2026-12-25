@@ -136,8 +136,8 @@ public interface IWorldBlockers
     double FaceSoundLoss(Int3 cell, Axis axis);
     /// <summary>The share of the usual gas flow, in 1/256, that crosses the low face of a cell: 256 where nothing is in the way, 0 where it is sealed.</summary>
     int FaceGasPassage(Int3 cell, Axis axis);
-    /// <summary>The most heat that crosses the low face of a cell (see <see cref="EntityDef.HeatConductivity"/>); <see cref="int.MaxValue"/> where nothing is in the way.</summary>
-    int FaceHeatConductivity(Int3 cell, Axis axis);
+    /// <summary>The most heat that crosses the low face of a cell, in 1/<see cref="ThermalSim.Fine"/> of the difference per step (see <see cref="EntityDef.HeatConductivity"/>); <see cref="int.MaxValue"/> where nothing is in the way.</summary>
+    int FaceHeatShare(Int3 cell, Axis axis);
 }
 
 /// <summary>
@@ -520,7 +520,7 @@ public sealed partial class EntityStore : IWorldBlockers
     private void Drop(Dictionary<FaceRef, List<Entity>> index, FaceRef face, Entity e)
     {
         Drop<FaceRef>(index, face, e);
-        if (!index.ContainsKey(face)) NoteFace(face, _world.Claims?.Face(face) == true);
+        if (!index.ContainsKey(face)) NoteFace(face, _world.Claims?.Closes(face) == true);
     }
 
     /// <summary>A moving body has come to hold a face (<see cref="MoverClaims"/>), or nobody holds it any more.</summary>
@@ -545,7 +545,7 @@ public sealed partial class EntityStore : IWorldBlockers
         FaceMapsVersion++;
     }
 
-    /// <summary>Which faces in a chunk have an entity or the wall or floor of a moving body on them; null if none. Lets a pass over many cells ask only where there is something.</summary>
+    /// <summary>Which faces in a chunk have an entity or the wall, floor or half block of a moving body on them; null if none. Lets a pass over many cells ask only where there is something.</summary>
     internal FaceMap? FacesIn(Chunk chunk)
     {
         if (chunk.FaceMapSeen != FaceMapsVersion)
@@ -679,7 +679,7 @@ public sealed partial class EntityStore : IWorldBlockers
     internal Func<Agent, Entity, string, int?>? PassageTerms;
 
     private int? PassagePoints(Agent? mover, Entity e, string verb) =>
-        mover != null && PassageTerms != null ? PassageTerms(mover, e, verb) : e.Def.Verb(verb)?.ActionPoints ?? 0;
+        mover != null && PassageTerms != null ? _world.Ask(PassageTerms, mover, e, verb) : e.Def.Verb(verb)?.ActionPoints ?? 0;
 
     /// <summary>True if something on the face stops a body (or a reaching arm) right now, openable or not.</summary>
     public bool FaceBlocksMovement(Int3 cell, Axis axis) => FaceBlocksMovement(new FaceRef(cell, axis));
@@ -714,7 +714,7 @@ public sealed partial class EntityStore : IWorldBlockers
 
     public int FaceGasPassage(Int3 cell, Axis axis)
     {
-        if (_world.Claims is { } claims && claims.Face(new FaceRef(cell, axis))) return 0;
+        if (_world.Claims is { } claims && claims.Closes(new FaceRef(cell, axis))) return 0;
         if (_byFace.Count == 0 || !_byFace.TryGetValue(new FaceRef(cell, axis), out var list)) return 256;
         int passage = 256;
         foreach (var e in list)
@@ -722,12 +722,13 @@ public sealed partial class EntityStore : IWorldBlockers
         return passage;
     }
 
-    public int FaceHeatConductivity(Int3 cell, Axis axis)
+    public int FaceHeatShare(Int3 cell, Axis axis)
     {
-        if (_byFace.Count == 0 || !_byFace.TryGetValue(new FaceRef(cell, axis), out var list)) return int.MaxValue;
-        int most = int.MaxValue;
+        var face = new FaceRef(cell, axis);
+        int most = _world.Claims?.HeatShare(face, _world.Materials) ?? int.MaxValue;
+        if (_byFace.Count == 0 || !_byFace.TryGetValue(face, out var list)) return most;
         foreach (var e in list)
-            if (e.Def.HeatConductivity is { } k && k < most && e.Blocking) most = Math.Max(k, 0);
+            if (e.Def.HeatConductivity is { } k && e.Blocking) most = Math.Min(most, ThermalSim.ShareOf(k, e.Def.Insulation));
         return most;
     }
 
@@ -736,12 +737,13 @@ public sealed partial class EntityStore : IWorldBlockers
     /// <summary>
     /// Decides whether an agent can work a lock (lock it, unlock it, walk through the locked
     /// door). Null means <see cref="HasKeyFor"/>. A game sets this for lock-picking skills,
-    /// master keys, monsters that cannot use doors and the like.
+    /// master keys, monsters that cannot use doors and the like. Asked in the middle of searches and
+    /// orders: it cannot load a file (that throws).
     /// </summary>
     public Func<Agent, Entity, bool>? UnlockRule { get; set; }
 
     public bool CanUnlock(Agent agent, Entity lockable) =>
-        UnlockRule != null ? UnlockRule(agent, lockable) : HasKeyFor(agent, lockable);
+        UnlockRule != null ? _world.Ask(UnlockRule, agent, lockable) : HasKeyFor(agent, lockable);
 
     /// <summary>
     /// The default lock rule: the agent carries, in hand, something whose "key" value is

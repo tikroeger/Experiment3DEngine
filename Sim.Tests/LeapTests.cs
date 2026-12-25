@@ -196,6 +196,34 @@ public class LeapTests
         Assert.False(a.Moving);
     }
 
+    /// <summary>In the second half the far side and the gap are shut at once: nobody ends up in stone while there is room where they came from.</summary>
+    [Theory]
+    [InlineData(6, 5)]
+    [InlineData(5, 7)]
+    public void IfTheGapIsShutAsWellTheyAreBackWhereTheyWere(int from, int ends)
+    {
+        var sim = Gap();
+        var a = sim.Agents[0];
+        sim.OrderMove(a, new(9, 6, 3));
+        UntilInTheAir(sim, 0.55);
+        Assert.Equal(new Int3(7, 6, 3), a.Cell);
+        sim.World.SetSolidBox(new(from, 6, 2), new(7, 8, 4), sim.World.Materials.Id("stone"));
+        for (int i = 0; i < 100; i++)
+        {
+            sim.Step();
+            Assert.Equal(new Int3(ends, 6, 3), a.Cell);
+            byte[] file = LoadFixTests.Saved(sim.World);
+            var world = NewWorld();
+            _ = new Simulation(world);
+            LoadFixTests.Load(world, file);
+            Assert.Equal(file, LoadFixTests.Saved(world));
+        }
+        Assert.Equal((ends + 0.5, 3.5), (a.X, a.Z));
+        Assert.Null(a.InLeap);
+        Assert.False(a.Moving);
+        if (ends == 5) Assert.True(sim.OrderMove(a, new(2, 6, 3)));
+    }
+
     [Fact]
     public void AnOrderInTheAirCountsFromWhereTheyLandAndOneBeforeItAtOnce()
     {
