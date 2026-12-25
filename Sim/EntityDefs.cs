@@ -119,7 +119,7 @@ public sealed record EntityDef(string Name)
     /// </summary>
     public int? HeatConductivity { get; init; }
 
-    /// <summary>A lamp: lights its surroundings to this many metres while placed in the world (and switched on, if it has an "on" state); 0 for none. See <see cref="Simulation.Lights"/>.</summary>
+    /// <summary>A lamp: lights its surroundings to this many metres while placed in the world or carried in hand (and switched on, if it has an "on" state); 0 for none. In a bag it is dark. See <see cref="Simulation.Lights"/>.</summary>
     public int LightRadius { get; init; }
     /// <summary>Light level in the lamp's own cell, falling off to nothing at <see cref="LightRadius"/>.</summary>
     public byte LightIntensity { get; init; } = 255;
@@ -133,6 +133,17 @@ public sealed record EntityDef(string Name)
 
     public bool Carriable { get; init; }
     public double Weight { get; init; }
+    /// <summary>
+    /// How much easier (above 1) or harder (below 1) to see it makes whoever carries it in hand: a
+    /// bright banner, a cloak. Inside a bag it makes no difference. See <see cref="Simulation.VisibilityOf"/>.
+    /// </summary>
+    public double CarriedVisibility { get => _carriedVisibility; init => _carriedVisibility = Agent.Factor(value, nameof(CarriedVisibility)); }
+    /// <summary>
+    /// How much louder (above 1) or quieter (below 1) it makes whoever carries it, in hand or in a
+    /// bag: a sack that clatters. See <see cref="Simulation.LoudnessOf"/>.
+    /// </summary>
+    public double CarriedLoudness { get => _carriedLoudness; init => _carriedLoudness = Agent.Factor(value, nameof(CarriedLoudness)); }
+    private readonly double _carriedVisibility = 1, _carriedLoudness = 1;
 
     /// <summary>How many items it holds; 0 means it is not a container.</summary>
     public int Slots { get; init; }
@@ -152,6 +163,23 @@ public sealed record EntityDef(string Name)
     public Flammability? Burn { get; init; }
     /// <summary>How much of it there is to burn, in the units of a material (a full block has 255).</summary>
     public int FuelUnits { get; init; } = 255;
+
+    /// <summary>
+    /// Goes on burning in somebody's hands: a torch, a lantern. It shines and uses up its fuel there, but lights
+    /// nothing beside it unless the game says so (<see cref="FireSim.IgniteWith(Entity, FireTarget)"/>).
+    /// While its bearer is taken out it waits. False, the default: it goes out when it is picked up.
+    /// </summary>
+    public bool BurnsInHand { get; init; }
+    /// <summary>Such a thing is a lamp for as long as it burns, with the light its <see cref="Burn"/> says, in the hand and out of it.</summary>
+    internal bool ShinesAsItBurns => BurnsInHand && Burn is { LightRadius: > 0 };
+    /// <summary>A lamp of either kind, lit or not.</summary>
+    internal bool IsLamp => LightRadius > 0 || ShinesAsItBurns;
+
+    /// <summary>
+    /// From which strength of an explosion on things of this type are told of by
+    /// <see cref="HazardSim.EntityBlasted"/>, so that the game can break or throw them. Null, the default: never.
+    /// </summary>
+    public int? FeelsBlast { get; init; }
 
     public IReadOnlyList<VerbDef> Verbs { get; init; } = Array.Empty<VerbDef>();
 
@@ -181,6 +209,8 @@ public sealed class EntityDefTable
     public int Count => _defs.Count;
     /// <summary>All types in the order they were added.</summary>
     public IReadOnlyList<EntityDef> All => _defs;
+    /// <summary>Is there a type with <see cref="EntityDef.FeelsBlast"/>?</summary>
+    internal bool AnyFeelsBlast { get; private set; }
     public EntityDef this[string name] => _byName[name];
 
     public EntityDef Add(EntityDef def)
@@ -190,6 +220,7 @@ public sealed class EntityDefTable
         if (def.Size.X < 1 || def.Size.Y < 1 || def.Size.Z < 1)
             throw new ArgumentException($"Entity type '{def.Name}' has an empty size");
         _defs.Add(def);
+        AnyFeelsBlast |= def.FeelsBlast != null;
         _byName[def.Name] = def;
         return def;
     }

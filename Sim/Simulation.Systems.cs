@@ -96,6 +96,9 @@ public sealed partial class Simulation
 
     private void RunOwedSystems()
     {
+        int loads = World.LoadCount;
+        TellRest();
+        if (World.LoadCount != loads) return;
         if (_owed != null) RunSystems(StepPhase.AfterWorld, MaterialInterval);
     }
 

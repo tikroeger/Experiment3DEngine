@@ -962,7 +962,11 @@ public sealed partial class MoverSim
         CollectClaims(m, m.BaseCell, step: m.BetweenCells);
         ClaimCells(m);
         foreach (var t in m.Agents)
-            if (_sim.MoverAgent(t.Id) is { } a) a.Cell += by;
+        {
+            if (_sim.MoverAgent(t.Id) is not { } a) continue;
+            a.Cell += by;
+            if (!t.Pushed) _sim.Npcs?.Carried(a, by); // who is pushed along has to step
+        }
         if (m.Entities.Count == 0) return;
         _hopping.Clear();
         foreach (var t in m.Entities)
