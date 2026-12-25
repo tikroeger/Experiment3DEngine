@@ -126,9 +126,6 @@ public sealed partial class SteamGame
         if (level < 350 && !IsHeld("pump") && OpeningOf("pump") < 1000 && pressure >= 25)
             return new("More water", "The glass is low. Open the pump all the way.", At("pump"), Opens("pump", 1000));
         if (Threads() is { } threads) return threads;
-        // A promise made in the morning and a shaft that has sagged since: said while there is still time to bring it up.
-        if (_wishes.FirstOrDefault(w => w.State == RushState.Agreed && Clock.TimeOfDay > w.Def.BeginsAt - 2700) is { } soon && open && ShaftTurns < WellUp(Customer(soon.Def.Customer)))
-            return new($"Not fast enough for {soon.Def.From}", $"You have promised the {Customer(soon.Def.Customer).Def.Title.ToLowerInvariant()} more from {soon.Def.From} on, and the shaft makes only {ShaftTurns} turns. It should have {WellUp(Customer(soon.Def.Customer))} by then: less load until it has, or more steam.", Customer(soon.Def.Customer).Def.Cell);
         // One pair of hands cannot feed two fires on two floors, and nothing else that could be said helps as long as that is so: not even oil.
         if (CanHireAnother && FireUpstairs is { } high)
             return new($"Take on {Helper}", $"A fire burns upstairs now, and {Stoker} cannot feed two on two floors: one goes out while the other is fed. {Helper} takes the upper one and oils what stands there, for {Level.Wage:0.#} crowns a day.", high.Cell, () => Hire(), Act: $"Take on {Helper}", Holds: () => CanHireAnother);
@@ -149,6 +146,10 @@ public sealed partial class SteamGame
             if (level > 850 && OpeningOf("pump") > 500) return new("Less water", "The boiler is full, and cold water costs heat. Shut the pump to a half.", At("pump"), Opens("pump", 500));
         }
         if (!started) return new("Wait for the needle", $"The water has to boil first. At 1.2 bar there is steam to give; now it is {pressure / 100.0:0.0}. The clock starts when the shaft first turns.", At("boiler"));
+
+        // A promise made in the morning and a shaft that has sagged since: said while there is still time to bring it up. After all that has a cure of its own, for a dry bearing or a narrow damper may be the reason.
+        if (_wishes.FirstOrDefault(w => w.State == RushState.Agreed && Clock.TimeOfDay > w.Def.BeginsAt - 2700) is { } soon && open && ShaftTurns < WellUp(Customer(soon.Def.Customer)))
+            return new($"Not fast enough for {soon.Def.From}", $"You have promised the {Customer(soon.Def.Customer).Def.Title.ToLowerInvariant()} more from {soon.Def.From} on, and the shaft makes only {ShaftTurns} turns. It should have {WellUp(Customer(soon.Def.Customer))} by then: less load until it has, or more steam.", Customer(soon.Def.Customer).Def.Cell);
 
         // ---- what earns more ----
         // What is wished for later today stands on their card all the time; here only when it is new, and once more when it is time to say something.
