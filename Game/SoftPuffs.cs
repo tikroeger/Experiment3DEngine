@@ -12,9 +12,11 @@ public sealed partial class SoftPuffs : Node3D
         shader_type spatial;
         render_mode skip_vertex_transform, shadows_disabled, depth_draw_never, specular_disabled, diffuse_lambert_wrap;
         uniform float now;
+        uniform float ragged = 0.0;
         uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nearest;
         varying float shown;
         varying vec2 disc;
+        varying vec2 own;
 
         // INSTANCE_CUSTOM: when it came, seconds it lasts, metres it rises, a number of its own.
         void vertex() {
@@ -25,12 +27,17 @@ public sealed partial class SoftPuffs : Node3D
             at.xz += 0.25 * life * vec2(sin(seed * 40.0 + life * 3.0), cos(seed * 57.0 + life * 2.6));
             shown = smoothstep(0.0, 0.12, life) * (1.0 - smoothstep(0.35, 1.0, life));
             disc = VERTEX.xy * 2.0;
+            own = vec2(seed, life);
             // A little towards the viewer, so that the ground does not cut it off.
-            VERTEX = (VIEW_MATRIX * vec4(at, 1.0)).xyz + vec3(VERTEX.xy * 2.0 * size, 0.3);
+            VERTEX = (VIEW_MATRIX * vec4(at, 1.0)).xyz + vec3(VERTEX.xy * 2.0 * size * vec2(1.0, 1.0 + 0.5 * ragged * life), 0.3);
             NORMAL = vec3(0.0, 0.0, 1.0);
         }
         void fragment() {
             float r = length(disc);
+            if (ragged > 0.0) {
+                float a = atan(disc.y, disc.x) + own.x * 40.0;
+                r *= 1.0 + ragged * (0.30 + 0.14 * sin(3.0 * a + 2.0 * own.y) + 0.10 * sin(5.0 * a - 3.0 * own.y) + 0.06 * sin(9.0 * a + r * 6.0));
+            }
             if (r >= 1.0) discard;
             NORMAL = normalize(vec3(disc * 0.8, 1.0 - 0.5 * r));
             ALBEDO = COLOR.rgb;
@@ -66,6 +73,8 @@ public sealed partial class SoftPuffs : Node3D
     /// <summary>When there are as many as this, no more are added until some have gone.</summary>
     public int Most { get; set; }
     public int Count => _puffs.Count;
+    /// <summary>0: round, as at first. 1: with uneven edges and drawn out as they rise, for steam that is seen from near by.</summary>
+    public float Ragged { set => _paint.SetShaderParameter("ragged", value); }
 
     /// <param name="radius">Metres, when it has spread.</param>
     /// <param name="rise">Metres it goes up in its time.</param>

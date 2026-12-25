@@ -1,0 +1,132 @@
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Sim;
+
+/// <summary>
+/// Shows the machines of a simulation with the models of <see cref="SteamProps"/>: reads what each of them does and what ails it, and tells it to its
+/// <see cref="SteamModel"/> as <see cref="SteamSigns"/>. A game registers the models with <see cref="SteamProps.Register"/> and adds this beside its
+/// <see cref="MachineView"/>, which goes on with all the others and with wrecks. Nothing is kept here that a load would have to bring back.
+/// </summary>
+public sealed partial class SteamView : Node3D
+{
+    private sealed class Shown
+    {
+        public ulong Body;
+        public SteamModel Model = null!;
+        public readonly SteamSigns Signs = new();
+        public Int3? Shaft;
+        public long CyclesWas, Cycles = -1;
+        public int Fuel = -1;
+        public float Tended;
+        public bool New = true;
+    }
+
+    private Simulation _sim = null!;
+    private EntityView _things = null!;
+    private PipeView _pipes = null!;
+    private SoftPuffs _puffs = null!;
+    private readonly Dictionary<int, Shown> _shown = new();
+    private double _look;
+    private long _step = -1;
+
+    /// <summary>How fast the simulation goes compared with the clock: 0 while it is paused.</summary>
+    public float Pace { get; set; } = 1;
+    /// <summary>How far the picture is between the last two steps of the networks, 0 to 1.</summary>
+    public float Between { get; set; } = 1;
+
+    public static SteamView Create(Simulation sim, EntityView things, PipeView pipes, SoftPuffs puffs)
+    {
+        puffs.Ragged = 1;
+        return new SteamView { Name = "SteamModels", _sim = sim, _things = things, _pipes = pipes, _puffs = puffs, ProcessPriority = 12 }; // as MachineView
+    }
+
+    /// <summary>The model of this kind in the body that an <see cref="EntityView"/> shows, or null.</summary>
+    public static SteamModel? ModelIn(Node body) => body as SteamModel ?? body.GetChildren().Select(ModelIn).FirstOrDefault(m => m != null);
+
+    /// <summary>What a machine is showing now, for a page that explains it; null if it has another kind of model.</summary>
+    public SteamSigns? SignsOf(Entity e) => _shown.GetValueOrDefault(e.Id)?.Signs;
+
+    public override void _Process(double delta)
+    {
+        float dt = (float)delta;
+        bool look = (_look -= delta) <= 0;
+        if (look) _look = 0.15;
+        long step = _sim.Tick / Simulation.MaterialInterval;
+        bool stepped = step != _step;
+        _step = step;
+        foreach (var m in _sim.Machines.All)
+        {
+            if (m.Entity is not { } e || _things.NodeOf(m.Id) is not { } root || MachineView.BodyOf(root) is not { } body) continue;
+            if (!_shown.TryGetValue(m.Id, out var s) || s.Body != body.GetInstanceId())
+            {
+                if (!look && s == null) continue; // most machines are not of this kind; no need to ask them in every frame
+                if (ModelIn(body) is not { } model) { _shown.Remove(m.Id); continue; }
+                _shown[m.Id] = s = new Shown { Body = body.GetInstanceId(), Model = model };
+            }
+            if (m.Broken) continue;
+            if (look || s.New) Look(m, e, s);
+            Tell(m, e, s, s.New ? 1000 : dt * Pace, stepped);
+            s.New = false;
+            s.Model.Show(s.Signs, dt * Pace, Pace > 0 && root.Visible ? _puffs : null);
+        }
+        if (look && _shown.Count > 0)
+            foreach (int gone in _shown.Keys.Where(id => _sim.Entities.Get(id) == null).ToList()) _shown.Remove(gone);
+    }
+
+    /// <summary>What need not be known in every frame: its shaft, and what ails it.</summary>
+    private void Look(Machine m, Entity e, Shown s)
+    {
+        s.Shaft = MachineView.ShaftOf(_sim, _pipes, e);
+        foreach (var fault in _sim.Machines.Faults.Defs) s.Signs[fault.Name] = _sim.Machines.Faults.Value(m, fault.Name) / 1000f;
+    }
+
+    private void Tell(Machine m, Entity e, Shown s, float dt, bool stepped)
+    {
+        var signs = s.Signs;
+        void Go(string name, float to, float aSecond) => signs[name] = Mathf.MoveToward(signs[name], to, aSecond * dt);
+
+        if (m.Def?.Vessel is { } vessel)
+        {
+            var state = _sim.Networks.StateAt(e.Cell, _sim.Networks.Catalog.KindId(vessel));
+            Go("pressure", state.Stands > 0 ? state.Pressure / (float)state.Stands : 0, 0.5f);
+            Go("level", state.Level / 1000f, 0.5f);
+        }
+        if (m.Node is not { } node) return;
+        Go("opening", node.Opening / 1000f, 0.9f);
+
+        for (int port = 0; port < node.Def.Ports.Count; port++)
+        {
+            var def = node.Def.Ports[port];
+            if (def.Medium == PlantKit.Rotation)
+            {
+                // The shaft tells how fast; what it is made for is three quarters of the way to where it flies apart.
+                int rated = _sim.Networks.Catalog.Kinds[_sim.Networks.Catalog.KindId(PlantKit.Shaft.Name)].RatedSpeed;
+                Go("speed", 0.75f * _sim.Networks.Reading(node, port) / rated, 1.5f);
+                if (s.Shaft is { } shaft && _pipes.AngleAt(shaft) is { } angle) signs.Turn = angle;
+            }
+            else if (def.Medium == PlantKit.Heat && def.Role == NetworkPortRole.Output && m.Def?.Name == "firebox") Fire(e, s, node, dt);
+        }
+
+        if (e.Def.Name == "steam_pump")
+        {
+            if (s.Cycles < 0 || node.TotalCycles < s.Cycles) s.CyclesWas = s.Cycles = node.TotalCycles;
+            else if (stepped) (s.CyclesWas, s.Cycles) = (s.Cycles, node.TotalCycles);
+            signs["stroke"] = (float)Mathf.PosMod(Mathf.Lerp(s.CyclesWas, (double)s.Cycles, Between) / PlantKit.SteamPumpStroke, 1.0);
+            Go("runs_empty", node.RunsEmpty / 1000f, 2);
+        }
+    }
+
+    /// <summary>The fire as it burns up and down, and its door: that stands open for a moment whenever there is more coal on the grate than before.</summary>
+    private void Fire(Entity e, Shown s, NetworkNode node, float dt)
+    {
+        float burns = node.Speed / 1000f * (0.35f + 0.65f * node.Opening / 1000f);
+        s.Signs["fire"] = Mathf.MoveToward(s.Signs.Fire, burns, 0.4f * dt);
+        int fuel = _sim.World.GetFill(e.Cell).Amt;
+        if (s.Fuel >= 0 && fuel > s.Fuel) s.Tended = 1.6f;
+        s.Fuel = fuel;
+        s.Tended -= dt;
+        s.Signs["door"] = Mathf.MoveToward(s.Signs.Door, s.Tended > 0 ? 1 : 0, 2.5f * dt);
+        s.Signs["damper"] = node.Opening / 1000f;
+    }
+}
