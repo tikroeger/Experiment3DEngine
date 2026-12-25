@@ -329,4 +329,25 @@ public class SpiritTests
         Assert.Throws<ArgumentException>(() => sim.Spirits.SetBody(g, new AgentBody { Tie = new Tie { Reach = -1 } }));
         Assert.True(g.Body!.Walls);
     }
+
+    /// <summary>Where there are lifts, ways are looked for by another search; one inside a wall gets out of it there, too.</summary>
+    [Fact]
+    public void WhoWalksThroughWallsGetsOutOfOneWhereThereAreLifts()
+    {
+        var w = new World(MaterialTable.CreateDefault());
+        w.SetSolidBox(new(0, 0, 0), new(19, 0, 19), w.Materials.Id("stone"));
+        w.SetSolidBox(new(10, 1, 0), new(10, 4, 16), w.Materials.Id("brick"));
+        var sim = new Simulation(w) { AllySpacing = false };
+        var ghost = sim.Spawn("g", new(7, 1, 5));
+        sim.Spirits.SetBody(ghost, new AgentBody { Walls = true, Things = true, Traceless = true });
+        sim.Movers.Add(new MoverSpec("lift", MoverBody.Platform(2, 2, w.Materials.Id("wood")),
+            new MoverPoint[] { new(new(2, 1, 12), "down"), new(new(2, 6, 12), "up") }));
+        sim.Step();
+        sim.Teleport(ghost, new(10, 1, 5));
+        Assert.True(w.IsFullSolid(ghost.Cell));
+        Int3 there = new(13, 1, 5);
+        Assert.True(sim.OrderMove(ghost, there));
+        for (int i = 0; i < 600 && ghost.Moving; i++) sim.Step();
+        Assert.Equal(there, ghost.Cell);
+    }
 }
