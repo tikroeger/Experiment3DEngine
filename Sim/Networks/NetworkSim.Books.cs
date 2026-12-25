@@ -164,6 +164,13 @@ public sealed partial class NetworkSim
         return ReadingAt(node, port);
     }
 
+    /// <summary>As <see cref="Reading"/>, but for a wire whether it has anything to give, also while nobody asks: 0 without a source, more than 0 with one.</summary>
+    internal int SupplyAt(NetworkNode node, int port)
+    {
+        int reading = Reading(node, port);
+        return reading > 0 && _nets[_segs[node.Segs[port]]!.Net] is { Spins: false, Fluid: null } wire ? Stats(wire).Pressure : reading;
+    }
+
     private int ReadingAt(NetworkNode node, int p)
     {
         if (node.Segs[p] < 0 || _segs[node.Segs[p]] is not { } seg) return 0; // it may have burst in this very step

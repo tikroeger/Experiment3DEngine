@@ -358,7 +358,8 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
             hub.Inside = !DoorInside(hub) ? float.PositiveInfinity : Boarding / 2 + ToGoal(hub.Min, hub.Max);
             for (int j = 0; j < hub.Count; j++)
             {
-                long ticks = hub.Mover.Running && hub.Mover != _without ? MoverSim.RideTicks(hub.Mover, hub.Point, _hubs[hub.First + j].Point) : -1;
+                int to = _hubs[hub.First + j].Point;
+                long ticks = hub.Mover != _without && MoverSim.Serves(hub.Mover, agent, hub.Point, to) ? MoverSim.RideTicks(hub.Mover, hub.Point, to) : -1;
                 _ride[hub.Index, j] = ticks < 0 || j == hub.Index - hub.First ? float.PositiveInfinity : ticks * pace / 60f;
             }
         }
@@ -423,6 +424,9 @@ public sealed partial class MoverSim
 {
     /// <summary>The mover at a stop whose deck a cell is.</summary>
     internal Mover? MoverAtStop(Int3 cell) => _deckAt.TryGetValue(cell, out int id) ? Get(id) : null;
+
+    /// <summary>Can an agent count on being taken from one stop to another: does the mover run, and if it hangs on a rope, is there now what it takes to go there?</summary>
+    internal static bool Serves(Mover m, Agent agent, int from, int to) => m.Running && m.Hoist?.Takes(m, agent, from, to) != false;
 
     /// <summary>
     /// How long it takes, in ticks and as things stand now, until a mover has come to one stop
