@@ -113,6 +113,58 @@ public class LoadWholeTests
         Assert.Equal(from.Chunks.Count, sim.World.Chunks.Count);
     }
 
+    [Fact]
+    public void NoCountInAFileReservesMemoryOrFailsInAnyOtherWay()
+    {
+        var w = Floor(4);
+        var sim = new Simulation(w);
+        w.Entities.Spawn("chest", new(1, 1, 1));
+        w.SetTemperature(new(2, 1, 2), 90);
+        w.SetGas(new(2, 1, 1), w.Materials.Id("steam"), 90);
+        sim.Step();
+        var good = LoadFixTests.Unzip(LoadFixTests.Saved(w));
+        Assert.Single(w.Chunks);
+        // The cells of the one chunk hold no counts; everything around them is tried.
+        const int cells = Chunk.Volume * (2 + 1 + 2 + 1 + 2 + 2 + 2);
+        int first = 4 + 4 + 4;
+        for (ushort id = 0; id < w.Materials.Count; id++) first += 1 + w.Materials[id].Name.Length;
+        Assert.Equal(1, BitConverter.ToInt32(good, first)); // so many chunks
+        int skip = first + 4 + 12, loaded = 0, refused = 0;
+        for (int p = 4; p + 4 <= good.Length; p++)
+        {
+            if (p == skip) p += cells;
+            foreach (int count in new[] { 0x6F000001, 0x10000000, -1 })
+            {
+                var bad = (byte[])good.Clone();
+                BitConverter.TryWriteBytes(bad.AsSpan(p), count);
+                var other = Floor(4);
+                _ = new Simulation(other);
+                var file = LoadFixTests.Zip(bad);
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                try { LoadFixTests.Load(other, file); loaded++; }
+                catch (Exception e) when (e is InvalidDataException or EndOfStreamException) { refused++; }
+                long used = GC.GetAllocatedBytesForCurrentThread() - before;
+                Assert.True(used < 32 << 20, $"{used >> 20} MB for {count} at byte {p}");
+            }
+        }
+        Assert.True(refused > 100, $"{refused} refused, {loaded} loaded");
+    }
+
+    [Fact]
+    public void ALargeBlockOfStateComesBackWhole()
+    {
+        var bytes = new byte[5_000_001];
+        new Random(3).NextBytes(bytes);
+        var w = Floor(4);
+        w.AttachState("large", 1, b => b.Write(bytes), (_, _) => () => { });
+        var file = LoadFixTests.Saved(w);
+        byte[]? read = null;
+        var other = Floor(4);
+        other.AttachState("large", 1, _ => { }, (r, _) => { read = r.ReadBytes(bytes.Length + 1); return () => { }; });
+        LoadFixTests.Load(other, file);
+        Assert.Equal(bytes, read);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

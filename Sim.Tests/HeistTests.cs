@@ -298,7 +298,7 @@ public class HeistTests
         }
         // The length of the first name, and the count of names before it.
         Assert.IsType<FormatException>(Assert.Throws<InvalidDataException>(() => game.Load(Damaged(12, 255, 255, 255, 255, 255))).InnerException);
-        Assert.IsType<OverflowException>(Assert.Throws<InvalidDataException>(() => game.Load(Damaged(8, 255, 255, 255, 255))).InnerException);
+        Assert.Throws<InvalidDataException>(() => game.Load(Damaged(8, 255, 255, 255, 255)));
         Assert.Equal(before, Saved(game));
 
         // Everything fits together, only the crown is called something else: nobody could ever carry it off.
