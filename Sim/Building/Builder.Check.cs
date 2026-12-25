@@ -13,6 +13,8 @@ public sealed partial class Builder
         public readonly HashSet<FaceRef> Openings = new();
         public readonly Dictionary<(Int3, ushort), NetworkSides> Pipes = new();
         public readonly HashSet<Int3> Belts = new();
+        /// <summary>Whatever stands, also what one can walk through.</summary>
+        public readonly Dictionary<Int3, EntityDef> Things = new();
         /// <summary>An entity that is to be moved: its own place is free.</summary>
         public Entity? Ignore;
     }
@@ -90,6 +92,10 @@ public sealed partial class Builder
             if (why[i].IsNone && !order.AsPlan && _known[items[i].Def] is { } k && LacksConnection(k, items[i], along))
                 why[i] = BuildReason.NotConnected;
 
+        foreach (int i in sequence)
+            if (why[i].IsNone && !order.AsPlan && _known[items[i].Def] is { Def.OnlyThere: true } k && !Sits(k, items[i], along))
+                why[i] = BuildReason.NotOnItsPlace;
+
         for (int i = 0; i < why.Length && check.First.IsNone; i++) check.First = why[i];
         if (order.Partly && why.Any(w => w.IsNone)) check.First = Reason.None;
         if (moving != null) return check;
@@ -149,7 +155,11 @@ public sealed partial class Builder
         else if (def.Form == BuildForm.Belt) along.Belts.Add(item.Cell);
         else if (def.Form == BuildForm.Stands)
         {
-            if (k.Entity!.BlocksMovement) foreach (var c in CellsOf(k, item)) along.Bodies.Add(c);
+            foreach (var c in CellsOf(k, item))
+            {
+                along.Things[c] = k.Entity!;
+                if (k.Entity!.BlocksMovement) along.Bodies.Add(c);
+            }
         }
         else foreach (var f in FacesOf(k, item)) along.Openings.Add(f);
     }
@@ -277,6 +287,46 @@ public sealed partial class Builder
                 : FullAt(side == FaceSide.Positive ? f.Cell : f.Opposite, along)) return BuildReason.NoSpace;
         }
         return order.AsPlan || k.Def.Floats || _sim.Structure.WouldHold(faces, side, item.Cell.Y, along.Pieces) ? Reason.None : BuildReason.Unsupported;
+    }
+
+    // ---- what it belongs on ----
+
+    /// <summary>
+    /// Whether something would stand on what it belongs on (<see cref="BuildDef.SitsOn"/>) with all of its footprint. Not whether there is room for it. False for what belongs
+    /// on nothing in particular.
+    /// </summary>
+    public bool Sits(string def, Int3 cell, int rotation = 0) => _known.TryGetValue(def, out var k) && Sits(k, new BuildItem(def, cell, rotation), new Along());
+
+    private bool Sits(Known k, BuildItem item, Along along)
+    {
+        if (k.Def.SitsOn.Count == 0) return false;
+        var size = SizeOf(k, item.Rotation);
+        for (int z = 0; z < size.Z; z++)
+        for (int x = 0; x < size.X; x++)
+        {
+            bool on = false;
+            foreach (string name in k.Def.SitsOn) on = on || IsBelow(name, item.Cell + new Int3(x, 0, z), along);
+            if (!on) return false;
+        }
+        return true;
+    }
+
+    private bool IsBelow(string name, Int3 cell, Along along)
+    {
+        var below = cell + Int3.Down;
+        foreach (var e in _world.Entities.At(below)) if (e != along.Ignore && e.Def.Name == name) return true;
+        bool there = along.Things.TryGetValue(below, out var thing);
+        if (there && thing!.Name == name) return true;
+        if (Nets is { } nets && nets.Catalog.TryKindId(name, out ushort kind))
+        {
+            if (nets.TryGetSegment(below, kind, out _) || along.Pipes.ContainsKey((below, nets.Catalog.RootOf(kind)))) return true;
+            // A vessel of the same order is filled only once it stands.
+            if (there && _sim.MachinesIfAny?.DefOf(thing!.Name)?.Vessel is { } vessel && nets.Catalog.TryKindId(vessel, out ushort holds) && nets.Catalog.RootOf(holds) == nets.Catalog.RootOf(kind)) return true;
+        }
+        if (!_world.Materials.TryId(name, out ushort material)) return false;
+        if (_world.GetSolid(below) == material || along.Pieces.TryGetValue(Piece.Block(below), out var piece) && piece.Mat == material) return true;
+        // On water is where it ends: with a little of it around the feet, but not down in it.
+        return _world.GetFill(below) is { Amt: > 0 } fill && fill.Mat == material && !(_world.GetFill(cell) is { Amt: > 127 } over && over.Mat == material);
     }
 
     // ---- connections ----
