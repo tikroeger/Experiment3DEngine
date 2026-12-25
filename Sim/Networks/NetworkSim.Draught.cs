@@ -129,9 +129,10 @@ public sealed partial class NetworkSim
                 // As much as it is open for, against what it needs as fast as it burns.
                 long needs = (long)fire.Air * Math.Max(node.Pace, FullPace / 20) / FullPace;
                 node.Air = (int)Math.Clamp(Through(OpeningOf(node), draught) * 1000 / Math.Max(1, needs), Smoulders, MostAirThrough);
-                node.Smoke = (int)((1000 - FireAt(node.Air).Burnt) * (long)node.Pace / FullPace);
-                smoke += (long)node.Smoke * fire.Air;
-                burns += fire.Air;
+                // How badly it burns, and not how much smoke that is: a fire that smoulders is slow, and blackest of all.
+                node.Smoke = node.Pace > 0 ? 1000 - FireAt(node.Air).Burnt : 0;
+                smoke += (long)node.Smoke * fire.Air * node.Pace;
+                burns += (long)fire.Air * node.Pace; // in the chimney the fast ones count for more
             }
             for (int k = i; k < end; k++)
                 if (_draughty[k].Node is { Def.Chimney: not null } chimney) (chimney.Air, chimney.Smoke) = (0, burns == 0 || flow == 0 ? 0 : (int)(smoke / burns));
