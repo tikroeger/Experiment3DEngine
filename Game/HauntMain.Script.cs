@@ -75,11 +75,19 @@ public partial class HauntMain
         GetTree().Quit();
     }
 
+    /// <summary>All that was said so far: at many times the speed the words are not on the screen long enough.</summary>
+    private string _heard = "";
+
     private async Task Run(string play)
     {
         int code = 1;
         try
         {
+            _game.Said += (who, text) =>
+            {
+                _heard += text;
+                GD.Print($"{_game.Seconds,4:0} s fear {string.Join("/", _game.Visitors.Select(v => $"{_game.Fear(v):0}"))}  {who?.Name}: {text}");
+            };
             _hud.ShowIntro();
             if (play == "settled") await PlayToSettled();
             else if (play == "idle") await DoNothing();
@@ -285,7 +293,7 @@ public partial class HauntMain
         await ClickThing(HauntDefs.RoomKey, VerbNames.Take);
         await Read("13-key");
         await Until("the lamps to go out", () => !_game.Find("study_lamp")!.IsOn && !_game.Find("hall_lamp")!.IsOn, 15);
-        await Until("somebody to say so", () => _hud.Saying.Contains("we are expected", StringComparison.Ordinal), 30);
+        await Until("somebody to say so", () => _hud.Saying.Contains("we are expected", StringComparison.Ordinal) || (_speed > 1 && _heard.Contains("we are expected", StringComparison.Ordinal)), 30);
         await Shot("13b-expected");
         await Press(Key.N);
         await Shot("14-notebook");
@@ -294,16 +302,27 @@ public partial class HauntMain
         // The fourth door.
         await ToTheFire(Key.Key1, 24, 7);
         await ToTheFire(Key.Key2, 23, 8);
-        for (int i = 0; i < 6 && !_game.Story.State.Flag("door_known"); i++)
+        var imre = _game.Visitors[2];
+        for (int night = 0; night < 4 && !_game.Over; night++)
         {
-            await Walk(Key.Key3, 8, 5);
-            await Until("a while", () => _game.Sim.Rooms.Current("passage") == "let", 8);
-            await Walk(Key.Key3, 13, 10);
+            for (int i = 0; i < 6 && !_game.Story.State.Flag("door_known"); i++)
+            {
+                await Walk(Key.Key3, 8, 5);
+                // It comes after a look at a passage without it, so the first time back from the fire there may be none.
+                double end = _game.Seconds + 8;
+                await Until("a while", () => _game.Sim.Rooms.Current("passage") == "let" || _game.Seconds > end);
+                await Walk(Key.Key3, 13, 10);
+            }
+            await Shot("15-door");
+            await Press(Key.Key3);
+            await ClickThing(HauntDefs.LodgerTable, HauntVerbs.Settle);
+            while (!_game.Over && !_game.IsPanicked(imre)) await Frames(1);
+            if (_game.Over) break;
+            // Whoever loses their nerve on the way runs to the fire. They sit there for a while and try again.
+            await Until("Imre to calm down", () => !_game.IsPanicked(imre) && !imre.Moving);
+            await ToTheFire(Key.Key3, 23, 6);
+            await Until("Imre to be calm", () => _game.Fear(imre) < 10);
         }
-        await Shot("15-door");
-        await Press(Key.Key3);
-        await ClickThing(HauntDefs.LodgerTable, HauntVerbs.Settle);
-        while (!_game.Over) await Frames(1);
         await Frames(90);
         await Shot("16-lamps");
         for (int i = 0; i < 1000 && !_hud.SheetShown; i++) await Frames(1);
