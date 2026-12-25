@@ -84,6 +84,7 @@ public partial class WorldView : Node3D
         long start = Stopwatch.GetTimestamp();
         if (_tracker.Recut(Cut, cut)) _cutChanged = _cutJustChanged = true;
         Cut = cut;
+        (_material as ShaderMaterial)?.SetShaderParameter("storey_cut", cut.Front is { } front ? front.Across == Axis.X ? new Vector4(1, 0, 0, front.At) : new Vector4(0, 0, 1, front.At) : Vector4.Zero);
         _recutMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
     }
 
