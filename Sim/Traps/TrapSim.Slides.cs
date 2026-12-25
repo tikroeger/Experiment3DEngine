@@ -32,16 +32,17 @@ public sealed partial class TrapSim
         var cells = new List<MoverCell>();
         var faces = new List<MoverFace>();
         var origin = effect.Cells[0].Min;
+        // What a mover is made of stays with it: of that there would be one too many as soon as either sets out.
         foreach (var c in effect.Cells.SelectMany(b => b.Cells()).Distinct())
         {
             if (effect.Side is { } side)
             {
                 var (at, axis) = Sides.FaceOf(c, side);
-                if (_world.GetFace(at, axis) is var mat and not MaterialTable.Air && !faces.Exists(f => f.Offset == at - origin && f.Axis == axis)) faces.Add(new MoverFace(at - origin, axis, mat));
+                if (_world.GetFace(at, axis) is var mat and not MaterialTable.Air && _sim.Movers.OwnerOfFace(new FaceRef(at, axis)) == null && !faces.Exists(f => f.Offset == at - origin && f.Axis == axis)) faces.Add(new MoverFace(at - origin, axis, mat));
             }
-            else if (_world.GetSolid(c) is var mat and not MaterialTable.Air) cells.Add(new MoverCell(c - origin, mat, _world.GetShape(c)));
+            else if (_world.GetSolid(c) is var mat and not MaterialTable.Air && _sim.Movers.OwnerOfBlock(c) == null) cells.Add(new MoverCell(c - origin, mat, _world.GetShape(c)));
         }
-        if (cells.Count + faces.Count == 0) return; // it has been broken before
+        if (cells.Count + faces.Count == 0) return; // it has been broken before, or slides already under another name
 
         // A trap waits for nobody: neither for who is walking on it nor for who stands in the way.
         var spec = new MoverSpec(effect.Name, new MoverBody(cells, faces), new[] { new MoverPoint(origin, Home, 0), new MoverPoint(origin + effect.By, Out, 0) })

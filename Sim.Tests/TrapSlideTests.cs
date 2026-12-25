@@ -337,6 +337,30 @@ public class TrapSlideTests
     }
 
     [Theory]
+    [InlineData("3,1,3..3,2,4", 1), InlineData("3,1,4..3,2,5", 2)]
+    public void Of_two_names_for_the_same_cells_the_first_has_them(string cells, int movers)
+    {
+        var w = TrapTests.Room();
+        w.SetSolidBox(new(3, 1, 3), new(3, 2, 5), w.Materials.Id("stone"));
+        var sim = new Simulation(w);
+        var x = Add(sim, "slide x 3,1,3..3,2,4 by=4,0,0 speed=4", "trap x\n");
+        var y = Add(sim, $"slide y {cells} by=2,0,0 speed=4", "trap y\n");
+        int blocks = Blocks();
+        sim.Traps.SetOff(x);
+        sim.Traps.SetOff(y);
+        Run(sim, 2);
+        var other = MoverTestWorld.Load(MoverTestWorld.Save(sim), () => TrapTests.Room(1));
+        Run(sim, 120);
+        Run(other, 120);
+        Assert.Equal(MoverTestWorld.Save(sim), MoverTestWorld.Save(other));
+        Assert.Equal(movers, sim.Movers.All.Count());
+        Assert.All(sim.Movers.All, m => Assert.DoesNotContain(Enumerable.Range(0, m.Body.Cells.Count), m.CellBroken));
+        Assert.Equal((4, blocks), (sim.Movers.Find("x")!.Body.Cells.Count, Blocks()));
+
+        int Blocks() => new Box3(new(0, 1, 0), new(Size - 1, 6, Size - 1)).Cells().Count(c => w.GetSolid(c) != MaterialTable.Air);
+    }
+
+    [Theory]
     [InlineData("slide h 1,1,1 speed=2", "by=")]
     [InlineData("slide h 1,1,1 by=1,1,0", "straight along one axis")]
     [InlineData("slide h 1,1,1 by=0,0,0", "straight along one axis")]
