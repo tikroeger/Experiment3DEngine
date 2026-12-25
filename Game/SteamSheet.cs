@@ -44,7 +44,7 @@ public sealed partial class SteamSheet : Node3D
     private double _time;
     private float _stroke;
     private string? _shot;
-    private (string Name, float Value)? _told;
+    private (string Name, float Value)[] _told = Array.Empty<(string, float)>();
     private bool _measures, _plain;
     private int _measured;
     private double _processor, _card;
@@ -118,7 +118,7 @@ public sealed partial class SteamSheet : Node3D
         var table = MaterialTable.CreateDefault();
         SteamHall.AddMaterials(table);
         var world = new World(table, EntityDefTable.CreateDefault());
-        world.SetSolidBox(new(0, 0, 0), new(19, 0, 14), table.Id("stokehold"));
+        world.SetSolidBox(new(0, 0, 0), new(19, 0, 17), table.Id("stokehold"));
         world.SetSolidBox(new(0, 1, 0), new(19, 3, 0), table.Id("yard_brick"));
         var view = new WorldView();
         _stage!.AddChild(view);
@@ -152,12 +152,17 @@ public sealed partial class SteamSheet : Node3D
         Put(SteamProps.SurfaceCondenser(), 12f, 1, 10.5f);
         Put(SteamProps.AirPump(false), 14.5f, 1, 10.5f);
         Put(SteamProps.AirPump(true), 16f, 1, 10.5f);
-        // And who buys the steam: the wash-house.
-        Put(SteamProps.WashCopper(), 3.5f, 1, 13f);
-        Put(SteamProps.Mangle(), 6.5f, 1, 13f);
-        Put(SteamProps.Baths(), 10.2f, 1, 13f);
-        Put(SteamProps.TownMain(), 13f, 1, 13f);
-        Put(SteamProps.ExhaustHeater(), 14.6f, 1, 13f);
+        Put(SteamProps.TownMain(), 3.5f, 1, 13f);
+        Put(SteamProps.ExhaustHeater(), 5.2f, 1, 13f);
+        Put(SteamProps.SlideEngine(), 2.5f, 1, 16f);
+        // Where power leaves the plant: by shaft, by belt, by wire.
+        Put(SteamProps.ShaftOut(), 5.2f, 1, 16f);
+        Put(SteamProps.BeltOut(), 7.6f, 1, 16f);
+        Put(SteamProps.LineOut(), 10.8f, 1, 16f);
+        Put(SteamProps.PowerPole(), 15.2f, 1, 15.6f, 90);
+        Vector3 board = new(10.8f, 1, 16f), pole = new(15.2f, 1, 15.6f);
+        var turn = new Basis(Vector3.Up, Mathf.Pi / 2);
+        Put(SteamProps.Wires(SteamProps.LineLeaves.Select(p => board + p).ToArray(), SteamProps.PoleHolds.Select(p => pole + turn * p).ToArray()), 0, 0, 0);
         Put(PlantProps.CoalHeap(), 17.6f, 1, 9.8f);
         Person(new(0.30f, 0.20f, 0.13f), 12.4f, 9.5f, 200);
         Person(new(0.10f, 0.14f, 0.20f), 2.6f, 8.2f, 120);
@@ -234,7 +239,7 @@ public sealed partial class SteamSheet : Node3D
         if (_page == Page.Level) return;
         foreach (var (name, usual) in new[] { ("speed", 0.75f), ("air", 0.5f), ("fire", 0.8f), ("smoke", 0.15f), ("pressure", 0.62f), ("level", 0.65f), ("opening", 1f), ("loose_big_end", 0f), ("leaking_gland", 0f), ("dry_bearing", 0f), ("leaking_joint", 0f), ("runs_empty", 0f) }) _signs[name] = usual;
         foreach (var (name, value) in States[state].Signs) _signs[name] = value;
-        if (_told is { } one) _signs[one.Name] = one.Value;
+        foreach (var (name, value) in _told) _signs[name] = value;
         string Row(string name, int i) => i == state ? Ui.Tint(Ui.Colours.Accent, $"{(i + 1) % 10}  {name}") + "\n" + Ui.Tint(Ui.Colours.Dim, "     " + States[i].Look) : i < 10 ? $"{(i + 1) % 10}  {name}" : $"-  {name}";
         _words.Text = string.Join("\n", States.Select((s, i) => Row(s.Name, i)))
             + $"\n\n{Ui.Key("N")} next   {Ui.Key("TAB")} next page\n{Ui.Key("W A S D")} move   {Ui.Key("Q E")} turn   {Ui.Key("Z X")} tilt";
@@ -306,7 +311,7 @@ public sealed partial class SteamSheet : Node3D
         if (_plain = args.ContainsKey("--plain")) Light();
         _panel.Visible = _shot == null || args.ContainsKey("--words");
         if (args.TryGetValue("--state", out var state)) _state = Mathf.Clamp((int)Number(state) - 1, 0, States.Length - 1);
-        if (args.TryGetValue("--sign", out var sign) && sign.Split(':') is { Length: 2 } told) _told = (told[0], Number(told[1]));
+        if (args.TryGetValue("--sign", out var sign)) _told = sign.Split(',').Select(one => one.Split(':')).Where(one => one.Length == 2).Select(one => (one[0], Number(one[1]))).ToArray();
         if (args.TryGetValue("--frames", out var frames)) _shotAt = (int)Number(frames);
         if (args.TryGetValue("--yaw", out var yaw)) _camera.Yaw = Number(yaw);
         if (args.TryGetValue("--pitch", out var pitch)) _camera.Pitch = Number(pitch);

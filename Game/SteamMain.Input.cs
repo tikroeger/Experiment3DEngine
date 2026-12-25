@@ -65,7 +65,7 @@ public partial class SteamMain
         if (_sim.Machines.Of(e) is not { } m) return words;
         if (m.Gauge is { } gauge) return $"{words}  {MachineView.Words(gauge.Quantity, _sim.Networks.Read(gauge))}";
         string trouble = CustomerAt(e) != null ? "" : MachineView.Trouble(m);
-        if (Handled(e, m)) words += $"  {m.Node!.Opening / 10} % open";
+        if (Handled(e, m)) words += e.Def.Name == "firebox" && m.Node!.Opening <= Banked ? "  kept low" : m.Node!.Opening == 0 ? "  shut" : $"  {m.Node.Opening / 10} % open";
         return words + (trouble != "" ? "\n" + Ui.Tint(Ui.Colours.Warn, trouble) : "") + (_selected == e ? "" : "\n" + Ui.Tint(Ui.Colours.Dim, "Click to set it or read about it"));
     }
 
@@ -78,13 +78,17 @@ public partial class SteamMain
         var lines = new List<string> { $"[font_size={Ui.Large}][b]{Capital(TitleOf(e))}[/b][/font_size]" };
         if (CustomerAt(e) is { } c)
         {
-            lines.Add($"Wants {(c.Def.Sold == "steam" ? $"{c.Def.Wants * 10 * 30 / 8.0:0} kg of steam" : $"{c.Def.Wants * 4} horsepower")} an hour, {string.Join(" and ", c.Def.Times)}.");
-            lines.Add($"Pays up to {c.CrownsAnHour:0.0} crowns an hour. Needs {(c.Def.Sold == "steam" ? $"{c.Def.From / 100.0:0.0} bar" : $"{c.Def.From} turns a minute")} at least.");
+            lines.Add($"Wants {c.Def.Wants * 4} horsepower, {string.Join(" and ", c.Def.Times)}.");
+            lines.Add($"Pays up to {c.CrownsAnHour:0.0} crowns an hour. Their shaft has to make {c.Def.From} turns a minute at least.");
             if (c.Signed) lines.Add($"Mood {c.Mood} of 100. Today they paid {c.CentsToday / 100.0:0.0} crowns" + (c.Complaints > 0 ? Ui.Tint(Ui.Colours.Bad, $" and complained {(c.Complaints == 1 ? "once" : $"{c.Complaints} times")}") : "") + ".");
             return string.Join("\n", lines);
         }
         string trouble = MachineView.Trouble(m);
         if (trouble != "") lines.Add(Ui.Tint(Ui.Colours.Warn, trouble));
+        foreach (var (_, fault) in _game.Ails().Where(a => a.Thing == e))
+            lines.Add(Ui.Tint(fault.Stage >= FaultStage.Seen ? Ui.Colours.Bad : Ui.Colours.Warn, fault.Name == SteamGame.Joint
+                ? "The joint behind it hisses. It costs a little steam now, and more every hour." : fault.Stage >= FaultStage.Seen ? "A bearing smokes, and will seize." : "A bearing chirps, once in every turn: it has run dry."));
+        if (e.Def.Name is SteamDefs.SmallEngine or SteamDefs.NewEngine && m.Node != null) lines.Add($"Turns {_sim.Networks.Reading(m.Node, 1)} times a minute.");
         if (e.Def.Name == "firebox") lines.Add(_game.CoalOn(e) is var coal && coal == 0 ? Ui.Tint(Ui.Colours.Bad, "No coal on the grate.") : $"{coal} scuttle{(coal == 1 ? "" : "s")} on the grate; at full fire one lasts ten seconds.");
         if (e.Def.Name == "box") lines.Add($"{_sim.Machines.CountOf(e, _game.World.EntityDefs[e.Get(InstrumentKeys.Name).AsText == "coal" ? "coal" : "ash"])} scuttles in it. The dealer fills up the coal overnight; you pay for what was burnt.");
         if (m.Gauge is { } gauge) lines.Add($"It shows {MachineView.Words(gauge.Quantity, _sim.Networks.Read(gauge))}.");
@@ -95,6 +99,8 @@ public partial class SteamMain
         return string.Join("\n", lines);
     }
 
+    /// <summary>How far the damper stays open when the fire is only to stay in.</summary>
+    private const int Banked = 100;
     private static readonly (string Label, int Opening)[] Openings = { ("Shut", 0), ("¼", 250), ("½", 500), ("¾", 750), ("Open", 1000) };
 
     /// <summary>Everything that can be done with a machine, as rows of buttons.</summary>
@@ -110,6 +116,12 @@ public partial class SteamMain
             return rows;
         }
         if (m.Broken || m.Damage > 0) rows.Add(new("The town's fitter does it at once:", ($"Mend it, {_game.MendCost(e)} crowns", false, () => Act($"Mend the {title}", () => _game.Mend(e)))));
+        foreach (var (_, fault) in _game.Ails().Where(a => a.Thing == e))
+        {
+            bool busy = _game.InCare(e);
+            (string how, string what) = fault.Name == SteamGame.Joint ? ("With the valve shut and the pipe empty:", "Tighten the joint") : ("It may go on running meanwhile:", "Oil the bearing");
+            rows.Add(new(how, (busy ? "Ada is at it" : what, busy, () => Act(what, () => _game.Care(e, fault.Name)))));
+        }
         if (e.Def.Name == "firebox") rows.Add(new("", ("Shovel coal", false, () => Act("Shovel coal", () => _game.Stoke(e)))));
         if (m.Def?.Regulates == true && m.Control is { } control)
         {
@@ -121,9 +133,10 @@ public partial class SteamMain
         if (Handled(e, m))
         {
             var holder = _game.HolderOf(m);
-            int nearest = Openings.MinBy(o => Math.Abs(o.Opening - m.Node!.Opening)).Opening;
+            var openings = e.Def.Name == "firebox" ? Openings.Select(o => o.Opening == 0 ? (Label: "Low", Opening: Banked) : o).ToArray() : Openings;
+            int nearest = openings.MinBy(o => Math.Abs(o.Opening - m.Node!.Opening)).Opening;
             string what = e.Def.Name switch { "firebox" => "Damper", SteamDefs.SmallEngine => "Throttle", _ => "How far it is open" };
-            rows.Add(new(holder != null ? $"{what}: a regulator holds it" : what, Openings.Select(o => (o.Label, holder == null && o.Opening == nearest, (Action)(() => SetByHand(e, m, o.Opening)))).ToArray()));
+            rows.Add(new(holder != null ? $"{what}: a regulator holds it" : what, openings.Select(o => (o.Label, holder == null && o.Opening == nearest, (Action)(() => SetByHand(e, m, o.Opening)))).ToArray()));
         }
         if (_sim.Building.ThingOf(e) is { } thing && _sim.Building.CheckTakeDown(new[] { thing }) is { Ok: true } check)
             rows.Add(new("", ($"Take it down, {check.Cost.Sum(g => g.Count)} crowns back", false, () => { _sim.Building.TakeDown(new[] { thing }); _journal.Write(_game, "taken down", title); })));
@@ -145,7 +158,12 @@ public partial class SteamMain
     {
         if (_cursor.Press()) return;
         if (_onMark) PlaceNext();
-        else _selected = _pointed;
+        else
+        {
+            _selected = _pointed;
+            if (_selected != null) _game.Listen(_selected);
+            else _journal.Write(_game, "click, nothing");
+        }
         _words = 0;
     }
 
@@ -208,7 +226,7 @@ public partial class SteamMain
             case Key.Key1: Go(1); break;
             case Key.Key2: Go(2); break;
             case Key.Key3: Go(4); break;
-            case Key.N: DoNext(); break;
+            case Key.N: DoNext("N"); break;
             case Key.O: _hud.Explains = !_hud.Explains; _words = 0; break;
             case Key.C: TogglePieces(); break;
             case Key.R: _cursor.Turn(shift ? 3 : 1); break;

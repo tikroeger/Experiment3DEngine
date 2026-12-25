@@ -8,8 +8,8 @@ using Steam;
 /// <summary>What the fitter has chalked on the ground: the places of a set that is being bought. The piece that comes next glows, those after it are faint.</summary>
 public sealed partial class SteamMarks : Node3D
 {
-    private static readonly Color Chalk = new(1f, 0.90f, 0.66f);
-    private readonly StandardMaterial3D _next = Paint(0.85f), _fill = Paint(0.16f), _later = Paint(0.22f);
+    private static readonly Color Chalk = new(1f, 0.90f, 0.66f), Amber = new(1f, 0.62f, 0.14f);
+    private readonly StandardMaterial3D _next = Paint(Amber, 1), _fill = Paint(Amber, 0.2f), _later = Paint(Chalk, 0.16f);
     private readonly List<Aabb> _bodies = new();
     private SteamGame _game = null!;
     private (string Set, int Left) _drawn = ("", -1);
@@ -25,9 +25,9 @@ public sealed partial class SteamMarks : Node3D
         return marks;
     }
 
-    private static StandardMaterial3D Paint(float alpha) => new()
+    private static StandardMaterial3D Paint(Color color, float alpha) => new()
     {
-        AlbedoColor = Chalk with { A = alpha }, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+        AlbedoColor = color with { A = alpha }, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
     };
 
     /// <summary>Does this ray meet any of the marks?</summary>
@@ -39,8 +39,8 @@ public sealed partial class SteamMarks : Node3D
     public override void _Process(double delta)
     {
         _time += delta;
-        _next.AlbedoColor = Chalk with { A = 0.70f + 0.25f * Mathf.Sin((float)_time * 4) };
-        _fill.AlbedoColor = Chalk with { A = 0.15f + 0.07f * Mathf.Sin((float)_time * 4) };
+        _next.AlbedoColor = Amber with { A = 0.80f + 0.20f * Mathf.Sin((float)_time * 4) };
+        _fill.AlbedoColor = Amber with { A = 0.22f + 0.10f * Mathf.Sin((float)_time * 4) };
         var key = Shown == null ? ("", 0) : (Shown.Name, Shown.Pieces.Sum(p => _game.Missing(p).Count));
         if (key == _drawn) return;
         _drawn = key;

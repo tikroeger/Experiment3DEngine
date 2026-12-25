@@ -83,7 +83,8 @@ public sealed partial class SteamGame
                 if (Find(name) is { } to) Sim.Machines.Point(regulator, to);
             Sim.Machines.Regulate(regulator, piece.Target, piece.Band);
         }
-        if (IsBuilt(set)) Say($"{set.Title}: all of it stands.", piece.Corners[0]);
+        if (piece.Thing == SteamDefs.SmallEngine && Of(piece.Thing).LastOrDefault() is { Entity: { } engine }) Sim.Machines.Faults.Set(engine, Bearing, DryAtFirst);
+        if (IsBuilt(set)) Record($"{set.Title}: ready for work.", piece.Corners[0]);
         return Reason.None;
     }
 
