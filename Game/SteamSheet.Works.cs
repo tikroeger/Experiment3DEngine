@@ -17,7 +17,7 @@ public sealed partial class SteamSheet
         var table = MaterialTable.CreateDefault();
         SteamHall.AddMaterials(table);
         var world = new World(table, EntityDefTable.CreateDefault());
-        world.SetSolidBox(new(0, 0, 0), new(33, 0, 19), table.Id("stokehold"));
+        world.SetSolidBox(new(0, 0, 0), new(33, 0, 33), table.Id("stokehold"));
         var sim = _works = new Simulation(world);
         PlantMachines.AddTo(sim, fuel: null, ash: null, works: true);
         PlantFaults.AddTo(sim);
@@ -38,6 +38,12 @@ public sealed partial class SteamSheet
 
         // Three fires, each with a chimney of its own, whose damper lets through enough, too little and hardly anything.
         int last = 0;
+        if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--ports="))?[8..] is { } asked)
+            foreach (string name in asked.Split(','))
+            {
+                var size = world.EntityDefs[name].Size;
+                GD.Print($"{name} {size.X}x{size.Y}x{size.Z}: " + string.Join("; ", sim.Building.Connections(name, default, 0).Select(c => $"{c.Medium}{(c.Kind == c.Medium ? "" : " " + c.Kind)} {c.Cell.X},{c.Cell.Y},{c.Cell.Z} -> {c.Beyond.X},{c.Beyond.Y},{c.Beyond.Z}{(c.World ? " open" : "")}")));
+            }
         foreach (var (x, chimney, damper, far) in new[] { (1, "short_chimney", 1000, 0), (9, "chimney", 55, 0), (18, "tall_chimney", 10, 2) })
         {
             var furnace = Stand("furnace", x, 1, 3, 2);
@@ -83,6 +89,20 @@ public sealed partial class SteamSheet
             if (c.Medium == "rotation") for (int i = 0; i < 2; i++) net.AddSegment(c.Beyond + new Int3(0, 0, i), Kind("shaft"));
             GD.Print($"slide_engine: {c.Medium} {c.Kind} at {c.Cell} beyond {c.Beyond}");
         }
+        // In front the later years: boilers with their fires in them, each with a chimney, and the mill engine.
+        foreach (var (name, x, boils) in new[] { ("cornish_boiler", 1, 140), ("lancashire_boiler", 7, 165), ("water_tube_boiler", 14, 190) })
+        {
+            var boiler = Stand(name, x, 1, 20, 2);
+            net.Put(boiler.Cell, Kind(name), "water", 1500, boils);
+            net.AddNode(new NetworkNodeDef($"{name}_cooler", 1200, NetworkPortDef.In("heat", 1) with { Kind = name, From = boils, Full = boils + 20 }), boiler.Cell);
+            var back = End(boiler, c => c.Kind == "flue");
+            net.AddSegment(back, Kind("flue"));
+            _fires.Add((NodeOf(boiler), Stand("short_chimney", back.X + 1, 1, back.Z)));
+        }
+        var mill = End(Stand("mill_engine", 19, 1, 23), c => c.Medium == "rotation");
+        for (int i = 0; i < 3; i++) net.AddSegment(mill + new Int3(0, 0, i), Kind("shaft"));
+        Turns("mill", mill + new Int3(0, 0, 2), 300);
+
         for (int i = 0; i < Math.Max(Skip, 1) * 60; i++) StepWorks();
         if (OS.GetCmdlineUserArgs().Contains("--ail"))
         {
