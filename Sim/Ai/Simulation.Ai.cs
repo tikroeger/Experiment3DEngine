@@ -54,7 +54,7 @@ public sealed partial class Simulation
     /// doors are, as they are for <paramref name="mover"/> (closed ones cost extra, locked ones need its key).
     /// </summary>
     internal Dictionary<Int3, int> WalkCosts(Int3 start, int budget, Agent mover, int maxExpanded) =>
-        TurnSearch(start, budget, null, mover.WadeBonus, mover, maxExpanded).Cost;
+        budget < 0 ? new() : TurnSearch(start, budget, null, mover.WadeBonus, mover, maxExpanded).Routes.Costs();
 
     /// <summary>
     /// As above, with everything a noise can carry. A loudness of 0 or less makes no noise.
