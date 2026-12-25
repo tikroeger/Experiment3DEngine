@@ -107,14 +107,16 @@ public static partial class SteamProps
                 {
                     b.Rod(Rust, new(sx * 0.50f, 0.5f, z), new(sx * 0.95f, 0.5f, z), 0.10f, 18);
                     b.Rod(Iron, new(sx * 0.93f, 0.5f, z), new(sx * 0.995f, 0.5f, z), 0.155f, 20);
-                    Studs(b, Steel, new(sx * 0.93f, 0.5f, z), Vector3.Right, 0.125f, 8, 0.012f);
+                    // Shut with a plate until a pipe comes, whose flange then hides it.
+                    b.Rod(Steel, new(sx * 0.985f, 0.5f, z), new(sx * 0.999f, 0.5f, z), 0.145f, 20);
+                    Studs(b, Brass, new(sx * 0.999f, 0.5f, z), Vector3.Right * sx, 0.115f, 8, 0.014f);
                 }
             // A patch, for which nobody had the right colour.
             var patch = new Basis(Vector3.Back, -0.75f);
             b.Place(ModelKit.Box(Stuff.Enamel(new(0.17f, 0.075f, 0.050f), 0.6f, 0.8f), new(0.30f, 0.03f, 0.36f), 0.012f), new(patch, new Vector3(0, y - 0.05f, 0) + patch * new Vector3(0, radius + 0.004f, 0)));
             foreach (int sx in new[] { -1, 1 }) foreach (int sz in new[] { -1, 0, 1 }) b.Place(SoftMesh.Ball(Steel, 0.014f, 0.010f, 0.014f, 6), new(patch, new Vector3(0, y - 0.05f, 0) + patch * new Vector3(sx * 0.12f, radius + 0.022f, sz * 0.14f)));
             WaterGlass(b, new(-0.20f, y + 0.10f, 0.99f), 0.26f);
-            Dial(b, new(0.16f, y + 0.12f, 0.98f), 0.13f);
+            Dial(b, new(0.16f, y + 0.12f, 0.98f), 0.13f, good: 0.43f); // old as it is: 2.3 to 3.8 of its seven bar, its safety valve blows at four
         }));
         model.With(Needle(new(0.16f, y + 0.12f, 1.01f), 0.105f), (n, s, t) => Point(n, s.Pressure + 0.004f * Mathf.Sin(t * 9)));
         model.With(Water(0.26f, new(-0.20f, y - 0.03f, 1.005f)), (n, s, t) => Level(n, s, t));

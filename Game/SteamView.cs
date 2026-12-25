@@ -112,6 +112,13 @@ public sealed partial class SteamView : Node3D
                 Go("speed", 0.75f * _sim.Networks.Reading(node, port) / rated, 1.5f);
                 if (s.Shaft is { } shaft && _pipes.AngleAt(shaft) is { } angle) signs.Turn = angle;
             }
+            else if (def.Medium == PlantKit.Steam && e.Def.Name is ("condensing_engine" or "condensing_turbine" or "surface_condenser"))
+            {
+                // The dial of an engine is made for what it needs; that of a condenser tells how far it is below the air.
+                float reads = _sim.Networks.Reading(node, port);
+                if (e.Def.Name == "surface_condenser") { if (port == 0) Go("vacuum", Mathf.Clamp(-reads / 100, 0, 1), 0.5f); }
+                else if (def.Role == NetworkPortRole.Input && def.Full > 0) Go("pressure", Mathf.Clamp(0.60f * reads / def.Full, 0, 1), 0.5f);
+            }
             else if (def.Medium == PlantKit.Heat && def.Role == NetworkPortRole.Output && m.Def?.Name == "firebox") Fire(e, s, node, dt);
         }
 
