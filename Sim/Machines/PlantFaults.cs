@@ -82,7 +82,16 @@ public static class PlantFaults
         On = PlantKit.Belts.Select(b => b.Name).ToArray(), Causes = new[] { FaultCause.Running(90), FaultCause.Slipping(5) }, Wastes = 700, Breaks = true, MendStanding = true, MendPerUnit = 400,
     };
 
-    public static readonly IReadOnlyList<FaultDef> All = new[] { DryBearing, LeakingJoint, AirLeak, Knock, ChokedGrate, Scale, Soot, SlippingBelt };
+    /// <summary>
+    /// A dynamo that gives more than four fifths of the most it can. It does so for some minutes, and that is what one sells a peak with; but its windings get hot, hum, smell, smoke, and burn through. Given less to do in
+    /// time they cool down again by themselves. Nobody can mend it otherwise.
+    /// </summary>
+    public static readonly FaultDef HotWindings = new("hot_windings")
+    {
+        On = new[] { "generator", "great_generator" }, Causes = new[] { FaultCause.Loaded(800, 4) }, Heals = 6, Breaks = true, MendStanding = true, MendPerUnit = 50,
+    };
+
+    public static readonly IReadOnlyList<FaultDef> All = new[] { DryBearing, LeakingJoint, AirLeak, Knock, ChokedGrate, Scale, Soot, SlippingBelt, HotWindings };
 
     /// <summary>What else has bearings, in a plant with a vacuum (<see cref="PlantKit.AddCondensingTo"/>) or with <see cref="LargeMachines"/>.</summary>
     private static readonly string[] MoreBearings = Pistons.Concat(new[] { "condensing_turbine", "air_pump", "flue_fan", "great_turbine", "great_generator", LargeMachines.Engine }).ToArray();

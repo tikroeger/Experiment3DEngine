@@ -9,7 +9,7 @@ using Steam;
 public partial class SteamMain
 {
     /// <summary>Marks the events a script makes, to tell them from the real mouse.</summary>
-    private const int ScriptDevice = 77;
+    private const int ScriptDevice = Scripted.Device;
 
     private bool _scripted;
     private string? _shots;
@@ -54,6 +54,7 @@ public partial class SteamMain
 
     private async Task Run()
     {
+        Scripted.Begin();
         int code = 1;
         try
         {
@@ -82,9 +83,12 @@ public partial class SteamMain
     /// <summary>Waits for something of the game, as fast as asked for.</summary>
     private async Task Until(string what, Func<bool> done, double seconds)
     {
-        long end = _sim.Tick + (long)(seconds * 60);
+        long end = _sim.Tick + (long)(seconds * 60), before = -1;
+        int still = 0;
         while (!done())
         {
+            if (_sim.Tick == before && ++still > 3600) throw new TimeoutException($"nothing moves any more while waiting for: {what}; last said: {_hud.LastSaid}");
+            if (_sim.Tick != before) (before, still) = (_sim.Tick, 0);
             if (_sim.Tick > end) throw new TimeoutException($"waited too long for: {what}; last said: {_hud.LastSaid}");
             _speed = _fast;
             await Frames(1);
@@ -127,7 +131,7 @@ public partial class SteamMain
 
     private async Task Settle()
     {
-        for (int i = 0; i < 240 && ((_camera.Focus - _camera.Target).Length() > 0.03f || Mathf.Abs(_camera.Size - _camera.SizeGoal) > 0.03f); i++) await Frames(1);
+        for (double left = 5; left > 0 && ((_camera.Focus - _camera.Target).Length() > 0.03f || Mathf.Abs(_camera.Size - _camera.SizeGoal) > 0.03f); left -= GetProcessDeltaTime()) await Frames(1);
         await Frames(3);
     }
 
@@ -153,8 +157,7 @@ public partial class SteamMain
         await Frames(12);
         if (check) Apart(name);
         if (_shots == null || DisplayServer.GetName() == "headless") return;
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng($"{_shots}/{name}.png");
+        GetViewport().Picture().SavePng($"{_shots}/{name}.png");
     }
 
     /// <summary>No panel covers another or is cut off by the edge.</summary>
@@ -199,30 +202,32 @@ public partial class SteamMain
         GD.Print($"first coin after {_sim.Tick / 60.0:0} s");
         await Until("somebody to hire", () => { KeepFire(); return _game.CanHire; }, 120);
         await Picture("04-first-customer");
+        await Press(Key.N); // at once: the card has just changed, so this does nothing
+        for (double t = Time.GetTicksMsec(); Time.GetTicksMsec() - t < 700;) await Frames(1);
         await Press(Key.N);
         Check(_game.Workers.Count == 1, "nobody was hired");
         await Until("an offer", () => { KeepFire(); return _game.Customers.Any(_game.IsOffered); }, 120);
         await Picture("05-offer");
         await ClickButton("Sign");
-        Check(_game.Customer("copper_2").Signed, "the second copper did not sign");
-        await Until("money for the engine", () => { KeepFire(); return _game.Purse.Free >= _game.CostOf(_game.Set("engine")); }, 400);
-        await ClickButton("Steam engine");
+        Check(_game.Customer("weavers").Signed, "the weavers did not sign");
+        await Until("money for the heater", () => { KeepFire(); return _game.Purse.Free >= _game.CostOf(_game.Set("heater")); }, 400);
+        await ClickButton("Exhaust heater");
         await Settle();
         await Picture("06-chalk");
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 2; i++)
         {
             Check(_marks.Top != null, "nothing is chalked on the ground");
             await Click(_camera.UnprojectPosition(_marks.Top!.Value + Vector3.Down * 0.55f));
-            await Until("the piece", () => !_game.IsWaiting(_game.Set("engine")), 20);
+            await Until("the piece", () => !_game.IsWaiting(_game.Set("heater")), 20);
             await Frames(4);
         }
-        Check(_game.IsBuilt(_game.Set("engine")), $"the engine is not whole; last said: {_hud.LastSaid}");
-        await Picture("07-engine");
+        Check(_game.IsBuilt(_game.Set("heater")), $"the heater is not whole; last said: {_hud.LastSaid}");
+        await Picture("07-heater");
         await Press(Key.F5);
         long tick = _sim.Tick;
         await Until("a while", () => _sim.Tick > tick + 600, 20);
         await Press(Key.F9);
-        Check(_sim.Tick < tick + 300 && _game.IsBuilt(_game.Set("engine")), "the save was not loaded");
+        Check(_sim.Tick < tick + 300 && _game.IsBuilt(_game.Set("heater")), "the save was not loaded");
         await Press(Key.C);
         await Picture("08-pieces");
         await Press(Key.C);
@@ -233,6 +238,34 @@ public partial class SteamMain
         await ClickButton("Next day");
         Check(_game.Day == 2 && _game.Phase == SteamPhase.Day, "the next day did not come");
         await Picture("10-morning");
+        // The new engine, by the same clicks.
+        await Press(Key.Key3);
+        bool Enough() => _game.IsOpen(_game.Set("engine")) && _game.Purse.Free >= _game.CostOf(_game.Set("engine"));
+        while (!Enough())
+        {
+            await Until("money for the engine", () => { FollowCard(); return Enough() || _pageShown; }, 700);
+            if (_pageShown) await ClickButton(_game.Done ? "One more day" : "Next day");
+            Check(_game.Day < 6, "no money for the engine in five days");
+        }
+        await ClickButton("New engine");
+        await Settle();
+        await Picture("11-engine-chalk");
+        for (int i = 0; i < _game.Set("engine").Pieces.Length; i++)
+        {
+            Check(_marks.Top != null, "nothing is chalked for the engine");
+            await Click(_camera.UnprojectPosition(_marks.Top!.Value + Vector3.Down * 0.55f));
+            await Until("the piece", () => !_game.IsWaiting(_game.Set("engine")), 20);
+            await Frames(4);
+        }
+        Check(_game.IsBuilt(_game.Set("engine")), $"the engine is not whole; last said: {_hud.LastSaid}");
+        await Until("the new engine to turn", () => { FollowCard(); return _sim.Machines.Of(_game.Find("engine_2")!)!.Node!.LastCycles > 0; }, 60);
+        await Picture("12-new-engine");
+    }
+
+    /// <summary>Does whatever the card says, but buys nothing.</summary>
+    private void FollowCard()
+    {
+        if (_sim.Tick % 240 <= 8 && _game.Phase == SteamPhase.Day && _game.Advise() is { Buys: null, Do: { } act }) act();
     }
 
     /// <summary>What a player does with the damper and the pump, through the same calls as their buttons.</summary>

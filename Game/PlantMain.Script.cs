@@ -8,7 +8,7 @@ using Sim;
 public partial class PlantMain
 {
     /// <summary>Marks the events a script makes, to tell them from the real mouse.</summary>
-    private const int ScriptDevice = 77;
+    private const int ScriptDevice = Scripted.Device;
 
     private bool _scripted;
     private int _frames, _shotFrame = 40;
@@ -67,12 +67,13 @@ public partial class PlantMain
     private void RunAutomation()
     {
         if (_shotPath == null || ++_frames != _shotFrame) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 
     private async Task Run(string play)
     {
+        Scripted.Begin();
         int code = 1;
         try
         {
@@ -154,7 +155,7 @@ public partial class PlantMain
     {
         _camera.CenterOn(place);
         if (zoom > 0) _camera.SizeGoal = zoom;
-        for (int i = 0; i < 240 && ((_camera.Focus - place).Length() > 0.03f || Mathf.Abs(_camera.Size - _camera.SizeGoal) > 0.03f); i++) await Frames(1);
+        for (double left = 5; left > 0 && ((_camera.Focus - place).Length() > 0.03f || Mathf.Abs(_camera.Size - _camera.SizeGoal) > 0.03f); left -= GetProcessDeltaTime()) await Frames(1);
         await Frames(2);
     }
 
@@ -163,8 +164,7 @@ public partial class PlantMain
         await Frames(12);
         Apart(name);
         if (_shots == null) return;
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng($"{_shots}/{name}.png");
+        GetViewport().Picture().SavePng($"{_shots}/{name}.png");
     }
 
     /// <summary>No panel covers another or is cut off by the edge.</summary>

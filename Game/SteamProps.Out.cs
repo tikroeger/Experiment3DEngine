@@ -89,7 +89,6 @@ public static partial class SteamProps
             b.Add(ModelKit.Box(Green, new(0.16f, axis - 0.06f, 0.36f), 0.03f, taper: 0.7f), new(-0.17f, (axis - 0.06f) / 2, 0));
             b.Add(ModelKit.Disc(Brass, 0.105f, 0.17f, 0.012f, 24), new(-0.17f, axis, 0), AlongX);
             Oiler(b, new(-0.17f, axis + 0.10f, 0));
-            Counter(b, new(0.26f, 1.40f, 0.50f), 0.19f, "SHAFT");
         }));
         model.With(Part("Wheel", b =>
         {
@@ -99,7 +98,10 @@ public static partial class SteamProps
             // By a key on the shaft one sees it turn in the mouth.
             b.Add(ModelKit.Box(Brass, new(0.10f, 0.03f, 0.03f), 0.005f), new(-0.05f, 0.065f, 0));
         }, new(0, axis, 0)), (n, s, _) => n.Rotation = new(s.Turn, 0, 0));
-        return model.TwoHands(new(0.26f, 1.40f, 0.50f), 0.19f).Marked(new(0.26f, 2.26f, 0.20f)).Bearing(new(-0.17f, axis, 0), 0.105f, 0.17f);
+        // Dial and sign look the way the shaft comes from, for from there one sees the outlet, whichever way it is turned.
+        var front = new SteamModel { Name = "Front", RotationDegrees = new(0, -90, 0) };
+        front.With(Part("Dial", b => Counter(b, new(0, 1.40f, 0.02f), 0.19f, "SHAFT"))).TwoHands(new(0, 1.40f, 0.02f), 0.19f).Marked(new(0, 2.26f, -0.14f));
+        return model.Also(front).Bearing(new(-0.17f, axis, 0), 0.105f, 0.17f);
     }
 
     /// <summary>

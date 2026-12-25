@@ -107,13 +107,15 @@ public sealed partial class MachineView : Node3D
         return null;
     }
 
+    /// <summary>By the name of a type: from so many things on it is drawn full. Without it, once there is no more room.</summary>
+    public Dictionary<string, int> FullAt { get; } = new();
+
     /// <summary>A cell of the shaft that a machine turns or is turned by.</summary>
     internal static Int3? ShaftOf(Simulation sim, PipeView pipes, Entity e)
     {
         Int3? shaft = null;
-        if (sim.Building.ThingOf(e) is { } thing)
-            foreach (var c in sim.Building.Connections(thing.Def.Name, e.Cell, e.Rotation))
-                if (c.Medium == PlantKit.Rotation) shaft ??= c.Kind == PlantKit.Shaft.Name && pipes.AngleAt(c.Cell) != null ? c.Cell : c.Beyond;
+        foreach (var c in sim.Building.Connections(e))
+            if (c.Medium == PlantKit.Rotation) shaft ??= c.Kind == PlantKit.Shaft.Name && pipes.AngleAt(c.Cell) != null ? c.Cell : c.Beyond;
         return shaft;
     }
 
@@ -145,7 +147,7 @@ public sealed partial class MachineView : Node3D
     {
         p.Wrecked = m.Broken;
         if (SteamView.IsBelt(m) && SteamView.ModelIn(p.Whole) != null) return;
-        if (m.Def?.Vessel == "boiler")
+        if (m.Def?.Vessel == "boiler") // the only one there is a torn model of
         {
             // Torn open, not pressed: the whole one is hidden and there again once it is mended.
             foreach (var part in p.Whole.GetChildren().OfType<Node3D>()) part.Visible = !m.Broken;
@@ -190,7 +192,7 @@ public sealed partial class MachineView : Node3D
             all += count;
             if (count > most) (most, what) = (count, good);
         }
-        int room = Math.Max(1, m.Def?.Slots ?? 1) * Math.Max(1, what == "" ? 100 : _sim.World.EntityDefs[what].Stack);
+        int room = FullAt.TryGetValue(e.Def.Name, out int enough) ? enough : Math.Max(1, m.Def?.Slots ?? 1) * Math.Max(1, what == "" ? 100 : _sim.World.EntityDefs[what].Stack);
         // A few things are to be seen as well.
         float full = all == 0 ? 0 : 0.15f + 0.85f * Mathf.Clamp(all / (float)room, 0, 1);
         if (Mathf.Abs(full - p.Filled) < 0.005f && p.Heap == what) return;
@@ -265,7 +267,7 @@ public sealed partial class MachineView : Node3D
         {
             bool large = m.Def?.Vessel != null || e.Size.X > 1;
             p.NextPuff = _time + (large ? 0.16 : 0.35);
-            bool black = m.Def?.Vessel == "boiler";
+            bool black = PlantSite.IsBoiler(_sim, m.Def);
             _puffs.Add(At(0, 0.6f, 0), black ? new Color(0.10f, 0.09f, 0.09f, 0.7f) : Smoke, large ? 1.0f : 0.5f, black ? 4.5f : large ? 3.0f : 1.3f, black ? 4.0f : large ? 3.2f : 2.2f);
             return;
         }

@@ -90,11 +90,11 @@ public sealed partial class SteamView : Node3D
         s.Shaft = MachineView.ShaftOf(_sim, _pipes, e);
         if (IsBelt(m))
         {
-            var ends = _sim.Building.Connections(e.Def.Name, e.Cell, e.Rotation).Where(c => c.Medium == PlantKit.Rotation).Select(c => c.Beyond).ToArray();
+            var ends = _sim.Building.Connections(e).Where(c => c.Medium == PlantKit.Rotation).Select(c => c.Beyond).ToArray();
             if (ends.Length == 2) (s.Drive, s.Shaft) = (ends[0], ends[1]);
         }
         s.Before = e.Def.Name == "surface_condenser" && _sim.Networks.Catalog.TryKindId(PlantKit.ExhaustPipe.Name, out ushort wide)
-            ? _sim.Building.Connections(e.Def.Name, e.Cell, e.Rotation).Select(c => (Int3?)c.Beyond).FirstOrDefault(c => _sim.Networks.NetworkAt(c!.Value, wide) >= 0) : null;
+            ? _sim.Building.Connections(e).Select(c => (Int3?)c.Beyond).FirstOrDefault(c => _sim.Networks.NetworkAt(c!.Value, wide) >= 0) : null;
         if (e.Def.Name == "exhaust_head") s.Engine = Behind(e.Cell);
         foreach (var fault in _sim.Machines.Faults.Defs) s.Signs[fault.Name] = _sim.Machines.Faults.Value(m, fault.Name) / 1000f;
     }

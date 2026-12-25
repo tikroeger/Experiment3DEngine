@@ -1479,7 +1479,7 @@ The `fast_engine` is no thriftier than a slide engine, but there in three second
 
 ### What goes wrong: faults
 
-A fault is data (`FaultDef`), added with `sim.Machines.Faults.Add`; `PlantFaults` has eight ready-made, and a game that adds none has none of it. It grows from 0 to 1000 on one machine and is told in stages: **heard** (200), **seen** (500), **broken** (1000).
+A fault is data (`FaultDef`), added with `sim.Machines.Faults.Add`; `PlantFaults` has nine ready-made, and a game that adds none has none of it. It grows from 0 to 1000 on one machine and is told in stages: **heard** (200), **seen** (500), **broken** (1000).
 
 Beside slowing a machine (`Slows`), braking its shaft (`Drags`) and leaking (`Leaks`), a fault can waste what an engine makes of its steam, a fire of its coal or an economiser of the smoke (`Wastes`), and hold back the air at a grate (`Chokes`). Both work through the physics, so the signs are real ones. The four that go with the later machines, each with another way to be found and put right:
 
@@ -1491,6 +1491,8 @@ Beside slowing a machine (`Slows`), braking its shaft (`Drags`) and leaking (`Le
 | `scale` | fired boilers | 300 minutes | no sound: more coal, a hotter flue; at worst half the heat is lost | fire out and the boiler below 60 °C |
 
 A fifth, `slipping_belt`, is that of the belts: 90 minutes of running stretch one, 5 minutes of slipping burn it, and then it flies off.
+
+`hot_windings` is that of a dynamo: beyond four fifths of the most it can give (`FaultCause.Loaded`) it gets hot, and burns out after some four minutes at the most. A fault that `Heals` goes away by itself while no cause acts. So one may sell a peak beyond what the machine is made for, if one listens and takes the load off in time.
 
 `MendBelow` on a port for heat is a temperature. So scale is what a second boiler is for.
 
@@ -2028,15 +2030,19 @@ A load slows down by up to 45 %. There are three bags of sand, just enough for t
 
 ## 37. The steam game (Banked Fires)
 
-What it is meant to be, with its levels and numbers, stands in `docs/steam-game.md`; what the steam plants of the time were like in `docs/steam-1870-1930.md`. Here is only how it is built. So far: level 1, without faults and sound. The machines are the models of `SteamProps`, moved by `SteamView`.
+What it is meant to be, with its levels and numbers, stands in `docs/steam-game.md`; what the steam plants of the time were like in `docs/steam-1870-1930.md`. Here is only how it is built. So far: level 1, "The yard", which sells the turning of a shaft and nothing else. The machines are the models of `SteamProps`, moved by `SteamView`.
 
-**What is where.** `Steam/` holds the rules, without Godot: `SteamLevel` a level as data, `SteamDefs` the machines the engine's kit does not have, `Customer` and `Purse`, `SteamGame` the day, `.Sets` what is bought as a whole, `.Actions` what a player does beside building, `.Advice` what is worth doing next, `SteamBot` the automatic players and what they buy. `Levels/steam-washhouse.json` has customers, hours, prices and locks, `Levels/steam-washhouse.level` the map. The sandbox `plant.tscn` is a thing of its own and shares only the engine.
+**What is where.** `Steam/` holds the rules, without Godot: `SteamLevel` a level as data, `SteamDefs` the machines the engine's kit does not have, `Customer` and `Purse`, `SteamGame` the day, `.Sets` what is bought as a whole, `.Actions` what a player does beside building, `.Care` faults and who sees to them, `Rush` who asks for more at short notice, `.Advice` what is worth doing next, `SteamBot` the automatic players and what they buy. `Levels/steam-yard.json` has customers, hours, prices and locks, `Levels/steam-yard.level` the map. The sandbox `plant.tscn` is a thing of its own and shares only the engine.
 
 **A customer is a machine** with one input, whose opening is what they want at this hour. Every step of the networks what they got is counted, every second it is reckoned: from half on it is paid by amount, from 95 % on they are content. Money is counted in hundredths of a crown; `Purse` is the `IBuildFunds` of the builder, so buying, refund and undo need no rule of their own.
 
-**Time.** The scenario clock runs 120 times as fast as play. On the first morning it stands still until the first steam arrives. The night is jumped (`JumpTo`): the fires are taken to be kept in, and that is paid for.
+**Time.** The scenario clock runs 120 times as fast as play. On the first morning it stands still until the shaft first turns. The night is jumped (`JumpTo`): the fires are taken to be kept in, and that is paid for.
 
 **Decided.** A pump that runs on the steam of the boiler it feeds has to be weaker than the fire, or its cold water kills the steam that drives it, and boiler and pump go dry in waves; and it has to go on working at a lower pressure than the customers do, or they drink the boiler empty. The heater gets the strokes of the engine under it from the game (`SteamGame.WarmFeed`), since an exhaust that goes into the open is gone before anything can take it.
+
+**Engines have many small strokes** (old 14 a step of one unit each, new 6 of three): with a few big ones an engine stands still for every step in which the pressure does not give a whole stroke, and never comes near its full work below full pressure. The new engine makes five units of power of three of steam.
+
+**Faults** are the engine's (`MachineFaults`); the level's rules only say on what they grow. `SteamMain.IsPlain` writes a sound on the screen no earlier than the game speaks of it, though it can be heard a little before.
 
 **Sets.** What is only of use together is bought together: the level says which pieces and where (`sets`), the screen chalks the places on the ground, and a click on what glows builds the next one. So no purchase is useless and none can be put wrong; single pieces (C) are for whoever wants to build otherwise. If somebody stands in the way the piece follows once they have stepped aside.
 
@@ -2044,7 +2050,7 @@ What it is meant to be, with its levels and numbers, stands in `docs/steam-game.
 
 **The screen** (`Game/Steam*.cs`, `UiStyle.Steam`). Fast time falls back to normal for every piece of news that is not the player's own doing, good or bad: if it did so only for trouble it would give trouble away. The machine that was clicked is set with buttons for a quarter, a half and so on; taking a wheel switches its regulator off. `SteamJournal` writes what happened when to `user://steam-journal.txt`: advice, acts, refused clicks, news, speed, pages.
 
-**Scripted runs.** `-- --play=clicks [--shots=folder] [--fast=n]` plays the first day by mouse and keys, with a purchase, a save and a load in it, and ends with 0 if all went well; `--bot=greedy|thrifty|cautious [--fast=n]` lets a bot play to watch.
+**Scripted runs.** `-- --play=clicks [--shots=folder] [--fast=n]` plays by mouse and keys until the new engine runs, with a save and a load in it, and ends with 0 if all went well; `--bot=greedy|thrifty|cautious [--fast=n]` lets a bot play to watch.
 
 ## 38. Machines one can hear
 
@@ -2056,7 +2062,7 @@ What a machine sounds like tells the player how it is, before any gauge does. So
 - **Who is heard** is decided by `SoundHall`: the ear is at the point the camera looks at, loudness falls with distance and with zooming out, the side follows the screen. There are 20 players for loops and 20 for beats; what warns goes before what hums, then the louder before the softer. `Focus` puts an ear to one machine: it comes forward, the others go down to a third. While the game waits it is silent.
 - **Danger comes first.** What warns is never turned down, neither by an ear to another machine nor by fast time. A voice can make all that is well step back (`"hushes"`): a boiler near its limit does, because that is the one thing nobody may miss. An ear to a machine lasts ten seconds, then all are as loud as before.
 - **Captions.** `SoundHall.Warnings` lists everything that warns and is within hearing now, with its machine, condition, strength, loudness and side, whether there are sound files or not. The words for it are the `conditions` in `voices.json`.
-- **A real plant** speaks through `PlantVoices`: it goes over the machines of a simulation in every frame, gives each its voice by the name of its type (`VoiceOf`), and takes it away when the machine goes. The rhythm of an engine is that of the wheel one sees (`Drawn`). A condition it does not know by itself is asked of `MachineFaults` by its name, so a new fault needs a line in `voices.json` and no code. In the sandbox, whoever clicks a machine puts an ear to it.
+- **A real plant** speaks through `PlantVoices`: it goes over the machines of a simulation in every frame, gives each its voice by the name of its type (`VoiceOf`), and takes it away when the machine goes. The rhythm of an engine is that of the wheel one sees (`Drawn`). A condition it does not know by itself is asked of `MachineFaults` by its name, so a new fault needs a line in `voices.json` and no code. In the sandbox, whoever clicks a machine puts an ear to it. A boiler with its fire inside speaks with two voices. A fire on a flue sounds `starved` or roars with `too_much_air` by the air it really gets.
 - **Godot** comes in only with `SoundStage` (players, files) and `SoundBuses` (Machines, Alarms, Ambience, Interface, Music into Master, made in code). `SoundStage.AddTo(scene, camera)`, `Add(voice, machine, place)`, `Hall.Paused`, `Hall.Fast`, and it ends with the scene. Runs by script are silent unless given `--sound`. Players without a place are used, because Godot starts those with one only at the next physics step, which would make a beat limp; so the side is one of seven buses.
 - **The files** (`Game/sounds/*.ogg`) are not in the repository, as the terms they were made under do not allow that. Without them everything runs and is silent.
-- **The listening room** (`listen.tscn`, from the start screen) is a test of the voices: eight machines to judge by ear, and a page with a slider for every value in `voices.json`. `-- --play=mix --sound --out=folder` with `--audio-driver Dummy --headless` records all of them to be measured.
+- **The listening room** (`listen.tscn`, from the start screen) teaches the voices and tests them. **Learn** has a page for every healthy machine and every fault, with four strengths to switch between while it runs, the fault by itself, half speed, and a dial of one turn on which every sound lights up when it comes. **Practise** tells the answer at once and lets one compare; **Test** is eight machines to judge by ear, faint faults too. "Try freely" has a slider for every value in `voices.json`. Without the lessons a first listener had 0 of 8 right, and 5 of 8 on the second go: sounds that carry information have to be taught, in the games as well. `-- --play=mix --sound --out=folder` with `--audio-driver Dummy --headless` records all of them to be measured.

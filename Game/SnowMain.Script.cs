@@ -12,7 +12,7 @@ using SnowDay;
 public partial class SnowMain
 {
     /// <summary>Marks the events a script makes, to tell them from the real mouse.</summary>
-    private const int ScriptDevice = 77;
+    private const int ScriptDevice = Scripted.Device;
     /// <summary>The frame in which `--click` does.</summary>
     private const int ClickFrame = 10;
 
@@ -101,7 +101,7 @@ public partial class SnowMain
         if (_shotPath == null || ++_frames != _shotFrame) return;
         GD.Print($"day {_game.Day} {SnowDayGame.FormatClock(_game.Clock)} phase {_game.Phase} dad {_game.Dad.Cell} energy {_game.Energy:0} money {_game.Money}");
         if (_click != null) GD.Print($"clicked {_pointer.Hit?.Cell}: moving {_game.Dad.Moving}, shovelling {_game.Dad.ShovelTarget}, \"{_said}\"");
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 
@@ -109,6 +109,7 @@ public partial class SnowMain
 
     private async Task Run(string play)
     {
+        Scripted.Begin();
         int code = 1;
         try
         {
@@ -205,8 +206,7 @@ public partial class SnowMain
         if (_shots == null) return;
         Directory.CreateDirectory(_shots);
         await Frames(12);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"snow-{name}.png"));
+        GetViewport().Picture().SavePng(Path.Combine(_shots, $"snow-{name}.png"));
     }
 
     // ---- a whole day ----

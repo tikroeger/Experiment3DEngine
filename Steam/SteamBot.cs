@@ -3,7 +3,7 @@ using Sim;
 namespace Steam;
 
 /// <summary>
-/// Somebody who plays the wash-house after a plan, only by what a player can do too. The plans differ in what they buy, whom they sign and how well they look after the fire,
+/// Somebody who plays the yard after a plan, only by what a player can do too. The plans differ in what they buy, whom they sign and how well they look after the fire,
 /// so that a test can tell whether there is more than one way through the level.
 /// </summary>
 public sealed class SteamBot(SteamBot.Plan plan)
@@ -13,16 +13,17 @@ public sealed class SteamBot(SteamBot.Plan plan)
     /// <param name="Every">It looks at the gauges every so many seconds; 0: never.</param>
     /// <param name="Hires">It lets somebody else do the shovelling.</param>
     /// <param name="Forgets">On the first day, after so many seconds, it goes away until the next morning and leaves the fire to burn out.</param>
+    /// <param name="Waits">It signs nobody for whom the works have no power yet.</param>
     /// <param name="LastDay">After this day it does nothing any more but turn the page.</param>
-    public sealed record Plan(string Name, string[] Signs, string[] Buys, int Every = 4, bool Hires = true, int LastDay = int.MaxValue, int Forgets = 0);
+    public sealed record Plan(string Name, string[] Signs, string[] Buys, int Every = 4, bool Hires = true, int LastDay = int.MaxValue, int Forgets = 0, bool Waits = false);
 
     public static readonly Plan
-        Greedy = new("greedy", ["copper_2", "mangles", "baths"], ["engine", "boiler", "regulators"]),
-        Thrifty = new("thrifty", ["copper_2", "mangles"], ["engine", "heater", "regulators"]),
-        Cautious = new("cautious", ["copper_2", "mangles", "baths"], ["regulators", "engine", "boiler"]),
-        Careless = new("careless", ["copper_2", "mangles", "baths"], ["engine", "boiler", "regulators"], Every: 25, Hires: false),
-        Forgetful = new("forgetful", ["copper_2", "mangles"], ["engine", "heater", "regulators"], Hires: false, Forgets: 200),
-        Idle = new("idle", ["copper_2"], [], LastDay: 1);
+        Greedy = new("greedy", ["weavers", "printers", "fair"], ["boiler", "engine", "regulators"]),
+        Thrifty = new("thrifty", ["weavers", "printers"], ["heater", "engine", "regulators"]),
+        Cautious = new("cautious", ["weavers", "printers", "fair"], ["regulators", "boiler", "engine"], Waits: true),
+        Careless = new("careless", ["weavers", "printers", "fair"], ["boiler", "engine", "regulators"], Every: 25, Hires: false),
+        Forgetful = new("forgetful", ["weavers", "printers"], ["heater", "regulators"], Hires: false, Forgets: 200),
+        Idle = new("idle", ["weavers"], [], LastDay: 1);
 
     private int _bought;
     private long _second = -1;
@@ -48,8 +49,7 @@ public sealed class SteamBot(SteamBot.Plan plan)
         foreach (string name in plan.Signs)
         {
             var c = game.Customer(name);
-            // Nobody signs the mangles without an engine to turn them.
-            if (game.IsOffered(c) && (c.Def.Sold != "power" || game.Of(SteamDefs.SmallEngine).Any())) game.Accept(c);
+            if (game.IsOffered(c) && (!plan.Waits || game.Peak(c) <= game.Makes)) game.Accept(c);
         }
         if (_bought < plan.Buys.Length && (game.IsBuilt(game.Set(plan.Buys[_bought])) || Buy(game, game.Set(plan.Buys[_bought])))) _bought++;
     }
@@ -63,9 +63,27 @@ public sealed class SteamBot(SteamBot.Plan plan)
             if (game.Workers.Count == 0) game.Stoke(fire.Entity!);
             if (game.HolderOf(fire) == null) game.SetOpening(fire.Entity!, Math.Clamp((340 - pressure) * 10, 0, 1000));
         }
-        if (pressure > 120 && game.Find("main") is { } main) game.SetOpening(main, 1000);
+        MindTheJoint(game, pressure);
+        if (game.RushIs == RushState.Asked) game.AnswerRush(pressure > 200);
+        foreach (var (thing, fault) in game.Ails().Where(a => a.Fault.Name == SteamGame.Bearing).ToList()) game.Care(thing, fault.Name);
+        // A better engine does it all with less steam.
+        foreach (var old in game.Of(SteamDefs.SmallEngine).ToList())
+            if (game.Of(SteamDefs.NewEngine).Any(m => !m.Broken && m.Node!.LastCycles > 0)) game.SetOpening(old.Entity!, 0);
         if (game.Find("pump") is { } pump && game.HolderOf(game.Sim.Machines.Of(pump)!) == null) game.SetOpening(pump, Math.Clamp((680 - level) * 5, 50, 1000));
         if (game.Find("cock") is { } cock) game.SetOpening(cock, level < 350 && pressure < 100 ? 1000 : 0);
+    }
+
+    /// <summary>The main valve is open, but for a leak it is shut in a quiet hour, or when it gets bad; and then it is opened slowly.</summary>
+    private static void MindTheJoint(SteamGame game, int pressure)
+    {
+        if (game.Find("main") is not { } main) return;
+        int leaks = game.Sim.Machines.Faults.Value(main, SteamGame.Joint);
+        if (leaks >= 200 && (game.Quiet || leaks > 800))
+        {
+            game.SetOpening(main, 0);
+            game.Care(main, SteamGame.Joint);
+        }
+        else if (pressure > 120 && !game.InCare(main)) game.SetOpening(main, game.Cured(SteamGame.Joint) > 0 && game.Sim.Machines.Faults.Warmth(main) < 1000 ? 250 : 1000);
     }
 
     /// <summary>Buys the whole of it at once, or nothing. If somebody stands in the way of a piece, that one follows later.</summary>

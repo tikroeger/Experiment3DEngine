@@ -177,7 +177,7 @@ public static class PlantKit
     }
 
     /// <summary>All machines <see cref="AddWorksTo"/> adds.</summary>
-    public static IEnumerable<NetworkNodeDef> WorksMachines => WorksBoilers.Select(b => b.Fires).Concat(WorksEngines).Append(Generator("great_generator", 400)).Append(ExhaustHead()).Concat(Belts);
+    public static IEnumerable<NetworkNodeDef> WorksMachines => WorksBoilers.Select(b => b.Fires).Concat(WorksEngines).Append(Generator("great_generator", 400)).Concat(Belts).Append(ExhaustHead());
 
     /// <summary>The open end of an exhaust pipe, up on the roof: the steam of an engine goes straight out by it into the cell above, however short the pipe is. An engine without a condenser wants one.</summary>
     public static NetworkNodeDef ExhaustHead(string name = "exhaust_head", int rate = 1000) =>

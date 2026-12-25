@@ -169,10 +169,10 @@ public sealed partial class PipeView : Node3D
         var into = new Dictionary<(Int3, ushort), NetworkSides>();
         foreach (var m in _sim.Machines.All)
         {
-            if (m.Entity is not { } e || _sim.Building.ThingOf(e) is not { } thing) continue;
-            foreach (var c in _sim.Building.Connections(thing.Def.Name, e.Cell, e.Rotation))
+            if (m.Entity is not { } e) continue;
+            foreach (var c in _sim.Building.Connections(e))
             {
-                if (c.World || !c.Joined || c.Side == NetworkSides.None || thing.Def.Name != e.Def.Name) continue;
+                if (c.World || !c.Joined || c.Side == NetworkSides.None) continue;
                 for (ushort k = 0; k < kinds.Count; k++)
                 {
                     if (nets.Catalog.RootOf(k) != k || !(kinds[k].Name == c.Kind || kinds[k].Medium == c.Medium || (c.Medium == PlantKit.Heat && kinds[k].Substance != null))) continue;
@@ -385,7 +385,7 @@ public sealed partial class PipeView : Node3D
         using var arrays = shape is PrimitiveMesh p ? p.GetMeshArrays() : shape.SurfaceGetArrays(0);
         var colors = new Color[arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array().Length];
         Array.Fill(colors, look.Color.SrgbToLinear());
-        arrays[(int)Mesh.ArrayType.Color] = colors;
+        arrays.Put(Mesh.ArrayType.Color, colors);
         var mesh = new ArrayMesh();
         mesh.AddTriangles(arrays);
         mesh.SurfaceSetMaterial(0, paint);

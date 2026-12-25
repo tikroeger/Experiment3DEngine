@@ -83,11 +83,11 @@ public static partial class SteamProps
         for (int i = 0; i < uvs.Count; i++) uvs[i] = new(uvs[i].X, uvs[i].Y / length);
         using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = points.ToArray();
-        arrays[(int)Mesh.ArrayType.Normal] = normals.ToArray();
-        arrays[(int)Mesh.ArrayType.TexUV] = uvs.ToArray();
-        arrays[(int)Mesh.ArrayType.TexUV2] = free2.ToArray();
-        arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
+        arrays.Put(Mesh.ArrayType.Vertex, points.ToArray());
+        arrays.Put(Mesh.ArrayType.Normal, normals.ToArray());
+        arrays.Put(Mesh.ArrayType.TexUV, uvs.ToArray());
+        arrays.Put(Mesh.ArrayType.TexUV2, free2.ToArray());
+        arrays.Put(Mesh.ArrayType.Index, indices.ToArray());
         var mesh = new ArrayMesh();
         mesh.AddTriangles(arrays);
         var paint = new ShaderMaterial { Shader = _beltCode ??= new Shader { Code = BeltShader } };

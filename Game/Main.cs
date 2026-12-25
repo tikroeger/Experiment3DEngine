@@ -180,7 +180,7 @@ public partial class Main : Node3D
         if (_shotPath != null && ++_frames == _shotFrame)
         {
             foreach (var a in _sim.Agents) GD.Print($"{a.Name} at {a.Cell} moving={a.Moving}");
-            GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+            GetViewport().Picture().SavePng(_shotPath);
             GetTree().Quit();
         }
     }

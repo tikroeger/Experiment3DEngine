@@ -31,6 +31,8 @@ public enum FaultCauseKind : byte
     ColdStart,
     /// <summary>A belt slips; in proportion to how much (<see cref="NetworkNode.Slips"/>).</summary>
     Slipping,
+    /// <summary>More is asked of the machine than <see cref="FaultCause.At"/> of the most it can do (<see cref="NetworkNode.Satisfied"/>).</summary>
+    Loaded,
 }
 
 /// <summary>
@@ -56,6 +58,7 @@ public sealed record FaultCause(FaultCauseKind Kind, double Minutes)
     public static FaultCause Standing(double minutes) => new(FaultCauseKind.Standing, minutes);
     public static FaultCause Always(double minutes) => new(FaultCauseKind.Always, minutes);
     public static FaultCause RunningEmpty(double minutes) => new(FaultCauseKind.RunningEmpty, minutes);
+    public static FaultCause Loaded(int at, double minutes) => new(FaultCauseKind.Loaded, minutes) { At = at, Full = 1000 };
     public static FaultCause Slipping(double minutes) => new(FaultCauseKind.Slipping, minutes);
     public static FaultCause Reading(NetworkQuantity quantity, int port, int at, int full, double minutes) => new(FaultCauseKind.Reading, minutes) { Quantity = quantity, Port = port, At = at, Full = full };
     public static FaultCause ColdStart(int port, int at, double minutes, int warms = 20) => new(FaultCauseKind.ColdStart, minutes) { Port = port, At = at, Full = 1000, Warms = warms };
@@ -91,6 +94,9 @@ public sealed record FaultDef(string Name)
     public int LeakPort { get; init; }
     /// <summary>At 1000 the machine is broken and stands still until it is repaired (<see cref="JobNames.Repair"/>), which does away with the fault too. Otherwise it goes on as badly as that.</summary>
     public bool Breaks { get; init; }
+
+    /// <summary>Minutes in which it goes away by itself from the worst to nothing, while no cause acts: what is hot cools down. 0: it stays until somebody mends it. What is broken stays broken.</summary>
+    public double Heals { get; init; }
 
     // ---- mending ----
 

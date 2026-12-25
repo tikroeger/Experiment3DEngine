@@ -263,7 +263,7 @@ public sealed partial class SteamSheet : Node3D
         if (_works != null) ShowWorks(delta);
         if (_measures) Measure();
         if (_shot == null || ++_frames < _shotAt) return;
-        var picture = GetViewport().GetTexture().GetImage();
+        var picture = GetViewport().Picture();
         // On a busy machine the graphics card is not ready for a second or so after the start, and all is black until then.
         var small = (Image)picture.Duplicate();
         small.Resize(16, 9, Image.Interpolation.Nearest);
@@ -311,6 +311,7 @@ public sealed partial class SteamSheet : Node3D
         var args = OS.GetCmdlineUserArgs().Select(a => a.Split('=', 2)).ToDictionary(p => p[0], p => p.Length > 1 ? p[1] : "");
         float Number(string text) => float.Parse(text, CultureInfo.InvariantCulture);
         _shot = args.GetValueOrDefault("--shot");
+        if (_shot != null) Scripted.Begin();
         _measures = args.ContainsKey("--measure");
         if (_plain = args.ContainsKey("--plain")) Light();
         _panel.Visible = _shot == null || args.ContainsKey("--words");

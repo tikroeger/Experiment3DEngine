@@ -229,4 +229,29 @@ public class PlantBuildTests
         Assert.Equal(InteractResult.Done, sim.Interact(agent, fire, PlantHands.OpenLess));
         Assert.Equal(750, sim.Machines.Of(fire)!.Node!.Opening);
     }
+
+    /// <summary>A game sets machines on its map that it does not sell. They are joined to pipes and shafts like any other, and whoever draws them has to know where.</summary>
+    [Theory]
+    [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)]
+    public void What_nobody_can_build_has_connections_too(int rotation)
+    {
+        var (sold, given) = (Yard(), new Simulation(PlantWorld.Hall()));
+        PlantMachines.AddTo(sold);
+        PlantMachines.AddTo(given, ash: null, build: _ => null);
+        var at = new Int3(6, 1, 6);
+        foreach (string name in new[] { "generator", "steam_valve" })
+        {
+            var e = given.Entities.Spawn(name, at, rotation)!;
+            Assert.Null(given.Building.ThingOf(e));
+            Assert.Empty(given.Building.Connections(name, at, rotation));
+            var ends = given.Building.Connections(e);
+            Assert.NotEmpty(ends);
+            Assert.Equal(sold.Building.Connections(name, at, rotation), ends);
+            Assert.All(ends, c => Assert.False(c.Joined));
+            var end = ends.First(c => !c.World);
+            given.Networks.AddSegment(end.Beyond, given.Networks.Catalog.KindId(name == "generator" ? PlantKit.Shaft.Name : PlantKit.SteamPipe.Name));
+            Assert.True(given.Building.Connections(e).First(c => c.Beyond == end.Beyond).Joined);
+            given.Entities.Remove(e);
+        }
+    }
 }

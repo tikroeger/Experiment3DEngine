@@ -145,7 +145,28 @@ public partial class PropGallery : Node3D
             new("gold bar", 0.5f, 0.4f, () => TombProps.GoldBar()),
             new("amulet", 0.4f, 0.4f, () => TombProps.Amulet()),
         }),
+        ("Climbing", Enum.GetValues<ClimbStuff>().SelectMany(stuff => new Exhibit[]
+        {
+            new($"{stuff} ladder", 1, 0.8f, () => Climbing(stuff, new("ladder") { FaceMounted = true, Climb = ClimbRules.Ladder }, new(0, 1, 0)), 0),
+            new($"{stuff} stairs", 1, 2, () => Climbing(stuff, new("stairs") { Climb = ClimbRules.SteepStairs }, new(0, 1, -1), 2)),
+            new($"{stuff} railing", 2, 0.4f, () => Climbing(stuff, new("railing") { FaceMounted = true, BlocksMovement = true, ReachOver = true }, new(1, 0, 0), 2)),
+            new($"{stuff} hatch", 1, 1, () => Climbing(stuff, new("hatch") { FaceMounted = true, Openable = true, Carries = true }, default, 1)),
+            new($"{stuff} free ladder", 1, 0.8f, () => Climbing(stuff, new("free ladder") { Climb = ClimbRules.Ladder }, new(0, 1, 0), 2)),
+        }).ToArray()),
     };
+
+    /// <summary>Some pieces of a thing one climbs, each one step on from the last, as cells lie in a world.</summary>
+    private static Node3D Climbing(ClimbStuff stuff, EntityDef def, Vector3 step, int pieces = 2)
+    {
+        var root = new Node3D();
+        for (int i = 0; i < pieces; i++)
+        {
+            var piece = ClimbModels.For(def, stuff).Build(new(def, Vector3.One, 1, Furnishing.Cosy, null, false, 0));
+            piece.Position = step * i + (def.ReachOver ? new(-0.5f, 0, 0) : def.Climb is { Slopes: true } ? new(0, 0, 0.5f) : default);
+            root.AddChild(piece);
+        }
+        return root;
+    }
 
     /// <summary>The types with models that move, with their footprints; the last set.</summary>
     private static readonly EntityDef[] Usable =
@@ -202,7 +223,7 @@ public partial class PropGallery : Node3D
             OpenAll();
         }
         if (_frames != (_toggle ? 250 : 20)) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 
@@ -347,6 +368,7 @@ public partial class PropGallery : Node3D
         }
         foreach (var lid in _stage.FindChildren("Lid", owned: false).OfType<Node3D>())
         {
+            if (lid.GetParent().Name.ToString().StartsWith("Hatch")) lid.Rotation = new(0, 0, _open ? 2 : 0);
             if (lid.GetParent().Name == "DisplayCase") MuseumProps.OpenDisplayCase(lid, _open ? 1 : 0);
             else if (lid.GetParent().Name == "Sarcophagus") MuseumProps.OpenSarcophagus(lid, _open ? 1 : 0);
             else if (lid.GetParent().Name == "GrandPiano") OperaProps.OpenPiano(lid, _open ? 1 : 0);
