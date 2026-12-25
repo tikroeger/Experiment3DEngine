@@ -108,11 +108,12 @@ public class CoplanarFillTests
             var w = Cellar(fill, amount);
             for (int z = 0; z < 16; z++) for (int x = edge; x < 32; x++) Cover(w, "floor", x, 2, z);
 
-            var open = Edge(ChunkMesher.BuildFill(w, new(0, 0, 0)), edge, left: true);
-            var under = Edge(ChunkMesher.BuildFill(w, new(edge >> 4, 0, 0)), edge, left: false);
+            // In small faces, which have a point every 25 cm; that large ones are the same surface is tested elsewhere.
+            var open = Edge(ChunkMesher.BuildFillInSmallFaces(w, new(0, 0, 0), Cutaway.None), edge, left: true);
+            var under = Edge(ChunkMesher.BuildFillInSmallFaces(w, new(edge >> 4, 0, 0), Cutaway.None), edge, left: false);
             Assert.Equal(4 * 16 + 1, open.Count);
             Assert.Equal(open, under);
-            Assert.Equal(open, Edge(ChunkMesher.BuildFill(bare, new(0, 0, 0)), edge, left: true));
+            Assert.Equal(open, Edge(ChunkMesher.BuildFillInSmallFaces(bare, new(0, 0, 0), Cutaway.None), edge, left: true));
             AssertNoneInTheFloor(w, Int3.Zero, Cutaway.None);
             AssertNoneInTheFloor(w, new(1, 0, 0), Cutaway.None);
         }

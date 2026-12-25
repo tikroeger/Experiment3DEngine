@@ -1,3 +1,6 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+
 namespace Sim;
 
 /// <summary>
@@ -19,6 +22,25 @@ public sealed class MeshData
         Normals.Clear();
         Colors.Clear();
         Indices.Clear();
+    }
+
+    /// <summary>A number that is the same for equal meshes and, as good as always, another one for any other.</summary>
+    public ulong Fingerprint()
+    {
+        ulong print = 14695981039346656037;
+        Mix(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(Positions)));
+        Mix(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(Normals)));
+        Mix(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(Colors)));
+        Mix(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(Indices)));
+        return print;
+
+        void Mix(ReadOnlySpan<byte> bytes)
+        {
+            print = (print ^ (ulong)bytes.Length) * 1099511628211;
+            var whole = MemoryMarshal.Cast<byte, ulong>(bytes);
+            foreach (ulong part in whole) print = BitOperations.RotateLeft((print ^ part) * 0x9E3779B97F4A7C15, 29);
+            foreach (byte b in bytes[(whole.Length * 8)..]) print = (print ^ b) * 1099511628211;
+        }
     }
 
     public int VertexCount => Positions.Count / 3;

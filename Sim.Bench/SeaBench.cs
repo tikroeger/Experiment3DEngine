@@ -48,14 +48,17 @@ internal static class SeaBench
         using var tracker = new MeshTracker(world);
         tracker.Take();
         var times = new List<double>();
+        double telling = 0;
         int chunks = 0, empty = 0, vertices = 0;
         long bytes = 0;
         const int moves = 60;
         var mesh = new MeshData();
         for (int move = -20; move < moves; move++)
         {
+            long told = Stopwatch.GetTimestamp();
             Fill(level, 40 + (move + 20) * 2);
             var changed = tracker.Take();
+            if (move >= 0) telling += Stopwatch.GetElapsedTime(told).TotalMilliseconds;
             long before = GC.GetAllocatedBytesForCurrentThread(), start = Stopwatch.GetTimestamp();
             int seen = 0, none = 0, count = 0;
             foreach (var (cc, kind) in changed)
@@ -73,6 +76,6 @@ internal static class SeaBench
         }
         times.Sort();
         Console.WriteLine($"{(open ? "open sea" : "shore, pier and houses"),-24} surface at {level,2}: {times[moves / 2],7:0.00} ms a move (median), best {times[0]:0.00}; "
-            + $"{(double)chunks / moves:0} chunks, {(double)empty / moves:0} of them empty, {vertices / moves} vertices, {bytes / moves / 1024} KB allocated");
+            + $"{(double)chunks / moves:0} chunks, {(double)empty / moves:0} of them empty, {vertices / moves} vertices, {bytes / moves / 1024} KB allocated; {telling / moves:0.00} ms to change the cells and find the chunks");
     }
 }
