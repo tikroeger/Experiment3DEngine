@@ -59,7 +59,7 @@ Room for a story: a customer is a load with a day curve and a mood, and nothing 
 | 7 | Turbine floor over the condenser cellar, bunkers above the grates | Coal is lifted once by a belt and then falls: bunker, grate, ash belt. A turbine is served from its floor, its condenser from below | Ash tunnel under the grates |
 | 8 | The player's own | All of it | – |
 
-Levels 2 to 8 are a plan **(t)**: ladders, gratings, crawlways and work places at a height are being built in `Sim/`.
+Levels 2 to 8 are a plan **(t)**. Ladders, steep stairs, gratings, hatches, crawlways and work places at a height can be used (`Levels/storeys.level` shows how); hoists are still to come. One may carry 10 kg on a ladder, 20 on steep stairs, 5 crawling, and a scuttle is 25 kg. So from level 2 on **the short way is for people and tools, the long one for coal, and a hoist joins the two**: where to put it is a choice with a price.
 
 **Order of building:** 1, then 3 or 2 (whichever part of the simulation is ready first), 5, 7, then 4, 6 and 8. Each is played by PLAYTESTER and by a bot before the next begins.
 
@@ -107,6 +107,7 @@ All of them take their power from one line shaft along the wall and need 150 tur
 
 - The steam columns of the old engine (12,1..4,7) and of the chalked new engine go to the far side, so that both engines can be seen; red and dark pipes stay a cell apart at the platform's corner.
 - The cells of the lamp posts stay free, also for what the player builds: 2,3,3 on the platform; 3,1,13, 18,1,13 and 18,1,9 in the yard.
+- Greed pays only by rushes: about 12 crowns a day more than thrift with three of them, nothing with one. Is that enough for the risk? PLAYTESTER is asked.
 - Open: the line shaft at three metres on the wall, with people walking beneath it. It needs a way up for the turning (a belt is one more machine in a first level) and a reason in play, not only a look: PLAYTESTER is asked.
 
 **Rushes.** Once or twice a day somebody asks for half as much again for an hour or so, for double pay, an hour before. A promise kept lifts the mood, a promise broken costs twice that; a no costs nothing. The page of the day counts only what was agreed at first.
