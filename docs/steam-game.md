@@ -61,7 +61,7 @@ Room for a story: a customer is a load with a day curve and a mood, and nothing 
 
 Levels 2 to 8 are a plan **(t)**. Ladders, steep stairs, gratings, hatches, crawlways and work places at a height can be used (`Levels/storeys.level` shows how); hoists are still to come. One may carry 10 kg on a ladder, 20 on steep stairs, 5 crawling, and a scuttle is 25 kg. So from level 2 on **the short way is for people and tools, the long one for coal, and a hoist joins the two**: where to put it is a choice with a price.
 
-**Order of building:** 1, then 3 or 2 (whichever part of the simulation is ready first), 5, 7, then 4, 6 and 8. Each is played by PLAYTESTER and by a bot before the next begins.
+**Order of building:** 1, then 2 (planned in [steam-level-2.md](steam-level-2.md)), 3, 5, 7, then 4, 6 and 8. Each is played by PLAYTESTER and by a bot before the next begins.
 
 ## 4. Money, and what unlocks what
 
