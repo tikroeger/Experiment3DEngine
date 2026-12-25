@@ -345,8 +345,8 @@ public class ScenarioReviewTests
     public void AStepAfterABigRateDoesNotWalkDayByDay()
     {
         var s = ScenarioKit.Flat(); s.Scenario.LoadJson("""{ "clock":{"dayLength":"1s","rate":2000000000}, "timers":[{"name":"d","at":"00:00","daily":true}] }""");
-        var t = System.Diagnostics.Stopwatch.StartNew(); for (int i = 0; i < 20; i++) s.Step();
-        Assert.True(t.Elapsed.TotalMilliseconds < 200, $"{t.Elapsed.TotalMilliseconds / 20:0} ms a step");
+        var t = WorkTime.StartNew(); for (int i = 0; i < 20; i++) s.Step();
+        Assert.True(t.Milliseconds < 200, $"{t.Milliseconds / 20} ms a step");
     }
     // Old events of a zone after the load in the first step: change between load and step
     [Fact]
@@ -367,8 +367,8 @@ public class ScenarioReviewTests
         byte[] b = a.World.CollectState().First(x => x.Key == Scenario.StateKey).Bytes; b[14] = 16; // ClockTicks |= 2^52
         w.AttachState(Scenario.StateKey, Scenario.StateVersion, x => x.Write(b), (r, _) => { r.ReadBytes(b.Length); return () => { }; });
         var c = Make(); try { Load(c.World, Saved(w)); } catch (InvalidDataException) { return; }
-        var t = System.Diagnostics.Stopwatch.StartNew(); c.Step();
-        Assert.True(t.Elapsed.TotalSeconds < 1, $"one step took {t.Elapsed.TotalSeconds:0.0} s");
+        var t = WorkTime.StartNew(); c.Step();
+        Assert.True(t.Seconds < 1, $"one step took {t.Seconds:0.0} s");
     }
     // A handler that loads: rules after the load.
     [Fact]
