@@ -113,8 +113,8 @@ public sealed partial class RollSim
     private readonly Simulation _sim;
     private readonly World _world;
     private readonly SortedDictionary<int, Roll> _rolls = new();
-    /// <summary>All placed things that could roll, moving or not: not saved, but found again.</summary>
-    private readonly SortedDictionary<int, Entity> _known = new();
+    /// <summary>All placed things that could roll, moving or not: not saved, but found again. In no order, so only to look things up or to fill <see cref="_look"/>; gone through for every cell that changes.</summary>
+    private readonly Dictionary<int, Entity> _known = new();
     private bool _knownStale = true;
     /// <summary>Those near which something has changed: looked at in the next step.</summary>
     private readonly SortedSet<int> _look = new();
@@ -289,7 +289,7 @@ public sealed partial class RollSim
         }
     }
 
-    private SortedDictionary<int, Entity> Known
+    private Dictionary<int, Entity> Known
     {
         get
         {
