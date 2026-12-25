@@ -265,7 +265,8 @@ public sealed partial class SteamHud : Control
         _doIt.Text = $"{advice.Act ?? "Do it for me"} (N)";
         _goal.Text = _game.Done ? "The level is done. Go on as long as you like." : $"Goal: a whole day in which {(_game.Level.Goal == _game.Customers.Count ? $"all {_game.Level.Goal}" : $"any {_game.Level.Goal}")} customers get 95 % of what they want. Today so far: {good}.";
         // It only ever grows, or the cards under it would slide away from the mouse whenever the words change.
-        if (Explains != _wasLong) (_wasLong, _tallest) = (Explains, 0);
+        // Overnight nobody has the mouse there: a new day begins with a small one.
+        if (Explains != _wasLong || _game.Day != _tallOn) (_wasLong, _tallOn, _tallest) = (Explains, _game.Day, 0);
         _tallest = Math.Max(_tallest, _advice.GetCombinedMinimumSize().Y);
         _advice.CustomMinimumSize = new(Wide, _tallest);
         _advice.ResetSize();
@@ -273,6 +274,7 @@ public sealed partial class SteamHud : Control
 
     private float _tallest;
     private bool _wasLong = true;
+    private int _tallOn;
 
     /// <summary>A customer: how they are served now, how today has been, what they think and pay.</summary>
     private sealed partial class Card : Control
@@ -338,7 +340,7 @@ public sealed partial class SteamHud : Control
             string now = waits ? "waits for the shaft" : Hud._game.RushIs == RushState.Agreed && rush != null ? $"wants more from {rush.From}" : rush != null ? $"rush until {rush.To}: gets {c.Share / 10} %"
                 : Hud._game.ComingUp(c) is var (turns, needs) ? $"the shaft turns {turns}, needs {needs}" : c.Service switch
             {
-                Service.Well => "well served", Service.Short => $"gets {c.Share / 10} %", Service.Badly => $"gets {c.Share / 10} %: too little to pay", Service.CutOff => "cut off", Service.Away => "gone for today",
+                Service.Well => c.Spins ? "threads run" : "well served", Service.Short => $"gets {c.Share / 10} %", Service.Badly => $"gets {c.Share / 10} %: too little to pay", Service.CutOff => "cut off", Service.Away => "gone for today",
                 _ => NextOpening(c),
             };
             Ui.Write(this, new(16, 46), now, Ui.Small, color);
@@ -386,12 +388,30 @@ public sealed partial class SteamHud : Control
         ["water_pipe"] = "Carries water. Click where it begins and where it ends.", ["pressure_gauge"] = "Reads the pressure of the boiler or pipe it is on.", ["water_glass"] = "Reads how full of water a boiler is.",
     };
 
+    /// <summary>The rows of the shop, what each is good for, and whether it is the one chosen.</summary>
+    private readonly List<(Control Row, string Words, bool Chosen)> _shopWords = new();
+    private RichTextLabel _shopAbout = null!;
+
+    /// <summary>Under the list stands what one of them is good for: the one under the mouse, or the one chosen, or the first. All of them at once would cover the customers' signs.</summary>
+    private void Explain()
+    {
+        if (_shopWords.Count == 0) return;
+        var mouse = GetGlobalMousePosition();
+        int at = _shopWords.FindIndex(w => w.Row.GetGlobalRect().HasPoint(mouse));
+        if (at < 0) at = Math.Max(0, _shopWords.FindIndex(w => w.Chosen));
+        string words = Ui.Tint(C.Dim, _shopWords[at].Words);
+        if (_shopAbout.Text == words) return;
+        _shopAbout.Text = words;
+        _shop.ResetSize();
+        _right.ResetSize();
+    }
+
     /// <summary>What there is to buy: whole sets with their places, or single pieces.</summary>
     /// <param name="chosen">The set whose places are on show.</param>
     /// <param name="inHand">The single piece in hand.</param>
     public void Shop(SetDef? chosen, string inHand)
     {
-        var sets = _game.Sets.Where(s => _game.IsOpen(s) && !_game.IsBuilt(s)).ToList();
+        var sets = _game.Shop.ToList();
         var things = _game.Things.Values.Where(t => _game.IsUnlocked(t.Name)).ToList();
         long free = _game.Purse.Free;
         string key = Pieces ? $"p{inHand}|{string.Join(",", things.Select(t => $"{t.Name}{free >= t.Cost}"))}"
@@ -399,17 +419,22 @@ public sealed partial class SteamHud : Control
         bool hand = !Pieces && _game.CanHireAnother;
         key += hand;
         _shop.Visible = Pieces || sets.Count > 0 || hand;
-        if (key == _shopKey) return;
+        if (key == _shopKey)
+        {
+            Explain();
+            return;
+        }
         _shopKey = key;
         Emptied(_shopRows);
+        _shopWords.Clear();
         _shopRows.AddChild(Head(Pieces ? "SINGLE PIECES, IN CROWNS" : "WHAT TO BUY, IN CROWNS"));
         if (Pieces)
         {
             foreach (var thing in things)
             {
                 var row = Entry(Cap(SteamDefs.Title(thing.Name)), $"{thing.Cost}", free >= thing.Cost, thing.Name == inHand, () => PieceChosen?.Invoke(thing.Name));
-                row.TooltipText = Abouts.GetValueOrDefault(thing.Name, "");
                 _shopRows.AddChild(row);
+                _shopWords.Add((row, Abouts.GetValueOrDefault(thing.Name, ""), thing.Name == inHand));
             }
         }
         else
@@ -417,24 +442,17 @@ public sealed partial class SteamHud : Control
             {
                 long cost = _game.CostOf(set);
                 var row = Entry(set.Title, free >= cost ? $"{cost}" : $"{Math.Max(0, Math.Floor(_game.Purse.Crowns)):0} of {cost}", free >= cost, set == chosen, () => SetChosen?.Invoke(set));
-                row.TooltipText = set.About;
                 _shopRows.AddChild(row);
-                // Words only for what is a choice now, or the list would cover the customers' signs.
-                if (set != chosen && free < cost) continue;
-                var about = Ui.RichText(Inner, Ui.Small);
-                about.Text = set == chosen ? Ui.Tint(C.Accent, "The place glows in the yard: click it there.") : Ui.Tint(C.Dim, set.About);
-                _shopRows.AddChild(about);
+                _shopWords.Add((row, set == chosen ? Ui.Tint(C.Accent, "Its place glows: click it there.") : set.About, set == chosen));
             }
         if (hand)
         {
             var row = Entry($"Take on {SteamGame.Helper}", $"{_game.Level.Wage} a day", true, false, () => HandAsked?.Invoke());
             _shopRows.AddChild(row);
-            var about = Ui.RichText(Inner, Ui.Small);
-            about.Text = Ui.Tint(C.Dim, "Sees to the yard: engines, bearings, ash. Ada stays up at the fire.");
-            _shopRows.AddChild(about);
+            _shopWords.Add((row, _game.Level.Helper, false));
         }
-        _shop.ResetSize();
-        _right.ResetSize();
+        _shopRows.AddChild(_shopAbout = Ui.RichText(Inner, Ui.Small));
+        Explain();
 
         static Label Head(string text)
         {
@@ -611,13 +629,21 @@ public sealed partial class SteamHud : Control
         _sheet.Show(title, text, width, answers);
     }
 
-    public void ShowIntro() => Page("Banked Fires",
-        "The engine yard behind the joinery is yours now: one old boiler, one old engine, a pump that wheezes, and forty crowns.\n\n"
-        + $"{Strong(C.Accent, "Sell power.")} Steam turns the engine, the engine turns the long shaft, and the shaft goes through the wall to the neighbours. They pay for the power that arrives, but only if the shaft turns fast enough.\n"
-        + $"{Strong(C.Accent, "Watch two things:")} the needle (how hard the steam presses, in bar) and the glass (how much water is in the boiler), at the bottom of the screen. Too little pressure and the shaft slows down, too much and it blows away. Never let the water run out.\n"
-        + $"{Strong(C.Accent, "Good service gets around.")} More will want to sign, and what they pay buys bigger machines.\n\n"
-        + "It is half past six. The fire was kept in overnight. Take your time: the clock starts when the shaft first turns.",
-        780, ("Begin", "play", CloseSheet));
+    /// <param name="goOn">Goes on from the save of this level; null if there is none.</param>
+    public void ShowIntro(Action? goOn = null)
+    {
+        var parts = _game.Level.Intro.Split('*'); // every second one stands between two stars
+        string text = string.Concat(parts.Select((p, i) => i % 2 == 1 ? Strong(C.Accent, p) : p));
+        (string, string, Action) begin = ("Begin", "play", CloseSheet);
+        if (goOn == null) Page(_game.Level.Name, text, 780, begin);
+        else Page(_game.Level.Name, text, 780, ("Go on from the save", "rotate-ccw", goOn), begin);
+    }
+
+    /// <summary>The first page: which works to run.</summary>
+    /// <param name="stay">Goes back to what is being played; null if nothing is.</param>
+    public void ShowWorks(Action? stay, params (string Title, string About, bool Saved, Action Do)[] works) => Page("Banked Fires",
+        "Steam, coal, and people who pay for the power that arrives." + (stay == null ? "" : " What you have not saved is lost when you begin.") + "\n\n" + string.Join("\n\n", works.Select((w, i) => $"{Strong(C.Accent, $"{i + 1}. {w.Title}")}\n{w.About}{(w.Saved ? "\n" + Ui.Tint(C.Good, "There is a save to go on from.") : "")}")),
+        700, [.. stay == null ? [] : new[] { ("Stay here", "undo-2", stay) }, .. works.Select((w, i) => ($"{i + 1}. {w.Title}", "play", w.Do))]);
 
     public void ShowHelp()
     {
@@ -634,7 +660,7 @@ public sealed partial class SteamHud : Control
             + Row("F5", "save") + Row("F9", "load")
             + "[/table]\n\n"
             + $"{Strong(C.Accent, "The damper")} of the firebox says how fast it burns. A fire is slow: act before the needle is where you want it.\n"
-            + $"{Strong(C.Accent, "At noon")} the joinery and the weaving shed shut and want nothing. The fire does not know that.\n"
+            + $"{Strong(C.Accent, "At noon")} most of them shut and want nothing. The fire does not know that.\n"
             + $"{Strong(C.Accent, "The pump")} runs on steam of the boiler. Without pressure only the filling cock brings water.\n"
             + $"{Strong(C.Accent, "Pay")} is by amount, from half of what they want on. A good day is 95 %.\n"
             + $"{Strong(C.Accent, "Listen.")} A machine sounds wrong before it looks wrong. Click it to put your ear to it.\n"
@@ -659,12 +685,12 @@ public sealed partial class SteamHud : Control
         if (_game.Purse.Cents < 0) text += "\n" + Ui.Tint(C.Warn, $"You are in debt. Coal still comes, down to {_game.Purse.Limit / 100} crowns below nothing, but nothing can be bought.") + "\n";
         if (page.Notes.Count > 0) text += $"\n{Strong(C.Accent, "What happened")}\n" + string.Join("\n", page.Notes) + "\n";
         int good = _game.Customers.Count(c => c.GoodDay);
-        text += _game.Done ? "\n" + Strong(C.Good, $"{good} customers were served well all day. The yard is won!") + "\n" : $"\nServed well all day: {good} of {_game.Level.Goal}.\n";
+        text += _game.Done ? "\n" + Strong(C.Good, $"{good} customers were served well all day. The level is won!") + "\n" : $"\nServed well all day: {good} of {_game.Level.Goal}.\n";
         text += "\n" + Strong(C.Accent, "For tomorrow: ") + _game.Question();
         Page(_game.Done ? "The works are running" : $"Day {page.Day} is over", text, 760, (_game.Done ? "One more day" : "Next day", "play", next));
     }
 
-    private static string NameOf(Entry what) => what switch { Entry.Built => "Built and mended", Entry.Refunds => "Taken down", Entry.Town => "The town", _ => what.ToString() };
+    private static string NameOf(Entry what) => what switch { Entry.Built => "Built and mended", Entry.Refunds => "Taken down", Entry.Town => "The town", Entry.Threads => "Broken threads", _ => what.ToString() };
 
     public void ShowLost(Action again, Action anew) => Page("The bailiff",
         "There is nothing left to pay the coal with, and the town does not help twice.\n\nThe day can be begun once more, as the morning found it.", 640,

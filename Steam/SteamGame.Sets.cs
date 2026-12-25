@@ -37,11 +37,23 @@ public sealed partial class SteamGame
     public bool IsBegun(SetDef set) => !IsBuilt(set) && set.Pieces.Any(p => Sim.Building.DefOf(p.Thing)!.Form != BuildForm.Pipe && Missing(p).Count < ItemsOf(p).Count);
 
     /// <summary>Can it be had, apart from the money? A drawing it needs is bought with it.</summary>
-    public bool IsOpen(SetDef set) => set.Pieces.All(p => Has(Things[p.Thing].After)) && (set.Needs ?? []).All(n => IsBuilt(Set(n))) && !Sets.Any(o => o != set && Excludes(o, set) && Stands(o));
+    public bool IsOpen(SetDef set) => set.Pieces.All(p => Has(Things[p.Thing].After)) && (set.Needs ?? []).All(n => IsBuilt(Set(n)))
+        && set.Pieces.All(p => p.Sets == null || Find(p.Sets) != null || set.Pieces.Any(o => o.Name == p.Sets)) // no regulator for what is not there
+        && !Sets.Any(o => o != set && Excludes(o, set) && Stands(o));
+
+    /// <summary>What there is to buy now. A heater warms with the exhaust of the old engine: once that one rests for good it is worth nothing, and nobody is sold it.</summary>
+    public IEnumerable<SetDef> Shop
+    {
+        get
+        {
+            bool rests = Of(SteamDefs.NewEngine).Any(m => !m.Broken) && Of(SteamDefs.SmallEngine).All(m => OpeningAsked(m.Entity!) == 0);
+            return Sets.Where(s => IsOpen(s) && !IsBuilt(s) && !(rests && s.Pieces.Any(p => p.Thing == SteamDefs.Heater)));
+        }
+    }
 
     private static bool Excludes(SetDef a, SetDef b) => (a.Instead ?? []).Contains(b.Name) || (b.Instead ?? []).Contains(a.Name);
-    /// <summary>Is its own machine there? A pipe or a shaft may have been built for something else.</summary>
-    private bool Stands(SetDef set) => set.Pieces.Any(p => p.Name != null && Missing(p).Count == 0);
+    /// <summary>Is its machine there, the first of its pieces? A pipe or a valve that was left standing is in nobody's way.</summary>
+    private bool Stands(SetDef set) => Missing(set.Pieces[0]).Count == 0;
 
     private int DrawingFor(PieceDef piece) => IsUnlocked(piece.Thing) ? 0 : Things[piece.Thing].Drawing;
     /// <summary>Crowns for all of it that is not there yet, with the drawing.</summary>

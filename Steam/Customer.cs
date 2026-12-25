@@ -39,6 +39,13 @@ public sealed class Customer(CustomerDef def, OfferDef offer)
 
     internal long Wanted, Got, Unpaid;
     internal int BadFor, MoodFor;
+    /// <summary>Seconds, up to <see cref="Steady"/>, for which the shaft has now had its full speed: then the threads run, and break if it sags.</summary>
+    public int Steadily { get; internal set; }
+    public const int Steady = 3;
+    /// <summary>How often threads broke today.</summary>
+    public int Broken { get; internal set; }
+    /// <summary>Do threads run just now that can break?</summary>
+    public bool Spins => def.Thread > 0 && Steadily >= Steady;
     /// <summary>Seconds of grace that are left.</summary>
     internal int Waits;
     internal Entity? Thing;
@@ -61,7 +68,7 @@ public sealed class Customer(CustomerDef def, OfferDef offer)
     internal void NewDay()
     {
         Away = Open = Late = false;
-        Complaints = BadFor = 0;
+        Complaints = BadFor = Steadily = Broken = 0;
         WantedToday = GotToday = CentsToday = 0;
         Share = 1000;
     }
@@ -69,13 +76,13 @@ public sealed class Customer(CustomerDef def, OfferDef offer)
     internal void Write(BinaryWriter w)
     {
         w.Write((byte)((Signed ? 1 : 0) | (CutOff ? 2 : 0) | (Away ? 4 : 0) | (Open ? 8 : 0) | (Late ? 16 : 0)));
-        foreach (int n in new[] { Complaints, Mood, Served, Share, BadFor, MoodFor, Waits }) w.Write(n);
+        foreach (int n in new[] { Complaints, Mood, Served, Share, BadFor, MoodFor, Waits, Steadily, Broken }) w.Write(n);
         foreach (long n in new[] { WantedToday, GotToday, CentsToday, Wanted, Got, Unpaid }) w.Write(n);
     }
 
-    internal static (int Flags, int[] Ints, long[] Longs) Read(BinaryReader r)
+    internal static (int Flags, int[] Ints, long[] Longs) Read(BinaryReader r, int version)
     {
-        var read = (Flags: (int)r.ReadByte(), Ints: Enumerable.Range(0, 7).Select(_ => r.ReadInt32()).ToArray(), Longs: Enumerable.Range(0, 6).Select(_ => r.ReadInt64()).ToArray());
+        var read = (Flags: (int)r.ReadByte(), Ints: Enumerable.Range(0, 9).Select(i => i < 7 || version >= 6 ? r.ReadInt32() : 0).ToArray(), Longs: Enumerable.Range(0, 6).Select(_ => r.ReadInt64()).ToArray());
         if (read.Flags > 31 || read.Ints.Any(n => n < 0) || read.Longs.Any(n => n < 0) || read.Ints[1] > 100 || read.Ints[3] > 1000) throw new InvalidDataException("The save is damaged: a customer");
         return read;
     }
@@ -83,7 +90,7 @@ public sealed class Customer(CustomerDef def, OfferDef offer)
     internal void Restore((int Flags, int[] Ints, long[] Longs) from)
     {
         (Late, Signed, CutOff, Away, Open) = ((from.Flags & 16) != 0, (from.Flags & 1) != 0, (from.Flags & 2) != 0, (from.Flags & 4) != 0, (from.Flags & 8) != 0);
-        (Complaints, Mood, Served, Share, BadFor, MoodFor, Waits) = (from.Ints[0], from.Ints[1], from.Ints[2], from.Ints[3], from.Ints[4], from.Ints[5], from.Ints[6]);
+        (Complaints, Mood, Served, Share, BadFor, MoodFor, Waits, Steadily, Broken) = (from.Ints[0], from.Ints[1], from.Ints[2], from.Ints[3], from.Ints[4], from.Ints[5], from.Ints[6], from.Ints[7], from.Ints[8]);
         (WantedToday, GotToday, CentsToday, Wanted, Got, Unpaid) = (from.Longs[0], from.Longs[1], from.Longs[2], from.Longs[3], from.Longs[4], from.Longs[5]);
     }
 }

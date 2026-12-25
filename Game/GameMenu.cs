@@ -15,7 +15,7 @@ public sealed record GameEntry(string Scene, string Title, string About, UiStyle
         new GameEntry("haunt", "Notice to Quit", "Clear out an old house in one night. Somebody still lives there.", UiStyle.Haunt),
         new GameEntry("traps", "The Temple of Traps", "Two explorers, one idol, and a floor that is not to be trusted.", UiStyle.Temple),
         new GameEntry("tomb", "The Weighing Queen", "One light, one strong, and a tomb in which everything is a scale.", UiStyle.Tomb),
-        new GameEntry("steam", "Banked Fires", "The steam game: an old boiler, one engine, four neighbours who buy its power.", UiStyle.Steam),
+        new GameEntry("steam", "Banked Fires", "The steam game: an old boiler, one engine, four neighbours who buy its power. And then a whole mill.", UiStyle.Steam),
         new GameEntry("plant", "The Steam Plant", "The sandbox: fire, water, pressure. No customers and no goal, build what you like.", UiStyle.Plant),
         new GameEntry("snow", "Snow Day", "Dig yourself out and catch the bus to work.", UiStyle.Snow),
     };

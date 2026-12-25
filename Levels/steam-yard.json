@@ -17,6 +17,10 @@
     { "day": 3, "customer": "joinery", "asks": "14:30", "from": "15:30", "to": "17:00", "extra": 2, "pays": 2, "why": "the storm has broken half the windows in town. Half as much again from 15:30 to 17:00, for double pay?" },
     { "day": 3, "customer": "fair", "asks": "18:15", "from": "19:00", "to": "20:15", "extra": 3, "pays": 2, "why": "a school has come, with four hundred children. Half as much again from 19:00 to 20:15, for double pay?" }
   ],
+  "intro": "The engine yard behind the joinery is yours now: one old boiler, one old engine, a pump that wheezes, and forty crowns.\n\n*Sell power.* Steam turns the engine, the engine turns the long shaft, and the shaft goes through the wall to the neighbours. They pay for the power that arrives, but only if the shaft turns fast enough.\n*Watch two things:* the needle (how hard the steam presses, in bar) and the glass (how much water is in the boiler), at the bottom of the screen. Too little pressure and the shaft slows down, too much and it blows away. Never let the water run out.\n*Good service gets around.* More will want to sign, and what they pay buys bigger machines.\n\nIt is half past six. The fire was kept in overnight. Take your time: the clock starts when the shaft first turns.",
+  "hired": "Emil has come. The yard is his from now on: he oils the engines before you ask, and carries the ash. Fire and valves up here stay with Ada.",
+  "helper": "Sees to the yard by himself: oils the engines, carries the ash. Ada stays up at the fire.",
+  "won": "The yard is yours. Go on for as long as you like.",
   "customers": [
     { "name": "joinery", "title": "Joinery", "type": "power_shaft", "at": "11,1,3", "turn": 3, "wants": 4, "from": 150, "times": [ "06:30-12:00", "13:00-18:00" ], "price": 0.13, "per": 75, "sold": "power" },
     { "name": "weavers", "title": "Weaving shed", "type": "power_shaft", "at": "13,1,3", "turn": 3, "wants": 4, "from": 150, "times": [ "06:30-12:00", "13:00-17:00" ], "price": 0.13, "per": 75, "sold": "power" },
@@ -46,7 +50,7 @@
       ]
     },
     {
-      "name": "boiler", "title": "Second boiler", "called": "a second boiler", "about": "Twice the steam for up to twice the coal, and it holds the needle through a rush. The old engine cannot use all of it; a new one can.",
+      "name": "boiler", "title": "Second boiler", "called": "a second boiler", "about": "Twice the steam for up to twice the coal, and it holds the needle through a rush. Best built in the evening: it comes cold, and the needle drops until it is warm.",
       "pieces": [
         { "thing": "firebox", "at": "6,3,7", "turn": 2, "name": "fire_2" },
         { "thing": "boiler", "at": "6,4,7" },
@@ -58,8 +62,8 @@
       "name": "engine", "title": "New engine", "called": "a new engine", "about": "Two thirds more power from the same steam. With it the old one can rest.",
       "pieces": [
         { "thing": "slide_engine", "at": "15,1,10", "turn": 3, "name": "engine_2" },
-        { "thing": "shaft", "at": "16,1,11 17,1,11 17,1,8" },
-        { "thing": "steam_pipe", "at": "12,4,8 12,4,13 15,4,13 15,1,13" }
+        { "thing": "steam_pipe", "at": "12,4,8 12,4,13 15,4,13 15,1,13" },
+        { "thing": "shaft", "at": "16,1,11 17,1,11 17,1,8" }
       ]
     },
     {

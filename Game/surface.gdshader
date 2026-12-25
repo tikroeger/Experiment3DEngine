@@ -15,6 +15,7 @@ uniform int grain_laid[MOST];      // bricks, tiles and so on; 0 for a grain
 
 // The storey that matters now: where it begins and ends, and how far the others step back, 0 to 1.
 uniform vec3 storey = vec3(0.0);
+uniform vec4 storey_cut = vec4(0.0); // the upright plane it is cut open by: the way across it and where it stands
 uniform vec4 storey_in = vec4(-1e6, -1e6, 1e6, 1e6); // the building it is in: low x and z, high x and z
 
 varying vec3 at;
@@ -110,12 +111,16 @@ void fragment() {
 		ROUGHNESS = 1.0;
 		SPECULAR = 0.0;
 	}
+	bool upright_face = abs(up.y) < 0.5 && dot(storey_cut.xyz, storey_cut.xyz) > 0.0;
 	if (storey.z > 0.0 && at.x > storey_in.x && at.z > storey_in.y && at.x < storey_in.z && at.z < storey_in.w) {
 		// A floor hangs just below its storey and belongs to it.
 		float own = step(storey.x - 0.14, at.y) * step(at.y, storey.y - 0.14), back = storey.z * (1.0 - own);
-		ALBEDO = mix(ALBEDO, vec3(dot(ALBEDO, vec3(0.30, 0.55, 0.15))) * vec3(0.42, 0.44, 0.50), 0.8 * back);
+		ALBEDO = mix(ALBEDO, vec3(dot(ALBEDO, vec3(0.30, 0.55, 0.15))) * vec3(0.22, 0.24, 0.30), 0.88 * back);
 		if (cut) {
-			EMISSION *= 1.0 - 0.6 * back;
+			EMISSION *= 1.0 - 0.75 * back;
+		}
+		// The edge of a floor that ends at the plane carries the line as well, or it would break off over every opening.
+		if (cut || upright_face && abs(dot(at, storey_cut.xyz) - storey_cut.w) < 0.2) {
 			// Along its floor a line of brass, over all that is cut, as the line in a drawing from which heights are measured.
 			float pixel = 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y), wide = max(0.05, 1.6 * pixel);
 			float line = storey.z * (1.0 - smoothstep(wide, wide + pixel, abs(at.y - storey.x + 0.06)));

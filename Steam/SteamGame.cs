@@ -231,6 +231,7 @@ public sealed partial class SteamGame
             Clock.Paused = false;
             Say($"{c.Def.Title}: the shaft turns! The day begins.", c.Def.Cell);
         }
+        MindThreads(c);
         bool rush = _rush == RushState.On && Rush!.Customer == c.Name;
         if (rush) (_rushWanted, _rushGot) = (_rushWanted + wanted, _rushGot + got);
         // The day is judged by what they want every day; what a rush asks beyond that is judged by itself.
@@ -269,6 +270,25 @@ public sealed partial class SteamGame
         if (++c.Complaints < Steam.Customer.TooMany) { Say($"{c.Def.Title}: they complain. Hardly anything arrives.", c.Def.Cell, true); return; }
         c.Away = true;
         Record($"{c.Def.Title}: they have had enough for today.", c.Def.Cell, true);
+    }
+
+    /// <summary>Threads run once the shaft has had its full speed for some seconds. If it then sags under what they can bear, they break: that costs, and the floor has to come up again.</summary>
+    private void MindThreads(Customer c)
+    {
+        if (c.Def.Thread <= 0 || c.Node is not { } node) return;
+        int turns = Math.Max(0, Sim.Networks.Reading(node, 0));
+        if (turns >= c.Def.From * 4 / 3) c.Steadily = Math.Min(Steam.Customer.Steady, c.Steadily + 1);
+        else if (turns >= c.Def.From) { if (!c.Spins) c.Steadily = 0; }
+        else
+        {
+            if (c.Spins)
+            {
+                c.Broken++;
+                Purse.Book(Entry.Threads, -(long)Math.Round(c.Def.Thread * 100));
+                Record($"{c.Def.Title}: the shaft sagged and the threads broke. That costs {c.Def.Thread:0.#} crowns.", c.Def.Cell, true);
+            }
+            c.Steadily = 0;
+        }
     }
 
     private void Tell(NetworkAlarm alarm)

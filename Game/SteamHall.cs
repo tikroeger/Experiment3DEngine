@@ -196,10 +196,11 @@ public static class SteamHall
     /// <summary>
     /// A tall window of small panes with a rising sun in its head, for an opening in a wall that faces +Z. The origin is the middle of its sill.
     /// </summary>
-    public static Node3D Window(float wide, float high, float deep = 0.30f)
+    /// <param name="lamp">Lights up by itself in the evening, with somebody at work behind it, and is dull by day. Otherwise it always shows a night sky.</param>
+    public static Node3D Window(float wide, float high, float deep = 0.30f, bool lamp = false)
     {
         var b = new ModelBuilder();
-        var night = b.Paint(new Color(0.10f, 0.17f, 0.30f), 0.15f, 0.55f);
+        var night = lamp ? b.Paint(new Color(0.90f, 0.55f, 0.25f), 0.4f, 0.36f) : b.Paint(new Color(0.10f, 0.17f, 0.30f), 0.15f, 0.55f);
         var warm = b.Paint(new Color(0.36f, 0.25f, 0.12f), 0.3f, 0.12f);
         b.Add(ModelKit.Box(night, new(wide, high, 0.03f), 0.002f), new(0, high / 2, -deep));
         var frame = Iron;
@@ -220,7 +221,14 @@ public static class SteamHall
         for (int i = 0; i < 3; i++) b.Add(ModelKit.Box(stone, new(wide + 0.44f - i * 0.36f, 0.11f, 0.16f), 0.012f), new(0, high + 0.10f + i * 0.11f, 0.03f));
         b.Add(ModelKit.Box(stone, new(wide + 0.40f, 0.10f, 0.22f), 0.015f), new(0, -0.03f, 0.10f));
         b.Add(ModelKit.Box(stone, new(wide, 0.04f, deep + 0.04f), 0.01f), new(0, 0.005f, -deep / 2)); // over what lies in the opening
-        return b.Build("Window");
+        var window = b.Build("Window");
+        if (lamp)
+        {
+            var glow = Lamplight.Of(null, night);
+            (glow.Lit, glow.Out, glow.Unlit) = (17.2f, 7.4f, new Color(0.17f, 0.20f, 0.21f));
+            window.AddChild(glow);
+        }
+        return window;
     }
 
     /// <summary>A moulding along a wall that faces +Z: dark iron with a brass line. The origin is its middle.</summary>

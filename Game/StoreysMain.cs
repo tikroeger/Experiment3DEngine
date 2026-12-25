@@ -88,7 +88,7 @@ public partial class StoreysMain : Node3D
     private void Choose(int which)
     {
         _chosen = which;
-        for (int i = 0; i < _people.Count; i++) _people[i].Selected = i == which;
+        for (int i = 0; i < _people.Count; i++) (_people[i].Selected, _people[i].Found) = (i == which, i == which ? new Color(1f, 0.86f, 0.32f, 0.8f) : null);
     }
 
     private void Cut(int floor)
