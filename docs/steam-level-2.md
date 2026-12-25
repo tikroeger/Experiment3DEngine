@@ -1,6 +1,6 @@
 # Level 2, "Monday morning": plan
 
-Status: 2026-12-25. PLAYTESTER has said yes to level 1, and the first trial has been measured: the idea as first written does not carry a level, and the plan is changed for it ("What the first trial said"). Every number is a first guess until it is measured **(t)**. The frame is in [steam-game.md](steam-game.md).
+Status: 2026-12-25. PLAYTESTER has said yes to level 1, and three trials have been measured, all of them programs and not yet played by anybody. The moment at the throttle does not carry a level, nor does the throttle as a post; choosing among the mill's offers comes closest, but missed its bar too. **Nothing is built until PLAYTESTER and I have agreed on what the level asks.** Where the text below still speaks of posts, it is the older plan. Every number is a first guess until it is measured **(t)**. The frame is in [steam-game.md](steam-game.md).
 
 **In a sentence:** a weaving mill pays only while its shafts turn *evenly*, and that needs somebody at the throttle; but the same people are needed at the fire below and at the bearing above. *Who stands where?*
 
@@ -23,6 +23,34 @@ An engine, a shaft, four loads that come on 15 s apart and stop together, steam 
 4. **At noon** the engine races to 329 turns at most, 10 % too fast, for that is where its steam no longer pushes. Shutting the throttle 1 to 3 s early mostly keeps it under 315. A small moment, not a danger.
 
 Not known yet: how it feels to a person, and what a boiler does that can run short.
+
+## What the second trial said: the post
+
+Two people, ten seconds of walking between fire, throttle and bearing, a boiler that runs short when the fire goes out, three mornings with different loads. All plans with up to two trips to the bearing (every 10 s, either person) were tried. Percent of the full pay, sum of three days, for five sets of numbers:
+
+| | from | to |
+|---|---|---|
+| nobody ever leaves their place | 141 | 179 |
+| runs when the bearing is heard | 172 | 282 |
+| one routine for all days (the best, found afterwards) | 175 | 285 |
+| the best plan for each day | 179 | 286 |
+
+**Not passed.** Planning beats running after trouble by 1 to 6 %, and a fixed routine is as good as planning. In the best routine the stoker always goes and whoever holds the throttle never moves: so that post is no decision, and a governor frees nobody who is wanted elsewhere.
+
+## What the third trial said: the mill's offers
+
+The same works, the stoker oils when it chirps. Each evening six offers for the next day (hours, weight, pay for a unit of work); a promise not kept for nine tenths of its time earns nothing and costs a fine of 30 %. Twelve days made by a seed, all 64 choices of each played. The bar, set beforehand: the best choice beats the best simple rule by 10 %, the rule being picked afterwards out of 378 ("best paid first, up to so much at once and so much in all").
+
+| Fire, boiler, band, governor | takes everything | best rule | best choice | better than the rule by |
+|---|---|---|---|---|
+| strong, small, 5 %, none | 13,612 | 40,391 | 44,780 | 10.9 % |
+| strong, small, 10 %, plain | 15,309 | 43,490 | 46,868 | 7.8 % |
+| weak, larger, 10 %, none | 6,480 | 42,927 | 45,829 | 6.8 % |
+| weak, larger, 10 %, plain | 3,318 | 40,075 | 43,994 | 9.8 % |
+
+**Passed in one of four, so not passed.** But two things are worth keeping: greed is punished hard (whoever takes everything gets 7 to 33 % of the best), and the best choice takes four, five or six offers depending on the day. The plain governor earns nothing by itself (last two rows: 4 % less than somebody at the throttle); it can only be worth its price by saving a wage.
+
+Not tried: what a player cannot know when choosing, machines bought in between, and whether any of it is fun.
 
 **What is new against the yard.** There the question was *how much*; here it is *how steady*. A thread breaks when the speed jumps, upwards as well as downwards. So a full boiler is not enough, and too much steam is a mistake too.
 
@@ -82,8 +110,8 @@ Two are new, one is an old friend in a worse place. Nothing here comes by chance
 *Is keeping a speed even any fun?* The whole level hangs on that, and it can be found out in the yard's own rules without a map, a model or a sound:
 
 1. *Done:* one engine and four loads, see above.
-2. The post on flat ground: two people, a boiler that can run short, a fire, a bearing and a throttle, each a good walk from the next; four loads from the mill's slip. Bots first: one that leaves everybody where they are, one that sends them where it burns, one that plans from the slip. **It goes on only if the planner clearly earns more than the one who runs after trouble, and if on the third morning the best places are not those of the first.**
-3. PLAYTESTER plays ten minutes of it, without and with the plain governor. **It goes on only if both are wanted.**
+2. *Done:* the post, and the mill's offers, as programs, see above. Neither passed.
+3. Agree with PLAYTESTER on what the level asks; then ten minutes of that, played in the yard's own rules.
 4. Only then the house, in grey boxes, and counting of trips: how many are a decision?
 5. Then LOOKS, sounds, words.
 
