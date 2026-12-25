@@ -213,8 +213,8 @@ public sealed partial class SteamGame
             return new("The threads strain", $"Cut off: now the shaft needs a moment. It makes {ShaftTurns} turns, and has to come back to {takes.Max(c => c.Breaks)}.", takes[0].Def.Cell, Urgent: true);
         if (ThreadsStrain)
         {
-            // A shaft that has sagged climbs only if something is left over: so all that can stay on stays, but not more than the engines make at this pressure, less a fifth.
-            var stay = Enumerable.Range(0, 1 << takes.Count).Select(some => takes.Where((_, i) => (some >> i & 1) != 0).ToList()).Where(some => some.Sum(WantsNow) * 5 <= MakesNow * 4).MaxBy(some => some.Sum(WantsNow))!;
+            // A shaft that has sagged climbs only if something is left over: so all that can stay on stays, but not more than the engines make at this pressure, less a quarter.
+            var stay = Enumerable.Range(0, 1 << takes.Count).Select(some => takes.Where((_, i) => (some >> i & 1) != 0).ToList()).Where(some => some.Sum(WantsNow) * 4 <= MakesNow * 3).MaxBy(some => some.Sum(WantsNow))!;
             var off = stay.Count < takes.Count ? takes.Except(stay).ToList() : [takes.MinBy(WantsNow)!]; // strong enough, and yet it has sagged: one less helps it up
             string who = Words(off.Select(c => "the " + c.Def.Title.ToLowerInvariant())).Replace(" or ", " and ");
             return new("The threads strain", $"{ShaftTurns} turns: under {takes.Max(c => c.Breaks)} the threads hold for {Steam.Customer.Holds} seconds, then they break. {(Pressure < 100 ? "There is hardly any steam. " : wants > MakesNow ? $"At this pressure the works make about {MakesNow} of power, and they want {wants}. " : "")}"
@@ -322,13 +322,16 @@ public sealed partial class SteamGame
         }
     }
 
-    /// <summary>The same as the needle stands now: an engine gives its best from 1.8 bar on, and at 1.4 hardly more than half of it. A seventh is lost on the way.</summary>
+    /// <summary>
+    /// The same as the needle stands now. Measured on whole sets of floors, as the shaft carried them or not: the old engine carries 9 at 1.5 bar, 11 at 1.8
+    /// and all its 14 from 2.2 on, the new one 14, 18 and 24. (The gauge is on the boiler: some of it is lost in the pipe on the way.)
+    /// </summary>
     public int MakesNow
     {
         get
         {
             int engines = Of(SteamDefs.SmallEngine).Where(m => m is { Broken: false, Node.Opening: > 0 }).Sum(_ => SteamDefs.OldDrinks) + Of(SteamDefs.NewEngine).Where(m => m.Node!.Opening > 0 && Runs(m)).Sum(_ => SteamDefs.NewDrinks * 5 / 3);
-            return Math.Min(Makes, engines * Math.Clamp(Pressure - 50, 0, 130) * 85 / 13_000);
+            return Math.Min(Makes, engines * Math.Clamp(Pressure - 35, 0, 185) / 185);
         }
     }
 
