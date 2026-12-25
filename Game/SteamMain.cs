@@ -259,7 +259,7 @@ public partial class SteamMain : Node3D
     private void OnPaid(Customer c, long cents)
     {
         long before = _paid.GetValueOrDefault(c), now = before + cents;
-        if (!_hadCoin) _journal.Write(_game, "first coin", c.Name);
+        if (!_hadCoin && _game.Day == 1 && _game.Customers.Sum(o => o.CentsToday) <= cents) _journal.Write(_game, "first coin", c.Name);
         _hadCoin = true;
         _paid[c] = now;
         if (now / 100 == before / 100) return;

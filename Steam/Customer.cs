@@ -74,7 +74,7 @@ public sealed class Customer(CustomerDef def, OfferDef offer)
 
     internal void NewDay()
     {
-        Away = Open = Late = false;
+        Away = Open = Late = CutOff = false; // every morning they all begin joined to the shaft
         Complaints = BadFor = Steadily = Broken = 0;
         WantedToday = GotToday = CentsToday = 0;
         Share = 1000;

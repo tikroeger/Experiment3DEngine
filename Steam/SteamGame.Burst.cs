@@ -95,6 +95,8 @@ public sealed partial class SteamGame
         }
         if (level < 250 && !IsHeld(pump) && OpeningOf(pump) < 1000 && pressure >= 25)
             return new("Water!", $"The {which} is nearly empty, and it will burst if it runs dry. Open {(alone ? "the" : "its")} pump all the way.", feeds.Cell, Opens(pump, 1000), true);
+        if (level < 300 && pressure >= 25 && fires.Count > 1 && OpeningOf(pump) >= 1000 && fires.Where(f => OpeningAsked(f) > 500 && !IsHeldAt(f)).MaxBy(OpeningAsked) is { } wide)
+            return new("The pump cannot keep up", $"The glass shows {level / 10} %, and the pump gives all it has: {fires.Count} fires boil away more than it brings. Shut the damper of one to a half until half a glass is there again.", wide.Cell, () => SetOpening(wide, 500), Act: "Shut it to a half");
         if (level < 250 && pressure >= 25 && fires.All(f => OpeningAsked(f) <= Embers || IsHeldAt(f)))
             return new("Wait for water", $"The glass{(alone ? "" : $" of the {which}")} shows {level / 10} %. The pump gives all it has: leave the fire low until a quarter is there again.", Find(glass)?.Cell);
         return null;
