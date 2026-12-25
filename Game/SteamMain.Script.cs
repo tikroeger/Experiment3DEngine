@@ -19,7 +19,7 @@ public partial class SteamMain
 
     /// <summary>
     /// `-- --play=clicks [--shots=folder] [--fast=n]` plays the first day and a morning with the mouse and quits, with 0 if all went as it should; every picture is also checked for panels
-    /// that cover each other. `-- --bot=greedy|thrifty|cautious [--fast=n]` lets a bot play for one to watch. Such runs save to files of their own.
+    /// that cover each other. `-- --bot=greedy|thrifty|cautious [--fast=n]` lets a bot play for one to watch. `--play=remote`: see SteamMain.Remote.cs. Such runs save to files of their own.
     /// </summary>
     private void ReadArguments()
     {
@@ -30,12 +30,13 @@ public partial class SteamMain
             {
                 case "--play": _play = value; break;
                 case "--shots": _shots = value; break;
+                case "--remote": _remote = value; break;
                 case "--fast": _fast = int.Parse(value); break;
                 case "--bot": _bot = new SteamBot(new[] { SteamBot.Greedy, SteamBot.Thrifty, SteamBot.Cautious }.First(p => p.Name == value)); break;
             }
         }
         _scripted = _play != "" || _bot != null;
-        if (_scripted) _savePath = ScriptSave;
+        if (_scripted) _savePath = _remote != "" ? $"{_remote}/steam.save" : ScriptSave;
         if (_play != "") Callable.From(() => { _ = Run(); }).CallDeferred();
     }
 
@@ -52,8 +53,9 @@ public partial class SteamMain
         try
         {
             await Frames(20);
-            if (_play != "clicks") throw new ArgumentException($"There is no script '{_play}'");
-            await PlayClicks();
+            if (_play == "clicks") await PlayClicks();
+            else if (_play == "remote") await PlayRemote();
+            else throw new ArgumentException($"There is no script '{_play}'");
             GD.Print($"steam script '{_play}': done");
             code = 0;
         }

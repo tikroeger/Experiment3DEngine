@@ -50,7 +50,7 @@ public partial class SteamMain : Node3D
 
     /// <summary>Something to read covers the works, and they wait.</summary>
     private bool Covered => _hud.SheetShown || _pause.Open;
-    private bool Still => _paused || Covered;
+    private bool Still => _paused || Covered || _frozen;
 
     public override void _Ready()
     {
@@ -65,7 +65,7 @@ public partial class SteamMain : Node3D
         AddChild(above);
         above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = () => Load(_savePath), HasSave = () => SaveFile.Exists(_savePath), Help = () => _hud.ShowHelp(), Restart = () => BeginAnew(), RestartAsks = true });
         ReadArguments();
-        _journal = new SteamJournal(_scripted ? "user://steam-journal-script.txt" : "user://steam-journal.txt");
+        _journal = new SteamJournal(_remote != "" ? $"{_remote}/journal.txt" : _scripted ? "user://steam-journal-script.txt" : "user://steam-journal.txt");
         BeginAnew(intro: !_scripted);
     }
 
