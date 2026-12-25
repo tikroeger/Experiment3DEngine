@@ -155,7 +155,7 @@ public static class LevelPlant
         foreach (var (key, turn) in new[] { ("filter", 0), ("filter.right", 1), ("filter.left", 3) })
             if (obj.Data.Text(key) is { } filter)
             {
-                if (!splits || !world.EntityDefs.TryGet(filter, out var good)) throw new InvalidOperationException($"{obj}: {key}={filter} should name goods, on a belt with splits=true");
+                if (!splits || !world.EntityDefs.TryGet(filter, out var good) || !good.Carriable) throw new InvalidOperationException($"{obj}: {key}={filter} should name goods, on a belt with splits=true");
                 foreach (var cell in cells) belts.SetFilter(cell, turn, good);
             }
         int at = 0;

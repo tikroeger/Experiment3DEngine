@@ -204,6 +204,20 @@ public class BeltTests
     }
 
     [Fact]
+    public void Only_goods_can_be_a_filter()
+    {
+        var sim = New();
+        sim.Belts.Add(new(5, 1, 5), "belt", 1, splits: true);
+        Assert.Throws<ArgumentException>(() => sim.Belts.SetFilter(new(5, 1, 5), 0, sim.Good("press")));
+        Assert.True(sim.Belts.SetFilter(new(5, 1, 5), 0, sim.Good("ore")));
+        // In an order it is passed over like the name of something there is not.
+        var item = new BuildItem("splitter", new(8, 1, 5), 1) { State = new[] { (StateKeys.Filter, (EntityValue)"press") } };
+        Assert.True(sim.Building.Build(new BuildOrder(item)).Ok);
+        Assert.Null(sim.Belts.FilterOf(new(8, 1, 5), 0));
+        Same(sim, Load(Bytes(sim)));
+    }
+
+    [Fact]
     public void What_loses_its_belt_lies_there()
     {
         var sim = New();

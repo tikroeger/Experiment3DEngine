@@ -1,6 +1,6 @@
 namespace Sim;
 
-// The state block "crew", written only if there are hauls or workers:
+// The state block "crew", written only if there are workers or ever was a haul:
 //
 //   int count, names of the goods that occur; int number of the next haul
 //   int count, hauls by number: int id, player, good, count, bool keeps, place from, place to, int priority, long brought
@@ -17,13 +17,12 @@ public sealed partial class Crew
         _hauls.Clear();
         _workers.Clear();
         _nextHaul = 1;
-        _lyingAt = -1;
-        _lying.Clear();
+        _look = null;
     }
 
     private void Save(BinaryWriter w)
     {
-        if (_hauls.Count == 0 && _workers.Count == 0) return;
+        if (_hauls.Count == 0 && _workers.Count == 0 && _nextHaul == 1) return;
         var goods = new GoodsNames(_world.EntityDefs);
         foreach (var h in _hauls) goods.Note(h.GoodId);
         foreach (var o in _workers)

@@ -61,7 +61,8 @@ public sealed partial class Builder
     }
 
     /// <summary>Takes what a site needs off a stack, and returns how many that were.</summary>
-    internal int BringFrom(BuildSite site, Entity stack)
+    /// <param name="counted">Told how many while the change is made, before anybody hears of it.</param>
+    internal void BringFrom(BuildSite site, Entity stack, Action<int> counted)
     {
         int good = _world.EntityDefs.IndexOf(stack.Def.Name), n = Math.Min(site.MissingOf(good), _world.Entities.CountOf(stack));
         if (n > 0)
@@ -69,8 +70,8 @@ public sealed partial class Builder
             {
                 _world.Entities.RemoveGoods(stack, n);
                 Bring(site, good, n, news);
+                counted(n);
             });
-        return n;
     }
 
     private void Bring(BuildSite site, int good, int n, News news)
@@ -155,8 +156,9 @@ public sealed partial class Builder
             {
                 if (thing != null)
                 {
+                    var back = Refund(site.Player, k.Def); // the game's answer first: it may fail
                     RemoveOne(thing, site.Player, news);
-                    foreach (var (good, count) in Part(Price(site.Player, k.Def), k.Def.Refund))
+                    foreach (var (good, count) in back)
                         if (IsGoods(good)) LayDown(_world.EntityDefs[good], count, thing.Item.Cell, news);
                         else Funds?.Give(site.Player, good, count);
                 }
