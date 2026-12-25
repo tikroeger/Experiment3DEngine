@@ -277,7 +277,7 @@ public class HoistCrankTests
     }
 
     /// <summary>A block as it was written before there were cranks, and as it is now.</summary>
-    private static byte[] Block(int version, long crank, long paid, long handPace)
+    private static byte[] Block(int version, long crank, long paid, long handPace, int gap = 0)
     {
         var file = new MemoryStream();
         var w = new BinaryWriter(file);
@@ -285,7 +285,7 @@ public class HoistCrankTests
         w.Write(60_000L); w.Write(0L); w.Write(5_000L); w.Write(20); w.Write(true); w.Write(false);
         if (version >= 2) w.Write(crank);
         w.Write(true);
-        if (version >= 2 && crank > 0) { w.Write(paid); w.Write(handPace); }
+        if (version >= 2 && crank > 0) { w.Write(paid); w.Write(gap); w.Write(handPace); }
         return file.ToArray();
     }
 
@@ -305,7 +305,8 @@ public class HoistCrankTests
     {
         foreach (var (crank, paid, pace) in new[] { (-1L, 0L, 0L), (HoistSpec.MaxWeight + 1, 0, 0), (Strong, -1, 0), (Strong, long.MaxValue, 0), (Strong, 0, -1), (Strong, 0, long.MaxValue) })
             Assert.Throws<InvalidDataException>(() => Read(Block(2, crank, paid, pace), 2));
-        byte[] good = Block(2, Strong, 5, 7);
+        foreach (int gap in new[] { -1, 61 }) Assert.Throws<InvalidDataException>(() => Read(Block(2, Strong, 5, 7, gap), 2));
+        byte[] good = Block(2, Strong, 5, 7, 60);
         for (int n = 0; n < good.Length; n++) Assert.True(Record.Exception(() => Read(good[..n], 2)) is EndOfStreamException or InvalidDataException, $"cut at {n}");
         Assert.Throws<InvalidDataException>(() => Read(good.Append((byte)0).ToArray(), 2));
     }
