@@ -1,0 +1,360 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using Sim;
+
+// Runs without a hand on the mouse: single pictures, and a whole plant built by clicks and keys that go the same way as the player's.
+public partial class PlantMain
+{
+    /// <summary>Marks the events a script makes, to tell them from the real mouse.</summary>
+    private const int ScriptDevice = 77;
+
+    private bool _scripted;
+    private int _frames, _shotFrame = 40;
+    private string? _shotPath, _shots;
+
+    /// <summary>
+    /// `-- --play=build|tour|trouble [--shots=folder]` plays by itself and quits, with 0 if all went as it should: builds and starts the small plant, looks around in the finished one,
+    /// or lets things go wrong. Runs of this kind save to a file of their own. `--shot=/path.png [--frames=n]` takes a picture and quits.
+    /// `--finished` begins with the finished plant; `--ahead=seconds` runs on before anything is drawn; `--yaw= --pitch= --zoom= --look=x,y,z` set the view.
+    /// </summary>
+    private void ReadArguments()
+    {
+        string play = "";
+        foreach (string arg in OS.GetCmdlineUserArgs())
+        {
+            string value = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : "";
+            float Number() => float.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+            switch (arg.Split('=')[0])
+            {
+                case "--play": play = value; break;
+                case "--shots": _shots = value; break;
+                case "--shot": _shotPath = value; break;
+                case "--frames": _shotFrame = int.Parse(value); break;
+                case "--ahead": _site.Run(Number()); break;
+                case "--yaw": _camera.Yaw = Number(); break;
+                case "--pitch": _camera.Pitch = Number(); break;
+                case "--zoom": _camera.SizeGoal = _camera.Size = Number(); break;
+                case "--look":
+                    var p = value.Split(',').Select(s => float.Parse(s, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                    _camera.Target = new Vector3(p[0], p[1], p[2]);
+                    break;
+            }
+        }
+        _scripted = play != "" || _shotPath != null;
+        if (_scripted) _savePath = ScriptSave;
+        if (play != "") _ = Run(play);
+    }
+
+    private void RunAutomation()
+    {
+        if (_shotPath == null || ++_frames != _shotFrame) return;
+        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetTree().Quit();
+    }
+
+    private async Task Run(string play)
+    {
+        int code = 1;
+        try
+        {
+            await Frames(20);
+            if (play == "build") await PlayBuild();
+            else if (play == "tour") await PlayTour();
+            else if (play == "trouble") await PlayTrouble();
+            else throw new ArgumentException($"There is no script '{play}'");
+            GD.Print($"plant script '{play}': done");
+            code = 0;
+        }
+        catch (Exception e)
+        {
+            GD.PrintErr($"plant script '{play}' FAILED: {e}");
+            await Shot("failed");
+        }
+        GetTree().Quit(code);
+    }
+
+    // ---- what a hand does ----
+
+    private async Task Frames(int n)
+    {
+        for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    private async Task Seconds(double seconds)
+    {
+        long end = _sim.Tick + (long)(seconds * 60);
+        while (_sim.Tick < end) await Frames(1);
+    }
+
+    private async Task Until(string what, Func<bool> done, double seconds)
+    {
+        long end = _sim.Tick + (long)(seconds * 60);
+        while (!done())
+        {
+            if (_sim.Tick > end) throw new TimeoutException($"waited too long for: {what}");
+            await Frames(1);
+        }
+    }
+
+    private async Task Key_(Key key)
+    {
+        foreach (bool pressed in new[] { true, false }) Input.ParseInputEvent(new InputEventKey { Device = ScriptDevice, Keycode = key, Pressed = pressed });
+        await Frames(2);
+    }
+
+    private async Task Move(Vector2 at)
+    {
+        Input.ParseInputEvent(new InputEventMouseMotion { Device = ScriptDevice, Position = at, GlobalPosition = at });
+        await Frames(2);
+    }
+
+    private async Task Click(Vector2 at, MouseButton which = MouseButton.Left)
+    {
+        await Move(at);
+        foreach (bool pressed in new[] { true, false })
+            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = which, Pressed = pressed, Position = at, GlobalPosition = at });
+        await Frames(2);
+    }
+
+    private async Task LookAt(Vector3 place, float zoom = 0)
+    {
+        _camera.CenterOn(place);
+        if (zoom > 0) _camera.SizeGoal = zoom;
+        for (int i = 0; i < 240 && ((_camera.Focus - place).Length() > 0.03f || Mathf.Abs(_camera.Size - _camera.SizeGoal) > 0.03f); i++) await Frames(1);
+        await Frames(2);
+    }
+
+    private async Task Shot(string name)
+    {
+        if (_shots == null) return;
+        await Frames(12);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        GetViewport().GetTexture().GetImage().SavePng($"{_shots}/{name}.png");
+    }
+
+    /// <summary>Chooses a line of the list by a click on it.</summary>
+    private async Task Pick(string name)
+    {
+        _hud.Reveal(name);
+        await Frames(3);
+        await Click(_hud.Reveal(name).GetCenter());
+        if ((_cursor.Tool == BuildTool.Build ? _cursor.Def!.Name : "") != name) throw new InvalidOperationException($"A click on '{name}' in the list chose {_cursor.Def?.Name}");
+    }
+
+    /// <summary>Brings the cursor over a cell, on its level.</summary>
+    private async Task Over(Int3 cell)
+    {
+        var seen = _camera.UnprojectPosition(new Vector3(cell.X + 0.5f, cell.Y, cell.Z + 0.5f));
+        var room = GetViewport().GetVisibleRect().Size;
+        if (seen.X < 320 || seen.Y < 80 || seen.X > room.X - 80 || seen.Y > room.Y - 80) await LookAt(new Vector3(cell.X + 0.5f, 1, cell.Z + 0.5f));
+        await Move(_camera.UnprojectPosition(new Vector3(cell.X + 0.5f, cell.Y, cell.Z + 0.5f)));
+        for (int i = 0; i < 40 && _cursor.Level != cell.Y; i++) await Key_((_cursor.Level ?? int.MaxValue) > cell.Y ? Key.G : Key.T);
+        await Move(_camera.UnprojectPosition(new Vector3(cell.X + 0.5f, cell.Y, cell.Z + 0.5f)));
+        if (_cursor.Cell != cell) throw new InvalidOperationException($"The mouse is on {_cursor.Cell}, not on {cell}");
+    }
+
+    private async Task BuildStep(PlantSite.Step step, string? shot = null)
+    {
+        await Pick(step.Def);
+        for (int i = 0; i < 4 && _cursor.Quarters != step.Turn; i++) await Key_(Key.R);
+        var first = step.Corners[0] + _cursor.Hold(step.Def, step.Turn);
+        var goal = new Vector3(first.X + 0.5f, 1, first.Z + 0.5f);
+        if ((_camera.Focus - goal).Length() > 4) await LookAt(goal);
+        bool line = _sim.Building.DefOf(step.Def)!.Form is BuildForm.Pipe or BuildForm.Belt;
+        for (int i = 0; i < step.Corners.Length; i++)
+        {
+            var cell = i == 0 ? first : step.Corners[i];
+            await Over(cell);
+            if (i == step.Corners.Length - 1 && _cursor.Check is { Ok: false } not) throw new InvalidOperationException($"{step.Def} at {cell}: {not.First}");
+            if (shot != null && i == step.Corners.Length - 1) await Shot(shot);
+            await Click(_mouse);
+            if (line && step.Corners.Length == 1) await Click(_mouse);
+        }
+        await Click(_mouse, MouseButton.Right);
+        if (_cursor.Tool != BuildTool.None) await Click(_mouse, MouseButton.Right);
+        foreach (var item in _site.ItemsOf(step))
+            if (!_sim.Building.At(item.Cell).Any(t => t.Def.Thing == _sim.Building.DefOf(item.Def)!.Thing)) throw new InvalidOperationException($"{item} was not built");
+    }
+
+    /// <summary>Looks for a thing with the mouse until it is the one pointed at, and clicks.</summary>
+    private async Task ClickThing(Entity e, MouseButton button = MouseButton.Left)
+    {
+        var middle = Middle(e);
+        if ((_camera.Focus - middle).Length() > 4) await LookAt(new Vector3(middle.X, 1, middle.Z));
+        foreach (float up in new[] { 0f, 0.25f, -0.25f, 0.4f, -0.4f })
+            foreach (float side in new[] { 0f, 0.3f, -0.3f, 0.6f, -0.6f })
+            {
+                await Move(_camera.UnprojectPosition(middle + new Vector3(side, up, 0)));
+                if (_things.Pick(_pointer.From, _pointer.Along) != e) continue;
+                await Click(_mouse, button);
+                return;
+            }
+        throw new InvalidOperationException($"The mouse does not find {e}");
+    }
+
+    private Entity At(PlantSite.Step step) => _sim.Entities.At(step.Corners[0]).First(e => e.Def.Name == step.Def);
+    private Entity StepNamed(string name) => At(PlantSite.SmallPlant.First(s => s.Name == name));
+
+    // ---- the scripts ----
+
+    /// <summary>Builds the small plant out of nothing, by clicks alone, and gets it going.</summary>
+    private async Task PlayBuild()
+    {
+        if (_sim.Entities.All.Any(e => e.Def.Name == "firebox")) Begin(PlantSite.Empty());
+        await LookAt(new Vector3(14, 1, 20), 15);
+        await Shot("01-empty-yard");
+        int n = 0;
+        foreach (var step in PlantSite.SmallPlant)
+        {
+            n++;
+            string? shot = n switch { 1 => "02-first-preview", 6 => "03-pipe-line", 7 => "04-engine-preview", 12 => "05-condenser-preview", 15 => "06-long-line", 27 => "07-gauge", _ => null };
+            await BuildStep(step, shot);
+        }
+        // Something that does not fit, and why.
+        await Pick("turbine");
+        await Over(PlantSite.SmallPlant[6].Corners[0]);
+        await Shot("08-no-room");
+        await Click(_mouse, MouseButton.Right);
+        await LookAt(new Vector3(15, 1, 20), 17);
+        await Shot("09-built");
+
+        int i = 0;
+        foreach (var rule in PlantSite.Rules)
+        {
+            var regulator = _sim.Entities.At(rule.At).First(e => e.Def.Name == PlantMachines.Regulator);
+            await ClickThing(regulator);
+            if (_cursor.Tool != BuildTool.Point) throw new InvalidOperationException("A click on a regulator should ask what to point it at");
+            await ClickThing(StepNamed(rule.Gauge));
+            if (i++ == 0)
+            {
+                await Move(_camera.UnprojectPosition(Middle(StepNamed(rule.Sets))));
+                await Shot("10-pointing");
+            }
+            await ClickThing(StepNamed(rule.Sets));
+            if (_cursor.Tool != BuildTool.None) throw new InvalidOperationException($"The regulator for {rule.Sets} still wants something");
+            _sim.Machines.Regulate(regulator, rule.Target, rule.Band);
+        }
+        _sim.Crew.Add(_site.World.EntityDefs["ash"], 0, StepNamed("pan"), _site.Named("ashes"), 3, keep: true);
+        _sim.Crew.Add(_site.World.EntityDefs["part"], 0, StepNamed("lathe"), _site.Named("store"), 1, keep: true);
+        _cursor.ChooseHaul(_site.Named("depot"), PlantSite.Money);
+        await ClickThing(StepNamed("lathe"));
+        if (_sim.Crew.Hauls.Count != 3) throw new InvalidOperationException("The haul to the lathe was not taken");
+
+        await LookAt(new Vector3(13, 1, 19), 13);
+        _selected = null;
+        await Seconds(12);
+        await Shot("11-coal-on-the-belt");
+        await Key_(Key.Key3);
+        var gauge = StepNamed("boiler");
+        await Until("4.5 bar", () => _sim.Machines.Of(gauge)?.Gauge is { } g && _sim.Networks.Read(g) >= 450, 200);
+        await Key_(Key.Key1);
+        await Shot("12-steam-up");
+        var valve = StepNamed("main");
+        for (int turn = 0; turn < 4; turn++)
+        {
+            Order(valve, PlantHands.OpenMore);
+            int before = _sim.Machines.Of(valve)!.Node!.Opening;
+            await Until("the foreman at the main valve", () => _sim.Machines.Of(valve)!.Node!.Opening > before, 40);
+        }
+        await LookAt(new Vector3(17, 1, 19.5f), 13);
+        await Until("the first part", () => _sim.Machines.Ledger(_site.World.EntityDefs["part"]).Made > 0, 90);
+        await Shot("13-running");
+        await LookAt(new Vector3(14, 1, 20), 17);
+        await Seconds(20);
+        await Shot("14-all-of-it");
+    }
+
+    /// <summary>Looks at the finished plant from near and from all sides; takes a part away and puts it back; saves and loads.</summary>
+    private async Task PlayTour()
+    {
+        if (!_sim.Entities.All.Any(e => e.Def.Name == "firebox")) Begin(PlantSite.Finished());
+        await Move(new Vector2(1500, 500));
+        await LookAt(new Vector3(14, 1, 20), 17);
+        await Shot("20-finished");
+        await LookAt(new Vector3(10.5f, 1.5f, 18), 7);
+        await Shot("21-boiler");
+        await LookAt(new Vector3(16.5f, 1, 18.5f), 7);
+        await Shot("22-engine");
+        await LookAt(new Vector3(6.5f, 1, 18), 7);
+        await Shot("23-belt");
+        await LookAt(new Vector3(20, 1, 18), 8);
+        await Seconds(4);
+        await Shot("24-lathe");
+        foreach (float yaw in new[] { 305f, 35f, 125f })
+        {
+            _camera.Yaw = yaw;
+            await LookAt(new Vector3(15, 1, 20), 15);
+            await Shot($"25-yaw-{yaw:0}");
+        }
+        _camera.Yaw = 215;
+        await LookAt(new Vector3(12, 1, 19), 12);
+        await Move(_camera.UnprojectPosition(Middle(_site.Named("engine"))));
+        await Shot("26-ends-of-the-engine");
+        await ClickThing(_sim.Entities.At(PlantSite.Rules[0].At).First(e => e.Def.Name == PlantMachines.Regulator));
+        await Shot("27-links");
+        _selected = null;
+
+        await Key_(Key.K);
+        var drawn = new Int3(23, 1, 20);
+        await LookAt(new Vector3(20, 1, 20), 12);
+        await Move(_camera.UnprojectPosition(Middle(_site.Named("lathe"))));
+        await Shot("28-take-down");
+        int things = _sim.Entities.All.Count();
+        await ClickThing(_site.Named("lathe"));
+        if (_sim.Entities.All.Count(e => e.Def.Name == "lathe") != 0) throw new InvalidOperationException("The lathe is still there");
+        await Key_(Key.U);
+        if (_sim.Entities.All.Count(e => e.Def.Name == "lathe") != 1) throw new InvalidOperationException("Undo did not bring the lathe back");
+        await Key_(Key.Escape);
+
+        long tick = _sim.Tick;
+        await Key_(Key.F5);
+        await Seconds(5);
+        await Key_(Key.F9);
+        if (_sim.Tick > tick + 60) throw new InvalidOperationException("The load did not go back");
+        await LookAt(new Vector3(14, 1, 20), 17);
+        await Shot("29-after-a-load");
+    }
+
+    /// <summary>What it looks like when things go wrong: the safety valve blows, a pipe bursts, a boiler goes up.</summary>
+    private async Task PlayTrouble()
+    {
+        if (!_sim.Entities.All.Any(e => e.Def.Name == "firebox")) Begin(PlantSite.Finished());
+        await Move(new Vector2(1500, 500));
+        await LookAt(new Vector3(12, 1.5f, 18.5f), 11);
+        var fire = _site.Named("fire");
+        foreach (var rule in PlantSite.Rules) _sim.Machines.Switch(_sim.Entities.At(rule.At).First(e => e.Def.Name == PlantMachines.Regulator), false);
+        _sim.Machines.Of(fire)!.Node!.Opening = PlantSite.Open;
+        _sim.Machines.Of(_site.Named("main"))!.Node!.Opening = 0;
+        var gauge = _sim.Machines.Of(_site.Named("boiler"))!;
+        await Until("the safety valve", () => _sim.Networks.Nodes.Any(v => v.Blowing), 200);
+        await Seconds(1);
+        await Shot("30-safety-valve");
+        _sim.Machines.Of(_site.Named("main"))!.Node!.Opening = PlantSite.Open;
+        await Seconds(3);
+        ushort steam = _sim.Networks.Catalog.KindId("steam_pipe");
+        _sim.Networks.DestroySegment(new Int3(13, 1, 18), steam);
+        await Frames(10);
+        await Shot("31-burst-pipe");
+        await Seconds(2);
+        await Shot("32-leak");
+        var valve = _sim.Entities.All.First(e => e.Def.Name == "safety_valve");
+        _sim.Building.TakeDown(new[] { _sim.Building.ThingOf(valve)! });
+        _sim.Machines.Of(_site.Named("main"))!.Node!.Opening = 0;
+        _sim.Machines.Of(_site.Named("feed"))!.Node!.Opening = 0;
+        _sim.Machines.Of(_site.Named("fill"))!.Node!.Opening = 0;
+        await Key_(Key.Key2);
+        await Until("the boiler", () => _sim.Networks.StateAt(new Int3(10, 2, 18), _sim.Networks.Catalog.KindId("boiler")) is { Creaking: true }, 400);
+        await Shot("33-creaking");
+        bool up = false;
+        _sim.Networks.Alarm += a => up |= a.What == NetworkAlarmKind.Burst;
+        await Until("the bang", () => up, 400);
+        await Key_(Key.Key1);
+        await Frames(8);
+        await Shot("34-bang");
+        await Seconds(3);
+        await Shot("35-after-it");
+        _ = gauge;
+    }
+}
