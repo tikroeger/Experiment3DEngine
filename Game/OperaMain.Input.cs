@@ -534,7 +534,7 @@ public partial class OperaMain
         {
             case Key.F5: QuickSave(); return;
             case Key.F9: QuickLoad(); return;
-            case Key.F8: StartAgain(); return;
+            case Key.F8: _menu.AskRestart(); return;
             case Key.H or Key.F1:
                 if (_hud.HelpShown) TurnPage();
                 else _hud.ShowHelp();

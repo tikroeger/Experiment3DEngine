@@ -33,16 +33,38 @@ public sealed partial class Toast : PanelContainer
         string all = _before + text;
         _left = 4 + all.Length * 0.05;
         _text.Text = all;
-        // A long line is broken; a short one makes a small panel. Only what can be read counts, not the bbcode.
-        bool wraps = Ui.Bold.GetMultilineStringSize(_text.GetParsedText(), fontSize: Ui.Body).X > Widest;
-        _text.AutowrapMode = wraps ? TextServer.AutowrapMode.WordSmart : TextServer.AutowrapMode.Off;
-        _text.CustomMinimumSize = new Vector2(wraps ? Widest : 0, 0);
-        _text.Size = _text.CustomMinimumSize; // at once, or the first picture shows the lines broken as before
+        _wide = 0;
         Fit();
         Visible = true;
     }
 
-    private const float Widest = 720;
+    /// <summary>Takes back what was said, as when another game is loaded.</summary>
+    public void Clear()
+    {
+        (_left, _last, _before) = (0, "", "");
+        Visible = false;
+    }
+
+    /// <summary>Panels at the same height, to the left or the right: a message is never so wide that it lies over them.</summary>
+    public Control[] Beside { get; set; } = Array.Empty<Control>();
+
+    private const float Widest = 720, Narrowest = 280, Padding = 12;
+    private float _wide;
+
+    /// <summary>How wide the words may be, about the middle of the message.</summary>
+    private float Room()
+    {
+        if (Beside.Length == 0) return Widest;
+        float middle = GetViewportRect().Size.X / 2 + OffsetLeft, half = Widest / 2 + Padding;
+        foreach (var panel in Beside)
+        {
+            if (!panel.IsVisibleInTree()) continue;
+            var at = panel.GetGlobalRect();
+            if (at.End.Y < OffsetTop || at.Position.Y > OffsetTop + 120) continue;
+            half = Math.Min(half, (at.GetCenter().X < middle ? middle - at.End.X : at.Position.X - middle) - Ui.Gap);
+        }
+        return Math.Clamp(MathF.Floor(2 * (half - Padding)), Narrowest, Widest);
+    }
 
     /// <summary>
     /// No larger than its words, about the same middle. The words know their height only once they are laid out, so this is asked in
@@ -52,6 +74,14 @@ public sealed partial class Toast : PanelContainer
     {
         OffsetLeft = OffsetRight = (OffsetLeft + OffsetRight) / 2;
         OffsetBottom = OffsetTop;
+        float room = Room();
+        if (room == _wide) return;
+        _wide = room;
+        // A long line is broken; a short one makes a small panel. Only what can be read counts, not the bbcode.
+        bool wraps = Ui.Bold.GetMultilineStringSize(_text.GetParsedText(), fontSize: Ui.Body).X > room;
+        _text.AutowrapMode = wraps ? TextServer.AutowrapMode.WordSmart : TextServer.AutowrapMode.Off;
+        _text.CustomMinimumSize = new Vector2(wraps ? room : 0, 0);
+        _text.Size = _text.CustomMinimumSize; // at once, or the first picture shows the lines broken as before
     }
 
     /// <summary>Out of the way, as when a sheet covers the game; what was said waits and has its full time afterwards.</summary>

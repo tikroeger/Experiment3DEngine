@@ -78,7 +78,7 @@ public partial class OperaMain : Node3D
         AddChild(_layer);
         var above = new CanvasLayer { Layer = 2 };
         AddChild(above);
-        above.AddChild(_menu = new GameMenu { Save = QuickSave, Load = QuickLoad, Help = () => _hud.ShowHelp(), Restart = StartAgain });
+        above.AddChild(_menu = new GameMenu { Save = QuickSave, Load = QuickLoad, HasSave = () => SaveFile.Exists(_savePath), Help = () => _hud.ShowHelp(), Restart = StartAgain, NothingToLose = () => _game.Over });
         _seed = SeedAsked();
         Begin();
         ReadArguments();
@@ -296,19 +296,16 @@ public partial class OperaMain : Node3D
 
     // ---- saving ----
 
-    private void QuickSave()
+    private bool QuickSave()
     {
-        if (_game.Over) return;
-        using var memory = new MemoryStream();
-        _game.Save(memory);
-        using var file = Godot.FileAccess.Open(_savePath, Godot.FileAccess.ModeFlags.Write);
-        if (file == null)
+        if (_game.Over) return false;
+        if (!SaveFile.Write(_savePath, _game.Save))
         {
             _hud.Say("The game could not be saved.");
-            return;
+            return false;
         }
-        file.StoreBuffer(memory.ToArray());
         _hud.Say("Saved. F9 comes back to here.");
+        return true;
     }
 
     private void QuickLoad()
@@ -325,7 +322,7 @@ public partial class OperaMain : Node3D
         }
         catch (Exception e) when (e is InvalidDataException or IOException) // all that Load throws for a bad file
         {
-            _hud.Say("That save is damaged or from another version.");
+            _menu.Tell("Not loaded", "That save is damaged or from another version.");
             return;
         }
         _hud.CloseSheet();

@@ -95,7 +95,7 @@ public partial class TombMain
     private async Task Until(string what, Func<bool> done, double seconds = 25)
     {
         long end = _game.Sim.Tick + (long)(seconds * 60);
-        ulong stuck = Time.GetTicksMsec() + 20_000;
+        ulong stuck = Time.GetTicksMsec() + (ulong)Math.Max(20_000, seconds * 2000);
         while (!done())
         {
             if (_game.Sim.Tick > end || Time.GetTicksMsec() > stuck) throw new TimeoutException($"waited too long for: {what}");
@@ -170,8 +170,9 @@ public partial class TombMain
         await Press(Key.R);
         Expect(!_game.Party.Any(w => w.Running), "R does not make them walk again");
         var day = _game;
+        await Until("something to lose", () => _game.Seconds > 1.5, 10);
         await Press(Key.F8);
-        Expect(_game == day && !Covered, "F8 begins again without asking");
+        Expect(_game == day && _pause.AsksToRestart, "F8 begins again without asking");
         await Press(Key.F8);
         Expect(_game != day && _hud.SheetShown, "F8 twice does not begin again");
         await ClickButton("Begin");

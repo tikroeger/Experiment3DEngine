@@ -406,11 +406,12 @@ public partial class TrapsMain
 
         await Press(Key.Escape);
         await ClickButton("Start again");
+        await ClickButton("Start again"); // it asks first
         Expect(_hud.SheetShown && _game.Sim.Tick < 5 && _game.Party[0].Agent.Cell.X < 6, "the menu does not start again");
         await Press(Key.Enter);
-        await Ticks(5);
+        await Ticks(60);
         await Press(Key.F8);
-        Expect(!_hud.SheetShown, "F8 starts again without asking");
+        Expect(!_hud.SheetShown && _pause.AsksToRestart, "F8 starts again without asking");
         await Press(Key.F8);
         Expect(_hud.SheetShown && _game.Sim.Tick < 5, "F8 twice does not start again");
     }

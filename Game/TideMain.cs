@@ -73,7 +73,7 @@ public partial class TideMain : Node3D
         AddChild(_menu);
         var above = new CanvasLayer { Layer = 2 };
         AddChild(above);
-        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, Help = () => _hud.ShowHelp(), Restart = StartAgain });
+        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, HasSave = () => SaveFile.Exists(_savePath), Help = () => _hud.ShowHelp(), Restart = StartAgain, NothingToLose = () => _game.Over || _game.Seconds < 1 });
         _seed = SeedAsked();
         Begin();
         ReadArguments();
@@ -151,6 +151,7 @@ public partial class TideMain : Node3D
         _strip = TurnHud.Create(_turns);
         _strip.Room = () => _hud.FreeBelow;
         _strip.ColorOf = a => TideProps.ColorOf(_game, a);
+        _strip.NameOf = a => _game.MemberOf(a) == null ? "Drowned" : a.Name;
         _strip.Conceals = a => _game.MemberOf(a) is { Able: false };
         _layer.AddChild(_strip);
         _layer.MoveChild(_strip, 1);
@@ -263,22 +264,16 @@ public partial class TideMain : Node3D
         _hud.ShowIntro();
     }
 
-    private void QuickSave()
+    private bool QuickSave()
     {
-        if (_game.Over) return;
-        // Beside the old one first: if the disk is full or the game is killed meanwhile, that is still there.
-        string path = ProjectSettings.GlobalizePath(_savePath), beside = path + ".new";
-        try
-        {
-            using (var file = File.Create(beside)) _game.Save(file);
-            File.Move(beside, path, overwrite: true);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        if (_game.Over) return false;
+        if (!SaveFile.Write(_savePath, _game.Save))
         {
             _hud.Notice("The game could not be saved.");
-            return;
+            return false;
         }
         _hud.Notice("Saved. F9 comes back to here.");
+        return true;
     }
 
     private void QuickLoad()

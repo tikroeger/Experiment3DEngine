@@ -130,9 +130,12 @@ public partial class PlantMain
         await Frames(2);
     }
 
+    /// <summary>Events come in pixels of the window, whatever the size of words.</summary>
+    private Vector2 OnWindow(Vector2 at) => GetWindow().GetFinalTransform() * at;
+
     private async Task Move(Vector2 at)
     {
-        Input.ParseInputEvent(new InputEventMouseMotion { Device = ScriptDevice, Position = at, GlobalPosition = at });
+        Input.ParseInputEvent(new InputEventMouseMotion { Device = ScriptDevice, Position = OnWindow(at), GlobalPosition = OnWindow(at) });
         await Frames(2);
     }
 
@@ -140,7 +143,7 @@ public partial class PlantMain
     {
         await Move(at);
         foreach (bool pressed in new[] { true, false })
-            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = which, Pressed = pressed, Position = at, GlobalPosition = at });
+            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = which, Pressed = pressed, Position = OnWindow(at), GlobalPosition = OnWindow(at) });
         await Frames(2);
     }
 
@@ -686,7 +689,7 @@ public partial class PlantMain
         await Move(new Vector2(PlantHud.ListWidth + 200, seen.Y));
         foreach (bool pressed in new[] { true, false })
         {
-            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = MouseButton.Left, Pressed = pressed, Position = _mouse, GlobalPosition = _mouse });
+            Input.ParseInputEvent(new InputEventMouseButton { Device = ScriptDevice, ButtonIndex = MouseButton.Left, Pressed = pressed, Position = OnWindow(_mouse), GlobalPosition = OnWindow(_mouse) });
             await Frames(2);
             if (pressed) await Move(seen);
         }

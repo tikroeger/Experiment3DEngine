@@ -71,6 +71,7 @@ public partial class HauntHud : Control
         AddChild(_sheet = Sheet.Create());
         // Above the sheet, so that a load that fails at the end of the night can still say so.
         AddChild(_toast = Toast.Create(Ui.Margin + Hour.Tall + Ui.Gap));
+        _toast.Beside = new Control[] { _goalsBox };
     }
 
     /// <summary>What the cards and the buttons leave free at the bottom.</summary>
@@ -162,6 +163,9 @@ public partial class HauntHud : Control
     // ---- sheets ----
 
     public bool SheetShown => _sheet.Visible;
+    /// <summary>The page that tells how it ended is up, and not the help over it.</summary>
+    public bool EndShown => SheetShown && _end;
+    private bool _end;
     public void CloseSheet() => _sheet.Close();
 
     private static string Tint(Color color, string text) => Ui.Tint(color, text);
@@ -170,6 +174,7 @@ public partial class HauntHud : Control
 
     public void ShowIntro()
     {
+        _end = false;
         string Who(int i, string what) => $"{Ui.Key((i + 1).ToString())}  [b]{Called(i)}[/b] {what}\n";
         _sheet.Show("Notice to Quit",
             "Averil Tonks is dead. Her house has to be empty by six in the morning, when the van comes. There are three of you.\n\n"
@@ -181,6 +186,7 @@ public partial class HauntHud : Control
 
     public void ShowHelp()
     {
+        _end = false;
         string Row(string key, string what) => $"[cell]{Ui.Key(key)}    [/cell][cell]{what}      [/cell]";
         _sheet.Show("Help",
             "[b]Click[/b] to walk, or to do what the words beside the mouse say. [b]Right click[/b] for everything that can be done there.\n\n"
@@ -221,6 +227,7 @@ public partial class HauntHud : Control
     /// <param name="canLoad">Is there a save to go back to?</param>
     public void ShowEnd(bool canLoad)
     {
+        _end = true;
         var end = Papers.Endings.GetValueOrDefault(_game.Ending) ?? new(_game.Ending, "");
         string after = Math.Max(1, (int)Math.Round(_game.Seconds / 60)) switch { 1 => "one minute", var m => $"{m} minutes" };
         var answers = new List<(string, string, Action)> { ("Another night", "rotate-ccw", () => Again?.Invoke()) };

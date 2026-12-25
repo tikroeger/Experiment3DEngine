@@ -9,7 +9,6 @@ using Tomb;
 public partial class TombMain
 {
     private Vector2 _mouse;
-    private ulong _againUntil;
 
     private Explorer? Leader => _selected.Count == 0 ? null : _game.Party[_selected.Min()];
     private IEnumerable<Explorer> Chosen => _game.Up.Where(w => _selected.Contains(w.Index));
@@ -218,13 +217,8 @@ public partial class TombMain
             case Key.F5:
                 QuickSave();
                 break;
-            // It lies between saving and loading: once more to be sure.
-            case Key.F8 when Time.GetTicksMsec() > _againUntil:
-                _againUntil = Time.GetTicksMsec() + 4000;
-                _hud.Say("Begin the day again? F8 once more.");
-                break;
             case Key.F8:
-                StartAgain();
+                _pause.AskRestart();
                 break;
             case Key.H or Key.F1:
                 _hud.ShowHelp();

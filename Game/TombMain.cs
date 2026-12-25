@@ -82,7 +82,7 @@ public partial class TombMain : Node3D
         AddChild(_menu);
         var above = new CanvasLayer { Layer = 2 };
         AddChild(above);
-        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, Help = () => _hud.ShowHelp(), Restart = StartAgain });
+        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = QuickLoad, HasSave = () => SaveFile.Exists(_savePath), Help = () => _hud.ShowHelp(), Restart = StartAgain, NothingToLose = () => _game.Over || _game.Seconds < 1 });
         Begin();
         ReadArguments();
         if (!_scripted) _hud.ShowIntro();
@@ -163,26 +163,22 @@ public partial class TombMain : Node3D
 
     private void StartAgain()
     {
-        _againUntil = 0;
         Begin();
         _hud.ShowIntro();
     }
 
     // ---- saving ----
 
-    private void QuickSave()
+    private bool QuickSave()
     {
-        if (_game.Over) return;
-        using var memory = new MemoryStream();
-        _game.Save(memory);
-        using var file = Godot.FileAccess.Open(_savePath, Godot.FileAccess.ModeFlags.Write);
-        if (file == null)
+        if (_game.Over) return false;
+        if (!SaveFile.Write(_savePath, _game.Save))
         {
             _hud.Say("The game could not be saved.");
-            return;
+            return false;
         }
-        file.StoreBuffer(memory.ToArray());
         _hud.Say("Saved. F9 comes back to here.");
+        return true;
     }
 
     private void QuickLoad()

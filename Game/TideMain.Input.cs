@@ -299,23 +299,13 @@ public partial class TideMain
         else if (_game.Seconds < 1) _hud.Say("Click the marked floor to go in. A right click shows everything that can be done with a thing.");
     }
 
-    private ulong _giveUpUntil;
-
     private void KeyPressed(InputEventKey key)
     {
         if (_pause.KeyPressed(key.Keycode)) return;
         switch (key.Keycode)
         {
             case Key.F8 or Key.R when _game.Over || key.Keycode == Key.F8:
-                // F8 lies beside F9: an evening under way is only given up if it is pressed twice.
-                if (!_game.Over && _game.Seconds >= 1 && Time.GetTicksMsec() > _giveUpUntil)
-                {
-                    _giveUpUntil = Time.GetTicksMsec() + 4000;
-                    _hud.Notice("F8 once more gives this evening up and starts another.");
-                    return;
-                }
-                _giveUpUntil = 0;
-                StartAgain();
+                _pause.AskRestart();
                 return;
             case Key.F9:
                 QuickLoad();

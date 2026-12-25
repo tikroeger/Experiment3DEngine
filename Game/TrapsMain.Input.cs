@@ -12,7 +12,6 @@ public partial class TrapsMain
 
     private Vector2 _mouse;
     private bool _aiming, _paused;
-    private ulong _againUntil;
     private ThrowPlan? _plan;
     private (int Who, Int3 From, Int3? Cell, int Thing, long Beat) _planFor;
 
@@ -271,13 +270,8 @@ public partial class TrapsMain
             case Key.F9:
                 QuickLoad();
                 break;
-            // It lies between saving and loading: once more to be sure.
-            case Key.F8 when !_game.Won && Time.GetTicksMsec() > _againUntil:
-                _againUntil = Time.GetTicksMsec() + 4000;
-                _hud.Say("Begin again from the start? F8 once more.");
-                break;
             case Key.F8:
-                StartAgain();
+                _pause.AskRestart();
                 break;
         }
     }

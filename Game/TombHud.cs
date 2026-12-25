@@ -75,6 +75,7 @@ public sealed partial class TombHud : Control
         AddChild(_hintBox);
         AddChild(_sheet = Sheet.Create());
         AddChild(_toast = Toast.Create(Ui.Margin + DayBar.Tall + Ui.Gap));
+        _toast.Beside = new Control[] { _goalsBox };
     }
 
     public void Say(string text) => _toast.Say(LastSaid = text);

@@ -31,12 +31,19 @@ public sealed partial class GameMenu : Control
     private Sheet _sheet = null!;
 
     public bool Open => _sheet.Visible;
+    /// <summary>The question whether to start again is up.</summary>
+    public bool AsksToRestart => Open && _asking;
 
     /// <summary>What the game can do. Null where it cannot.</summary>
-    public Action? Save { get; init; }
+    /// <summary>Saves, says so, and tells whether it worked.</summary>
+    public Func<bool>? Save { get; init; }
     public Action? Load { get; init; }
+    /// <summary>Is there a save to load? Without one the menu does not offer it.</summary>
+    public Func<bool>? HasSave { get; init; }
     public Action? Help { get; init; }
     public Action? Restart { get; init; }
+    /// <summary>The game asks by itself before it starts again; else the menu does.</summary>
+    public bool RestartAsks { get; init; }
 
     public override void _Ready()
     {
@@ -51,6 +58,7 @@ public sealed partial class GameMenu : Control
 
     public void Pause()
     {
+        _asking = false;
         var rows = new VBoxContainer();
         rows.AddThemeConstantOverride("separation", 10);
         void Row(string text, string icon, string key, Action? act, bool main = false)
@@ -75,10 +83,10 @@ public sealed partial class GameMenu : Control
             rows.AddChild(button);
         }
         Row("Go on", "play", "Esc", () => { }, main: true);
-        Row("Save", "save", "F5", Save);
-        Row("Load the last save", "folder-open", "F9", Load);
+        Row("Save", "save", "F5", Save == null || NothingToLose?.Invoke() == true ? null : () => Save());
+        Row("Load the last save", "folder-open", "F9", HasSave?.Invoke() == false ? null : Load);
         Row("Help", "circle-question-mark", "H", Help);
-        Row("Start again", "rotate-ccw", "F8", Restart);
+        Row("Start again", "rotate-ccw", "F8", Restart == null ? null : AskRestart);
         Row("Settings", "settings", "", Settings);
         Row("Other games", "log-out", "", () => Leave(() => GetTree().ChangeSceneToFile(StartScreen.Path)));
         Row("Quit", "door-open", "", () => Leave(() => GetTree().Quit()));
@@ -88,8 +96,38 @@ public sealed partial class GameMenu : Control
     /// <summary>Is there nothing to lose, as before the first step or after the end? Then leaving asks no question.</summary>
     public Func<bool>? NothingToLose { get; init; }
 
+    /// <summary>Something that has to be seen even over the last page, as that a save cannot be loaded.</summary>
+    public void Tell(string title, string text)
+    {
+        _asking = false;
+        _sheet.Show(title, $"[center]{text}[/center]", 460, ("Go on", "play", _sheet.Close));
+    }
+
+    private bool _asking;
+
+    /// <summary>Starts again, but asks first if there is something to lose. For the menu and for F8, which lies between saving and loading; F8 once more says yes.</summary>
+    public void AskRestart()
+    {
+        if (Restart == null) return;
+        if (RestartAsks || NothingToLose?.Invoke() == true)
+        {
+            _sheet.Close();
+            Restart();
+            return;
+        }
+        _sheet.Show("Start again?", "[center]What you have not saved is lost.[/center]", 460, ("Stay", "undo-2", _sheet.Close), ("Start again", "rotate-ccw", GiveUp));
+        _asking = true;
+    }
+
+    private void GiveUp()
+    {
+        _sheet.Close();
+        Restart!();
+    }
+
     private void Leave(Action go)
     {
+        _asking = false;
         if (NothingToLose?.Invoke() == true)
         {
             go();
@@ -99,8 +137,10 @@ public sealed partial class GameMenu : Control
         if (Save != null)
             answers.Add(("Save and leave", "save", () =>
             {
-                Save();
-                go();
+                if (Save()) go();
+                else
+                    _sheet.Show("Not saved", "[center]The game could not be saved. Is the disk full? If you leave now, what you have not saved is lost.[/center]", 560,
+                        ("Stay", "undo-2", Pause), ("Leave", "door-open", go));
             }));
         answers.Add(("Leave", "door-open", go));
         _sheet.Show("Leave the game?", $"[center]{(Save != null ? "What you have not saved is lost." : "This game cannot be saved yet: you will start from the beginning next time.")}[/center]", 560, answers.ToArray());
@@ -145,7 +185,15 @@ public sealed partial class GameMenu : Control
     public bool KeyPressed(Key key)
     {
         if (!Open) return false;
-        var act = key switch { Key.F5 => Save, Key.F9 => Load, Key.H or Key.F1 => Help, Key.F8 => Restart, _ => null };
+        Action? act = key switch
+        {
+            Key.F5 when Save != null => () => Save(),
+            Key.F9 => Load,
+            Key.H or Key.F1 => Help,
+            Key.F8 when AsksToRestart => GiveUp,
+            Key.F8 when Restart != null => AskRestart,
+            _ => null,
+        };
         if (act != null || key is Key.Escape or Key.P) Close();
         act?.Invoke();
         return true;
