@@ -176,7 +176,7 @@ public sealed partial class TombGame
             if (e.ThingType == TombDefs.Boulder) Hurt(who, 2, "is run over by the boulder");
             else if (e.ThingType == TombDefs.Dart) Hurt(who, 1, "is hit by a dart");
             else if (e.Cause == "spikes") Hurt(who, 1, $"is too heavy for the plate ({who.Weight:0} kg): spikes!");
-            else if (e.Cause?.StartsWith("blades") == true) Hurt(who, 1, "is caught by a blade");
+            else if (e.Cause?.StartsWith("thorns") == true) Hurt(who, 1, "walks into the thorns");
             else Hurt(who, 1, "is hit");
         };
         Sim.Traps.Happened += news =>

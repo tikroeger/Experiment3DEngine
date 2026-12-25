@@ -355,8 +355,11 @@ public class TombTests
     public void TheBoulderComesThroughBothWaysAndLeavesTheWayOutFree()
     {
         var game = NewGame();
+        Run(game, 0.1);
         Put(game, Nessa(game), 21, 6);
         Put(game, Bo(game), 18, 15); // the plate: the gate is open
+        Run(game, 0.5);
+        Assert.True(game.Find("inner_gate").IsOpen);
         game.Sim.Traps.SetOff(game.Sim.Traps.Find("wake")!);
         var seen = new HashSet<string>();
         for (int i = 0; i < 45 * 60; i++)
@@ -367,7 +370,7 @@ public class TombTests
         }
         Assert.Equal(["gallery", "procession", "west_way"], seen.Order());
         var end = game.Find("boulder").Cell;
-        // From the burial chamber by the blades to the gate one still gets out.
+        // From the burial chamber by the thorns to the gate one still gets out.
         Put(game, Nessa(game), 27, 28);
         Assert.True(game.Go(Nessa(game), new Int3(21, 1, 12)), $"the boulder lies at {end}");
     }

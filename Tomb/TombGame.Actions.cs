@@ -189,6 +189,14 @@ public sealed partial class TombGame
         return Sim.OrderMove(who.Agent, cell);
     }
 
+    /// <summary>Sends all who are up to one place, side by side. How many of them found a way.</summary>
+    public int GoTogether(Int3 cell)
+    {
+        if (Over) return 0;
+        foreach (var who in Up) who.Then = null;
+        return Sim.OrderGroupMove(Up.Select(w => w.Agent).ToList(), cell);
+    }
+
     public bool Drop(Explorer who, Entity item) => !who.Down && !Over && Sim.Drop(who.Agent, item);
 
     /// <summary>Hands something to the other, who has to stand beside.</summary>

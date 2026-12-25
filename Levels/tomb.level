@@ -11,7 +11,7 @@ set light=70
 //   store    |  hall of columns  |  room of sand
 //   ---------+--- stone gate ----+--------------
 //   gallery: darts to the west, open floor to the east
-//   west  | embalmers | burial  | treasury | blades
+//   west  | embalmers | burial  | treasury | thorns
 //   way   |           | chamber |          |
 //   ------+-- processional way: the boulder waits at its east end
 //
@@ -154,10 +154,7 @@ object weight_plate 6,1,29 name=spike_plate label="floor plate" limit=100 senses
 object torch 5,2,24 face=w
 object torch 5,2,33 face=w
 
-// ---- the blades ----
-object blade 35,1,24 name=blade1
-object blade 35,1,27 name=blade2
-object blade 35,1,30 name=blade3
+// ---- the way of thorns ----
 object torch 36,2,22 face=e
 object torch 36,2,33 face=e
 
@@ -202,7 +199,7 @@ zone store 5,1,10..13,3,18 tags=room label="Store"
 zone sand_room 30,1,10..36,3,18 tags=room label="Room of Sand"
 zone gallery 7,1,19..34,3,21 tags=room label="Gallery"
 zone west_way 5,1,19..6,3,35 tags=room label="West Way"
-zone blade_way 35,1,19..36,3,35 tags=room label="Way of Blades"
+zone thorn_way 35,1,19..36,3,35 tags=room label="Way of Thorns"
 zone embalmers 8,1,22..13,3,35 tags=room label="Embalmers' Room"
 zone burial 14,1,22..28,3,35 tags=room label="Burial Chamber"
 zone treasury 29,1,22..34,3,35 tags=room label="Treasury"
@@ -227,29 +224,18 @@ end
 
 // Up to 100 kg walk over it unharmed, so it is no danger to walk round.
 trap spikes when=spike_plate delay=0.1s reset=2s avoid=0
-  set spike_plate out=true
   strike 5,1,28..6,1,29 strength=300 for=0.6s
-  wait 1.2s
-  set spike_plate out=false
 end
 
-trap blades1 every=3s
-  set blade1 out=true
+// These come up in a rhythm, one after the other, whoever is there.
+trap thorns1 every=3s
   strike 35,1,24..36,2,24 strength=300 for=0.9s
-  wait 0.9s
-  set blade1 out=false
 end
-trap blades2 every=3s phase=1s
-  set blade2 out=true
+trap thorns2 every=3s phase=1s
   strike 35,1,27..36,2,27 strength=300 for=0.9s
-  wait 0.9s
-  set blade2 out=false
 end
-trap blades3 every=3s phase=2s
-  set blade3 out=true
+trap thorns3 every=3s phase=2s
   strike 35,1,30..36,2,30 strength=300 for=0.9s
-  wait 0.9s
-  set blade3 out=false
 end
 
 trap gate when=hall_plate avoid=0

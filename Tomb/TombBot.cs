@@ -78,20 +78,23 @@ public sealed class TombBot
         return false;
     };
 
-    /// <summary>Through the blades one by one: each is passed right after it has gone back.</summary>
-    private static IEnumerable<Step> PastBlades(bool south)
+    /// <summary>Through the thorns one by one: each is passed right after it has gone back.</summary>
+    private static IEnumerable<Step> PastThorns(bool south)
     {
-        (string Name, int Z)[] blades = [("blades1", 24), ("blades2", 27), ("blades3", 30)];
-        foreach (var (name, z) in south ? blades : blades.Reverse())
+        (string Name, int Z)[] thorns = [("thorns1", 24), ("thorns2", 27), ("thorns3", 30)];
+        foreach (var (name, z) in south ? thorns : thorns.Reverse())
         {
             yield return Go(35, south ? z - 1 : z + 1);
             yield return (game, who) => JustBack(game, name) && game.Go(who, new Int3(35, 1, south ? z + 1 : z - 1));
         }
     }
 
-    /// <summary>Is a blade in, and will it stay so for as long as it takes to pass?</summary>
+    /// <summary>Have these thorns just gone back, so that there is time to pass?</summary>
     public static bool JustBack(TombGame game, string name) =>
-        !game.Find(name.Replace("blades", "blade")).Get("out").AsBool && game.Sim.Traps.Find(name)!.TicksLeft is var left && (left == 0 || left > 75);
+        game.Sim.Traps.All.First(t => t.Name == name) is { Fired: > 0 } trap && game.Sim.Traps.Active.All(a => a.Trap != trap)
+        && (game.Sim.Tick - 54 - PhaseOf(name)) % 180 is >= 0 and < 45;
+
+    private static int PhaseOf(string name) => (name[^1] - '1') * 60;
 
     private static bool GateOpen(TombGame g) => g.Find("inner_gate").IsOpen;
     private static bool HeartHome(TombGame g) => g.Aboard(g.Find("heart"));
@@ -119,13 +122,13 @@ public sealed class TombBot
             .. BlockOnPlate(), Take("bag2"), Take("bag3"),
             Do("mask_stand", VerbNames.Put, (g, _) => g.World.Entities.ContentWeight(g.Find("mask_stand")) > 25, "sandbag"),
             Do("mask_stand", VerbNames.Put, (g, _) => g.World.Entities.ContentWeight(g.Find("mask_stand")) > 40, "sandbag"),
-            Take("mask"), Go(23, 6), .. PastBlades(south: true), Take("gold1"), Go(35, 33), .. PastBlades(south: false), Go(23, 6),
+            Take("mask"), Go(23, 6), .. PastThorns(south: true), Take("gold1"), Go(35, 33), .. PastThorns(south: false), Go(23, 6),
         ]);
 
     /// <summary>Grabs the Heart as it is, and runs.</summary>
     public static TombBot Greedy() => new(
         [
-            Wait(GateOpen), Go(5, 21), Go(5, 37), Take("heart"), Run(true), .. PastBlades(south: false).Prepend(Go(35, 33)), Go(21, 6), Wait(HeartHome), Depart,
+            Wait(GateOpen), Go(5, 21), Go(5, 37), Take("heart"), Run(true), .. PastThorns(south: false).Prepend(Go(35, 33)), Go(21, 6), Wait(HeartHome), Depart,
         ],
         [.. BlockOnPlate(), Go(23, 6)]);
 

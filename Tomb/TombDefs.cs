@@ -29,7 +29,7 @@ public static class TombKeys
 public static class TombDefs
 {
     public const string Camel = "camel", Slab = "slab", Gate = "stone_gate", LowGate = "low_gate", Plate = "weight_plate", LooseSlab = "loose_slab",
-        Pedestal = "pedestal", Shelf = "shelf", Lever = "lever", Coffer = "coffer", Blade = "blade", Dart = "dart", Boulder = "boulder",
+        Pedestal = "pedestal", Shelf = "shelf", Lever = "lever", Coffer = "coffer", Dart = "dart", Boulder = "boulder",
         Sandbag = "sandbag", Block = "block",
         Heart = "heart", Mask = "mask", Cat = "cat", Sistrum = "sistrum", Jar = "jar", GoldBar = "gold_bar", Amulet = "amulet";
 
@@ -71,7 +71,6 @@ public static class TombDefs
             Size = new(2, 2, 2), BlocksMovement = true, BlocksSight = true, Weight = 9000,
             Rolls = new RollRules { Friction = 40, TopSpeed = 4200 }, // about as fast as Nessa runs with the Heart in her arms
         });
-        t.Add(new EntityDef(Blade) { Size = new(2, 1, 1), StopsThrown = false });
 
         // Furniture: in the way or on a wall, and nothing to do with it.
         t.Add(new EntityDef("dart_mouth") { FaceMounted = true });
@@ -85,7 +84,7 @@ public static class TombDefs
         t.Add(new EntityDef("sarcophagus") { Size = new(2, 1, 3), BlocksMovement = true });
         t.Add(new EntityDef("column") { Size = new(1, 3, 1), BlocksMovement = true, BlocksSight = true });
         foreach (string tall in new[] { "obelisk", "palm" }) t.Add(new EntityDef(tall) { Size = new(1, 3, 1), BlocksMovement = true });
-        t.Add(new EntityDef("guardian") { Size = new(1, 2, 1), BlocksMovement = true });
+        t.Add(new EntityDef("guardian") { Size = new(1, 2, 2), BlocksMovement = true });
         return t;
     }
 }
