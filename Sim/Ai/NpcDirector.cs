@@ -614,6 +614,7 @@ public sealed partial class NpcDirector
             var prev = _lastCell[i];
             if (c == prev) continue;
             _lastCell[i] = c;
+            if (a.InLeap?.To == c) continue; // heard when they land
             // In long: a cell may be anywhere an int reaches (Simulation.Teleport takes any).
             if (Math.Abs((long)c.X - prev.X) > 1 || Math.Abs((long)c.Y - prev.Y) > 1 || Math.Abs((long)c.Z - prev.Z) > 1)
             {
@@ -627,6 +628,16 @@ public sealed partial class NpcDirector
             Sim.EmitNoise(new Noise(Sim.BodyOf(a), loudness, NoiseKind.Footstep, a));
             if (world == _world && (i >= agents.Count || agents[i] != a)) i = Sim.IndexFrom(a.Id + 1) - 1;
         }
+    }
+
+    /// <summary>Somebody has come down after a leap.</summary>
+    internal void Landed(Agent agent, double louder)
+    {
+        Resolve(must: false); // agents move before the director's first step after a load
+        int i = Sim.IndexFrom(agent.Id);
+        if (i < _lastCell.Count && Sim.Agents[i] == agent) _lastCell[i] = agent.Cell;
+        double loudness = Math.Min(Sim.FootstepsOf(agent) * louder, double.MaxValue);
+        if (loudness > 0 && _brains.Count > 0) Sim.EmitNoise(new Noise(Sim.BodyOf(agent), loudness, NoiseKind.Footstep, agent));
     }
 
     /// <summary>A mover has carried an agent along by so much: that is no step of its own, and makes no noise.</summary>

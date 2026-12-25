@@ -27,6 +27,8 @@ public sealed partial class Builder
     }
 
     // ---- what a game decides ----
+    //
+    // (Its functions only answer a question, see World.Ask: no file is loaded meanwhile, that throws.)
 
     /// <summary>
     /// Who pays. Null: everything built at once is free, only plans need goods, and nothing comes back when something is taken down.
@@ -90,7 +92,7 @@ public sealed partial class Builder
     /// <summary>What a thing costs a player now, without what the game says costs 0. A price nobody could pay or save is refused here, before anything is done.</summary>
     private IReadOnlyList<GoodsAmount> Price(int player, BuildDef def)
     {
-        if (CostOf?.Invoke(player, def) is not { } cost) return def.Cost;
+        if ((CostOf == null ? null : _world.Ask(CostOf, player, def)) is not { } cost) return def.Cost;
         var price = new List<GoodsAmount>(cost.Count);
         foreach (var c in cost)
         {
@@ -100,6 +102,9 @@ public sealed partial class Builder
         }
         return price;
     }
+
+    /// <summary>How much of something a player has, by the game's word.</summary>
+    private long Has(int player, string good) => _world.Ask(Funds!.Has, player, good);
 
     /// <summary>What comes back of a thing. Without funds nobody has paid for it, so nothing does.</summary>
     private List<GoodsAmount> Refund(int player, BuildDef def) => Funds == null ? new() : Part(Price(player, def), def.Refund);

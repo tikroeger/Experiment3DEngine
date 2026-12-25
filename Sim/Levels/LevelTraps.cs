@@ -34,6 +34,14 @@ public static class LevelTraps
         foreach (string type in o.Data.List(Holds)) yield return HandleOf(type, o.Data.Text($"{Holds}.{++i}.{Name}"));
     }
 
+    /// <summary>The names given to an object and to what it holds.</summary>
+    internal static IEnumerable<string> Names(LevelObject o)
+    {
+        if (o.Data.Text(Name) is { Length: > 0 } name) yield return name;
+        for (int i = o.Data.List(Holds).Count(); i > 0; i--)
+            if (o.Data.Text($"{Holds}.{i}.{Name}") is { Length: > 0 } inner) yield return inner;
+    }
+
     private static string HandleOf(string type, string? name) => string.IsNullOrEmpty(name) ? type : name;
 
     /// <summary>The data of an object with other names for it and for what it holds.</summary>

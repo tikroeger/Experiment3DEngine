@@ -81,6 +81,7 @@ public class NavCellsTests
         }
         for (int i = 0; i < 25; i++) Change(sim, r);
         for (int i = 0; i < 3; i++) sim.Spawn("a" + i, new(r.Next(-10, 22), 1, r.Next(-10, 22))).WadeBonus = 60 * i;
+        if (r.Next(2) == 0) sim.Agents[1].Leap = new LeapRules { Cost = 3 + r.Next(3), Points = 5 + r.Next(5) };
         return sim;
     }
 

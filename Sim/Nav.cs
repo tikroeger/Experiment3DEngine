@@ -5,7 +5,7 @@ namespace Sim;
 /// always in step with the world. A character is one cell wide and two tall
 /// and is identified by the cell its feet are in.
 /// </summary>
-public static class Nav
+public static partial class Nav
 {
     /// <summary>Largest height difference that can be walked without a ladder.</summary>
     public const float MaxStep = 0.5f;
@@ -195,6 +195,7 @@ public static class Nav
     /// </summary>
     public static int StepPoints(World w, Int3 from, Int3 to, Agent? mover = null)
     {
+        if (mover?.Leap is { } leap && IsLeap(from, to)) return leap.Points;
         int points = StepPoints(from.X != to.X && from.Z != to.Z, MoveCost(w, to));
         // Opening a closed door on the way costs what its "open" (and "unlock") verbs cost.
         if (w.Blockers != null && Portal(w, from, to, mover, out _, out int extra)) points += extra;
@@ -223,6 +224,9 @@ public static class Nav
             var b = new Int3(a.X + dx, a.Y, a.Z + dz);
             if (CanStep(w, a, b, ignoreFill, wadeBonus, mover)) result.Add((b, Sqrt2 * MoveCost(w, b)));
         }
+        if (mover?.Leap is not { } leap) return;
+        foreach (var d in Leaps)
+            if (CanLeap(w, a, a + d, ignoreFill, wadeBonus)) result.Add((a + d, leap.Cost));
     }
 
     /// <summary>

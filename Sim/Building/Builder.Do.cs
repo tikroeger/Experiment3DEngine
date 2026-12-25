@@ -369,7 +369,7 @@ public sealed partial class Builder
                 if (_known[d.Item.Def] is { Def: { IsPiece: true, Floats: false } } k && !_sim.Structure.WouldBeSupported(PieceOf(k.Def.Form, d.Item), k.Id, ShapeOf(k.Def.Form), along.Pieces)) return BuildReason.Unsupported;
         if (Funds != null)
             foreach (var good in again.SelectMany(d => d.Goods).GroupBy(g => g.Good))
-                if (Funds.Has(player, good.Key) < good.Sum(g => (long)g.Count)) return BuildReason.TooExpensive;
+                if (Has(player, good.Key) < good.Sum(g => (long)g.Count)) return BuildReason.TooExpensive;
         foreach (var d in steps)
         {
             if (d.Kind == DeedKind.Built && Find(d) is { } thing && WhyNotTakeDown(thing, null, false) is { IsNone: false } why) return why;
