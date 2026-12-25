@@ -11,7 +11,7 @@ namespace Steam;
 /// <param name="Scuttle">What a scuttle of coal costs (10 units of the simulation, 25 kg).</param>
 /// <param name="Wage">For each worker, each day after their first.</param>
 /// <param name="Rent">For the ground the works stand on, every day.</param>
-/// <param name="Rush">Hours in which somebody wants more than usual.</param>
+/// <param name="Rush">Hours in which somebody wants more than usual. Saves know them by their number: new ones only at the end, and none taken out, or an old save means another customer.</param>
 /// <param name="Refund">Of a hundred crowns so many come back for what is taken down.</param>
 /// <param name="Storey">Where the work of the two hands parts: what stands at this height or above it is up, all else down.</param>
 /// <param name="SecondIsUp">The second hand has the upper floors, and not the lower ones.</param>
