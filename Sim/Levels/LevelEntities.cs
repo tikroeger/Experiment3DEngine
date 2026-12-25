@@ -20,13 +20,16 @@ namespace Sim.Levels;
 /// quarter turns.</item>
 /// <item><c>holds=a,b</c> puts new entities of those types inside it; <c>holds.1.key=value</c>
 /// sets state on the first of them.</item>
+/// <item><c>run=4</c>, for what one climbs on (<see cref="EntityDef.Climb"/>): so many pieces from there on, a
+/// ladder upwards, steep stairs upwards in the direction they face.</item>
 /// <item>Every other key becomes state of the entity: <c>true</c> and <c>false</c> as flags,
 /// numbers as numbers, the rest as text (<c>locked=true key=vault</c>).</item>
 /// </list>
 /// </summary>
 public static class LevelEntities
 {
-    private const string Holds = "holds", Cut = "cut", Mount = "mount";
+    private const string Holds = "holds", Cut = "cut", Mount = "mount", Run = "run";
+    private const int LongestRun = 256;
 
     /// <summary>
     /// Spawns an entity for every object whose type the world's entity table knows, in the
@@ -73,6 +76,7 @@ public static class LevelEntities
     {
         if (!world.EntityDefs.TryGet(obj.Type, out var def))
             throw new InvalidOperationException($"{obj}: there is no entity type '{obj.Type}'");
+        if (def.Climb != null && obj.Data.Text(Run) is { } run) return SpawnRun(world, obj, def, run);
         var store = world.Entities;
 
         // Everything is checked before anything is made, so a refusal leaves no half-built thing behind.
@@ -135,7 +139,7 @@ public static class LevelEntities
                     if (facing % 90 != 0) throw new InvalidOperationException($"{obj}: an entity turns by quarter turns only, not to {facing} degrees");
                     int rotation = facing / 90;
                     if (!store.CanPlaceInCells(def, obj.Cell, rotation))
-                        throw new InvalidOperationException($"{obj}: a '{def.Name}' does not fit there; the cell is solid or something stands in it");
+                        throw new InvalidOperationException($"{obj}: a '{def.Name}' does not fit there; {(store.IsCutThrough(def, obj.Cell, rotation) ? "a wall or floor runs through it" : "the cell is solid or something stands in it")}");
                     entity = store.Spawn(def.Name, obj.Cell, rotation);
                 }
                 if (entity == null) throw new InvalidOperationException($"{obj}: the '{def.Name}' could not be placed");
@@ -169,6 +173,31 @@ public static class LevelEntities
             foreach (var (face, was) in cut) world.SetFace(face.Cell, face.Axis, was);
             throw;
         }
+    }
+
+    /// <summary>Several pieces that go on from one another; all or none. Returns the first.</summary>
+    private static Entity SpawnRun(World world, LevelObject obj, EntityDef def, string run)
+    {
+        if (!int.TryParse(run, NumberStyles.None, CultureInfo.InvariantCulture, out int count) || count is < 1 or > LongestRun)
+            throw new InvalidOperationException($"{obj}: run={run} should be a number from 1 to {LongestRun}");
+        var step = def.Climb!.Slopes ? Turning.Ahead((obj.Facing ?? 0) / 90) + Int3.Up : new Int3(0, def.Size.Y, 0);
+        var data = obj.Data.Where(d => d.Key != Run).ToArray();
+        var made = new List<Entity>();
+        int loads = world.LoadCount;
+        world.BeginChange();
+        try
+        {
+            for (int i = 0; i < count; i++)
+                made.Add(SpawnOne(world, new LevelObject(obj.Type, new(obj.Cell.X + i * step.X, obj.Cell.Y + i * step.Y, obj.Cell.Z + i * step.Z), obj.Facing, obj.Face, data) { Line = obj.Line }));
+        }
+        catch
+        {
+            if (world.LoadCount == loads)
+                foreach (var e in made) if (e.Alive) world.Entities.Remove(e);
+            throw;
+        }
+        finally { world.EndChange(); }
+        return made[0];
     }
 
     private static bool TrySplitHolds(string key, out int index, out string state)

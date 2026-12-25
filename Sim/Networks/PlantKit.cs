@@ -52,16 +52,17 @@ public static class PlantKit
     /// above it. The ash comes out in front, the smoke behind; where either is not carried off, the fire goes out.
     /// Its opening is the damper. A minute at full fire burns 60 units; it burns up in 10 s and down in 5.
     /// </summary>
-    public static NetworkNodeDef Firebox(string name = "firebox", string fuel = "coal", string? ash = "ash", string? smoke = "smoke", int heatPerFuel = 4000)
+    /// <param name="grates">So many times as large a fire, all in all.</param>
+    public static NetworkNodeDef Firebox(string name = "firebox", string fuel = "coal", string? ash = "ash", string? smoke = "smoke", int heatPerFuel = 4000, int grates = 1)
     {
         var ports = new List<NetworkPortDef>
         {
-            NetworkPortDef.Intake(fuel, 2) with { Capacity = 8 },
-            NetworkPortDef.Out(Heat, 2 * heatPerFuel) with { Capacity = 4 * heatPerFuel, MaxRate = Math.Max(1, heatPerFuel / 8), Offset = new(0, 1, 0), UpTo = 900 },
+            NetworkPortDef.Intake(fuel, 2) with { Capacity = 8 * grates },
+            NetworkPortDef.Out(Heat, 2 * heatPerFuel) with { Capacity = 4 * heatPerFuel * grates, MaxRate = Math.Max(1, heatPerFuel / 8) * grates, Offset = new(0, 1, 0), UpTo = 900 },
         };
-        if (ash != null) ports.Add(NetworkPortDef.Outlet(ash, 1) with { Capacity = 8, Offset = new(0, 0, -1) });
-        if (smoke != null) ports.Add(NetworkPortDef.Outlet(smoke, 20) with { Capacity = 60, MaxRate = 4, Offset = new(0, 0, 1) });
-        return new(name, 1, ports.ToArray()) { Period = 20, Rises = 100, Falls = 50 };
+        if (ash != null) ports.Add(NetworkPortDef.Outlet(ash, 1) with { Capacity = 8 * grates, Offset = new(0, 0, -1) });
+        if (smoke != null) ports.Add(NetworkPortDef.Outlet(smoke, 20) with { Capacity = 60 * grates, MaxRate = 4 * grates, Offset = new(0, 0, 1) });
+        return new(name, grates, ports.ToArray()) { Period = 20, Rises = 100, Falls = 50 };
     }
 
     /// <summary>Warms the network in its cell with electricity.</summary>
@@ -176,7 +177,11 @@ public static class PlantKit
     }
 
     /// <summary>All machines <see cref="AddWorksTo"/> adds.</summary>
-    public static IEnumerable<NetworkNodeDef> WorksMachines => WorksBoilers.Select(b => b.Fires).Concat(WorksEngines).Append(Generator("great_generator", 400)).Concat(Belts);
+    public static IEnumerable<NetworkNodeDef> WorksMachines => WorksBoilers.Select(b => b.Fires).Concat(WorksEngines).Append(Generator("great_generator", 400)).Concat(Belts).Append(ExhaustHead());
+
+    /// <summary>The open end of an exhaust pipe, up on the roof: the steam of an engine goes straight out by it into the cell above, however short the pipe is. An engine without a condenser wants one.</summary>
+    public static NetworkNodeDef ExhaustHead(string name = "exhaust_head", int rate = 1000) =>
+        new(name, 0, NetworkPortDef.Through(Steam), NetworkPortDef.Vent(Steam, new(0, 1, 0))) { Link = new(rate) { OpenEnd = true } };
 
     /// <summary>A chimney at the end of a flue, which comes from the left. Its opening is the damper that all its fires share.</summary>
     public static NetworkNodeDef Chimney(string name, int height, int draws) =>

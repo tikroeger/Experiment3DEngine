@@ -72,8 +72,7 @@ public partial class PlantMain
                             break;
                         case "shot":
                             await Frames(8);
-                            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-                            var image = GetViewport().GetTexture().GetImage();
+                            var image = GetViewport().Picture();
                             image.Resize(1200, 1200 * image.GetHeight() / image.GetWidth(), Image.Interpolation.Lanczos);
                             image.SaveJpg($"{_remote}/{w[1]}.jpg", 0.6f);
                             break;

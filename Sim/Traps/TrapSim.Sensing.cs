@@ -160,7 +160,7 @@ public sealed partial class TrapSim
         if (!e.Def.BlocksMovement) into.AddRange(cells);
         else
             foreach (var c in cells)
-                if (c.Y == e.Cell.Y + e.Size.Y - 1) into.Add(c + Int3.Up);
+                if (e.Def.Shape == null ? c.Y == e.Cell.Y + e.Size.Y - 1 : !cells.Contains(c + Int3.Up)) into.Add(c + Int3.Up);
     }
 
     /// <summary>For flights: a thing has come into a cell.</summary>

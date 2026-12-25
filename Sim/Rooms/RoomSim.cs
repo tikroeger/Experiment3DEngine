@@ -341,13 +341,13 @@ public sealed class RoomSim
         foreach (var c in r.Box.Cells())
             if (_sim.TearsPipes(c) && trial.IsFullSolid(c)) return Reason.PipeInTheWay;
         foreach (var (a, from, to) in people)
-            if (!Holds(a, from) || !Holds(a, to) || from != to && !a.OffTheGround && !Nav.CanStep(trial, from, to, ignoreFill: true)) return Reason.Occupied;
+            if (!Holds(a, from) || !Holds(a, to) || from != to && !a.OffTheGround && !Nav.CanStep(trial, from, to, ignoreFill: true, mover: a.Crawl != null ? a : null)) return Reason.Occupied;
         return Reason.None;
 
         static bool Body(Box3 box, Int3 feet) => box.Contains(feet) || box.Contains(feet + Int3.Up);
         bool Holds(Agent a, Int3 c)
         {
-            if (!a.OffTheGround) return Nav.IsStandable(trial, c, ignoreFill: true);
+            if (!a.OffTheGround) return Nav.IsStandable(trial, c, ignoreFill: true, mover: a.Crawl != null ? a : null);
             var head = c + Int3.Up;
             return !trial.IsFullSolid(c) && trial.GetSolid(head) == MaterialTable.Air && trial.GetFace(head, Axis.Y) == MaterialTable.Air;
         }

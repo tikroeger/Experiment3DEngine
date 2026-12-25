@@ -489,7 +489,7 @@ public sealed partial class StructureSim
                     if (_world.GetFace(low, (Axis)a) != MaterialTable.Air)
                     {
                         Hit(Piece.Face(low, (Axis)a), centre, reach16, power);
-                        continue;
+                        if (_world.Materials.Closes(_world.GetFace(low, (Axis)a))) continue; // through a grating it goes on
                     }
                     if (_world.IsFullSolid(n))
                     {

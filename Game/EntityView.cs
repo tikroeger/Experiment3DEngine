@@ -398,7 +398,7 @@ public partial class EntityView : Node3D
         if (e.Placement != EntityPlacement.Face)
         {
             var extent = e.Def.FaceMounted ? new Int3(1, 1, 1) : e.Size;
-            float y = Nav.FeetHeight(_ground, c);
+            float y = e.Def.Climb is { Slopes: true } ? c.Y : Nav.FeetHeight(_ground, c);
             // What one could pick up lies on the snow rather than under it.
             if (e.Def.Carriable && _ground.GetFill(c) is { Amt: > 0 } fill && _ground.Materials[fill.Mat].Kind == MaterialKind.Granular)
                 y = Mathf.Max(y, c.Y + fill.Amt / 255f + 0.03f);
@@ -432,9 +432,12 @@ public partial class EntityView : Node3D
                 return e.Def.Size.Y;
             case EntityPlacement.Cells:
             {
-                if (_cut.IsHidden(e.Cell)) return 0;
+                var foot = e.Cell;
+                // What an upright cut runs through is shown whole, as in a drawing, and not sliced.
+                if (_cut.Front is { } front && front.Hides(foot.X, foot.Z)) foot += new Int3(e.Size.X - 1, 0, e.Size.Z - 1);
+                if (_cut.IsHidden(foot)) return 0;
                 int rows = 1;
-                while (rows < e.Def.Size.Y && !_cut.IsHidden(e.Cell with { Y = e.Cell.Y + rows })) rows++;
+                while (rows < e.Def.Size.Y && !_cut.IsHidden(foot with { Y = foot.Y + rows })) rows++;
                 return rows;
             }
             case EntityPlacement.Face when e.Axis == Axis.Y:

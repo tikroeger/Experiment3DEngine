@@ -122,8 +122,7 @@ public partial class SteamMain
             case "look": _camera.CenterOn(new Vector3(N(1), 1, N(2))); await Wait(0.7); _looks++; break;
             case "shot":
                 await Frames(8);
-                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-                var image = GetViewport().GetTexture().GetImage();
+                var image = GetViewport().Picture();
                 image.Resize(1200, 1200 * image.GetHeight() / image.GetWidth(), Image.Interpolation.Lanczos);
                 image.SaveJpg($"{folder}/{w[1]}.jpg", 0.6f);
                 break;

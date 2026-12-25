@@ -76,12 +76,13 @@ public partial class HeistMain
     private void RunAutomation()
     {
         if (_shotPath == null || ++_frames != _shotFrame) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 
     private async Task Run(string play)
     {
+        Input.UseAccumulatedInput = false; // else a move of the real mouse is merged into one of the script's, and changes where it goes
         int code = 1;
         try
         {
@@ -195,8 +196,7 @@ public partial class HeistMain
         if (_shots == null) return;
         Directory.CreateDirectory(_shots);
         await Frames(12);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"heist-{name}.png"));
+        GetViewport().Picture().SavePng(Path.Combine(_shots, $"heist-{name}.png"));
     }
 
     private Agent Guard(int index) => _game.Guards.ElementAt(index);

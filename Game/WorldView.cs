@@ -121,6 +121,27 @@ public partial class WorldView : Node3D
     }
 
     /// <summary>
+    /// Cuts the world open upright in front of someone, so that one sees all floors behind the plane at once. Cheap to call every
+    /// frame: a step of theirs only redraws the columns between the old plane and the new one.
+    /// </summary>
+    /// <param name="across">The axis the plane stands across, see <see cref="Section"/>. Null: the shorter one of the building they are in, so that one looks along its length; outdoors Z.</param>
+    public void OpenInFrontOf(Int3 cell, Axis? across = null)
+    {
+        if (across == null)
+        {
+            if (_opened is not { } opened || opened.Cell != cell) _opened = opened = (cell, Cutaway.Around(_world, cell));
+            across = opened.Cut.Area is { } a && a.MaxX - a.MinX < a.MaxZ - a.MinZ ? Axis.X : Axis.Z;
+        }
+        SetCut(Cutaway.None with { Front = Section.Before(cell, across.Value, Side()) });
+    }
+
+    /// <summary>The same with the plane at the near end of a room: its wall is gone, and all that is in it stays. To look at a hall as a whole.</summary>
+    /// <param name="room">The columns inside, without walls built of blocks.</param>
+    /// <param name="across">Null: the shorter axis of the room.</param>
+    public void OpenRoom(Footprint room, Axis? across = null) =>
+        SetCut(Cutaway.None with { Front = Section.AtNearEnd(room, across ?? (room.MaxX - room.MinX < room.MaxZ - room.MinZ ? Axis.X : Axis.Z), Side()) });
+
+    /// <summary>
     /// Hides everything at or above a level: within the box of <paramref name="wallCut"/>, whose
     /// walls are lowered too, or in the whole world without one.
     /// </summary>

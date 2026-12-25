@@ -329,6 +329,13 @@ public sealed partial class World
         return c.FaceY[i] != MaterialTable.Air ? ColumnCover.Floor : ColumnCover.None;
     }
 
+    /// <summary>What a cell does to what comes down from the sky: as <see cref="CoverAt"/>, but a grating (<see cref="MaterialDef.Grated"/>) covers nothing.</summary>
+    internal ColumnCover SkyCoverAt(Int3 p)
+    {
+        var cover = CoverAt(p);
+        return cover == ColumnCover.Floor && Materials.AnyGrated && GetSolid(p) == MaterialTable.Air && !Materials.Closes(GetFace(p, Axis.Y)) ? ColumnCover.None : cover;
+    }
+
     /// <summary>
     /// How high something thrown up from a cell can get in that cell's column: the height of
     /// the highest cell it can enter without passing through cover (see <see cref="CoverAt"/>),
@@ -355,6 +362,18 @@ public sealed partial class World
     /// the opening. Nothing comes up through that either.
     /// </summary>
     public bool HoldsFillUp(Int3 p) => HasFloorIn(p) || Blockers != null && Entities.FaceBlocksMovement(p, Axis.Y);
+
+    /// <summary>The same for one sort of fill: a grating holds only what is too coarse for it.</summary>
+    internal bool HoldsFillUp(Int3 p, ushort fill) =>
+        HasFloorIn(p) && (GetSolid(p) != MaterialTable.Air || Materials.Holds(GetFace(p, Axis.Y), fill)) || Blockers != null && Entities.FaceBlocksMovement(p, Axis.Y);
+
+    /// <summary>Is there a thin wall, or going up or down a floor, between two neighbouring cells that holds a fill back?</summary>
+    internal bool HoldsBack(Int3 a, Int3 b, ushort fill)
+    {
+        if (a.Y == b.Y) return Materials.Holds(GetFace(b.X != a.X ? b.X > a.X ? b : a : b.Z > a.Z ? b : a, b.X != a.X ? Axis.X : Axis.Z), fill);
+        var upper = a.Y > b.Y ? a : b;
+        return HasFloorIn(upper) && (GetSolid(upper) != MaterialTable.Air || Materials.Holds(GetFace(upper, Axis.Y), fill));
+    }
 
     /// <summary>
     /// True if no full block, half block or thin floor lies above the cell (see
@@ -423,7 +442,7 @@ public sealed partial class World
         }
 
         /// <summary>What a single cell contributes: the height below which it puts cells under cover.</summary>
-        private int CoverOf(Int3 p) => _world.CoverAt(p) switch
+        private int CoverOf(Int3 p) => _world.SkyCoverAt(p) switch
         {
             ColumnCover.Block => p.Y + 1,
             ColumnCover.Floor => p.Y,

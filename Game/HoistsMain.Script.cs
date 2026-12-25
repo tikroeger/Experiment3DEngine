@@ -50,7 +50,7 @@ public partial class HoistsMain
     private void RunAutomation()
     {
         if (_shotPath == null || ++_frames != _shotFrame) return;
-        GetViewport().GetTexture().GetImage().SavePng(_shotPath);
+        GetViewport().Picture().SavePng(_shotPath);
         GetTree().Quit();
     }
 
@@ -125,8 +125,8 @@ public partial class HoistsMain
     {
         if (_shots == null) return;
         Directory.CreateDirectory(_shots);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shots, $"hoists-{name}.png"));
+        await Frames(2);
+        GetViewport().Picture().SavePng(Path.Combine(_shots, $"hoists-{name}.png"));
     }
 
     private static void Expect(bool what, string otherwise)

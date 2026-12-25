@@ -54,6 +54,7 @@ public partial class SteamMain
 
     private async Task Run()
     {
+        Input.UseAccumulatedInput = false; // else a move of the real mouse is merged into one of the script's, and changes where it goes
         int code = 1;
         try
         {
@@ -153,8 +154,7 @@ public partial class SteamMain
         await Frames(12);
         if (check) Apart(name);
         if (_shots == null || DisplayServer.GetName() == "headless") return;
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GetViewport().GetTexture().GetImage().SavePng($"{_shots}/{name}.png");
+        GetViewport().Picture().SavePng($"{_shots}/{name}.png");
     }
 
     /// <summary>No panel covers another or is cut off by the edge.</summary>

@@ -355,6 +355,19 @@ internal static class CellRows
         return ~Vector128.Narrow(low, high).ExtractMostSignificantBits() & 0xFFFF;
     }
 
+    /// <summary>Which of the 16 thin walls or floors from an index on shut the opening they are in: all but gratings.</summary>
+    public static uint Closed(ushort[] faces, int first, MaterialTable materials)
+    {
+        uint there = NonZero(faces, first);
+        if (!materials.AnyGrated) return there;
+        for (uint left = there; left != 0; left &= left - 1)
+        {
+            int lx = BitOperations.TrailingZeroCount(left);
+            if (!materials.Closes(faces[first + lx])) there &= ~(1u << lx);
+        }
+        return there;
+    }
+
     /// <summary>Which of the 16 values from an index on are a certain one.</summary>
     public static uint Are(byte[] values, int first, byte value)
     {

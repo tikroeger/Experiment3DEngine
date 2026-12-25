@@ -2,12 +2,12 @@ namespace Sim;
 
 public sealed partial class World
 {
-    /// <summary>Is there open space between two neighbouring cells: no thin wall or floor, no half block's underside, nothing shut, and the second no full block?</summary>
+    /// <summary>Is there open space between two neighbouring cells: no thin wall or floor but a grating, no half block's underside, nothing shut, and the second no full block?</summary>
     internal bool OpenBetween(Int3 a, Int3 b)
     {
         if (IsFullSolid(b)) return false;
         var face = FaceRef.Between(a, b);
-        if (GetFace(face.Cell, face.Axis) != MaterialTable.Air) return false;
+        if (Materials.Closes(GetFace(face.Cell, face.Axis))) return false;
         if (face.Axis == Axis.Y && GetSolid(face.Cell) != MaterialTable.Air && GetShape(face.Cell) == CellShape.Slab) return false;
         return Blockers is not { } blockers || blockers.FaceGasPassage(face.Cell, face.Axis) >= 256;
     }

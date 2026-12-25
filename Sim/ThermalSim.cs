@@ -258,7 +258,7 @@ public sealed class ThermalSim
         for (int y = topY; y >= MaterialSim.KillY; y--)
         {
             var c = new Int3(x, y, z);
-            var cover = _world.CoverAt(c);
+            var cover = _world.SkyCoverAt(c);
             if (cover == ColumnCover.Block) return false;
             var (mat, amt) = _world.GetFill(c);
             if (amt != 0)
@@ -398,7 +398,7 @@ public sealed class ThermalSim
         if (there != null)
         {
             ushort face = there.Faces(axis)[j];
-            if (face != MaterialTable.Air) k = Math.Min(k, _shares[face]);
+            if (_world.Materials.Closes(face)) k = Math.Min(k, _shares[face]);
             // A half block closes the bottom of its cell like a floor of its material.
             if (axis == Axis.Y && there.Solid[j] != MaterialTable.Air && there.Shape[j] == (byte)CellShape.Slab)
                 k = Math.Min(k, _shares[there.Solid[j]]);
@@ -441,10 +441,10 @@ public sealed class ThermalSim
 
         // Where something other than air has a say in what crosses to the upper neighbours. Nothing in a step changes that.
         uint solid = CellRows.FullSolid(chunk, first);
-        uint wallX = solid | (solid | CellRows.NonZero(chunk.FaceX, first)) >> 1;
-        if (east != null && (IsFullSolid(east, first) || east.FaceX[first] != MaterialTable.Air)) wallX |= LastCell;
-        uint wallY = solid | (above == null ? 0 : CellRows.NonZero(above.Solid, first + toAbove) | CellRows.NonZero(above.FaceY, first + toAbove));
-        uint wallZ = solid | (south == null ? 0 : CellRows.FullSolid(south, first + toSouth) | CellRows.NonZero(south.FaceZ, first + toSouth));
+        uint wallX = solid | (solid | CellRows.Closed(chunk.FaceX, first, _world.Materials)) >> 1;
+        if (east != null && (IsFullSolid(east, first) || _world.Materials.Closes(east.FaceX[first]))) wallX |= LastCell;
+        uint wallY = solid | (above == null ? 0 : CellRows.NonZero(above.Solid, first + toAbove) | CellRows.Closed(above.FaceY, first + toAbove, _world.Materials));
+        uint wallZ = solid | (south == null ? 0 : CellRows.FullSolid(south, first + toSouth) | CellRows.Closed(south.FaceZ, first + toSouth, _world.Materials));
         uint doorsX = 0, doorsY = 0, doorsZ = 0;
         if (_world.Blockers != null)
         {
@@ -711,7 +711,7 @@ public sealed class ThermalSim
     private bool TryPlace(Int3 from, Int3 to, ushort mat, int yield, ref int quanta)
     {
         if (_world.IsFullSolid(to)) return false;
-        if (to.Y != from.Y ? _world.HasFloorIn(to) : _world.WallBetween(from, to)) return false;
+        if (_world.HoldsBack(from, to, mat)) return false;
         var (toMat, toAmt) = _world.GetFill(to);
         if (toAmt != 0 && toMat != mat) return false;
         int fits = Math.Min(quanta, (255 - toAmt) / yield);
