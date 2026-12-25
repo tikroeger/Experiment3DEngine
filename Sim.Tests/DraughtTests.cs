@@ -79,6 +79,24 @@ public class DraughtTests(ITestOutputHelper output)
         Balanced(row.Net);
     }
 
+    /// <summary>One reads a fire by its chimney: the less air, the blacker, also when it hardly burns any more, and nothing once it is out.</summary>
+    [Fact]
+    public void TheWorseItBurnsTheBlackerTheSmoke()
+    {
+        int last = -1;
+        foreach (int damper in new[] { 1000, 300, 150, 80, 30 })
+        {
+            var row = new Row(1, "short_chimney");
+            row.Chimney!.Opening = damper;
+            row.Run(120);
+            var fire = row.Fires[0];
+            output.WriteLine($"damper {damper}: {row.Now}");
+            Assert.True(fire.Smoke >= last && Math.Abs(row.Chimney.Smoke - fire.Smoke) <= 1, $"{fire.Smoke} after {last}");
+            last = fire.Smoke;
+        }
+        Assert.InRange(last, 600, 1000);
+    }
+
     /// <summary>The trouble of the weaving mill, and what cures it.</summary>
     [Fact]
     public void TwoFiresOnAShortChimneyStarveAndAHigherOneOrAFanHelps()

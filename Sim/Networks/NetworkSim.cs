@@ -152,7 +152,7 @@ public sealed class NetworkNode
     /// is short of air, from 1300 on it gets too much. <see cref="NetworkSim.Smoulders"/> at least. Not saved: right after a load 0, until the next step.
     /// </summary>
     public int Air { get; internal set; }
-    /// <summary>A fire, or a chimney: how black its smoke is, 0 to 1000. As with <see cref="Air"/>.</summary>
+    /// <summary>A fire, or a chimney: how black its smoke is, 0 to 1000: the share of the coal that goes up unburnt, however fast it burns. 0 when it is out. As with <see cref="Air"/>.</summary>
     public int Smoke { get; internal set; }
 
     /// <summary>A safety valve that is blowing.</summary>
