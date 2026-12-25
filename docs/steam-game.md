@@ -103,6 +103,12 @@ All of them take their power from one line shaft along the wall and need 150 tur
 
 **Ada is one person.** As long as the player is alone, a click sets a valve at once. From the moment there is a stoker, every valve and every repair is an *errand*: somebody walks there, one after the other, up or down the stair, and nobody stokes meanwhile. The fire is kept small on purpose (two buckets when one is left), so that her absence shows on the needle: oiling the bearing takes 8 s and costs about one bar of two (`WhileAdaIsDownInTheYardNobodyStokesAndTheNeedleShowsIt`). Regulators set their valves without her, which is what they are bought for; a second hand, Emil, costs 6 crowns a day from day 2 on. In the bots' games she goes down the stair three to seven times a day.
 
+**Next edition of the map** (it ends the saves of edition 5, so all of it goes in at once, after PLAYTESTER's next round):
+
+- The steam columns of the old engine (12,1..4,7) and of the chalked new engine go to the far side, so that both engines can be seen; red and dark pipes stay a cell apart at the platform's corner.
+- The cells of the lamp posts stay free, also for what the player builds: 2,3,3 on the platform; 3,1,13, 18,1,13 and 18,1,9 in the yard.
+- Open: the line shaft at three metres on the wall, with people walking beneath it. It needs a way up for the turning (a belt is one more machine in a first level) and a reason in play, not only a look: PLAYTESTER is asked.
+
 **Rushes.** Once or twice a day somebody asks for half as much again for an hour or so, for double pay, an hour before. A promise kept lifts the mood, a promise broken costs twice that; a no costs nothing. The page of the day counts only what was agreed at first.
 
 As played by the bots, who react at a glance every 4 s (`Sim.Tests/SteamTests.cs`):
