@@ -118,7 +118,7 @@ public sealed partial class SteamSheet : Node3D
         var table = MaterialTable.CreateDefault();
         SteamHall.AddMaterials(table);
         var world = new World(table, EntityDefTable.CreateDefault());
-        world.SetSolidBox(new(0, 0, 0), new(19, 0, 11), table.Id("stokehold"));
+        world.SetSolidBox(new(0, 0, 0), new(19, 0, 14), table.Id("stokehold"));
         world.SetSolidBox(new(0, 1, 0), new(19, 3, 0), table.Id("yard_brick"));
         var view = new WorldView();
         _stage!.AddChild(view);
@@ -152,6 +152,12 @@ public sealed partial class SteamSheet : Node3D
         Put(SteamProps.SurfaceCondenser(), 12f, 1, 10.5f);
         Put(SteamProps.AirPump(false), 14.5f, 1, 10.5f);
         Put(SteamProps.AirPump(true), 16f, 1, 10.5f);
+        // And who buys the steam: the wash-house.
+        Put(SteamProps.WashCopper(), 3.5f, 1, 13f);
+        Put(SteamProps.Mangle(), 6.5f, 1, 13f);
+        Put(SteamProps.Baths(), 10.2f, 1, 13f);
+        Put(SteamProps.TownMain(), 13f, 1, 13f);
+        Put(SteamProps.ExhaustHeater(), 14.6f, 1, 13f);
         Put(PlantProps.CoalHeap(), 17.6f, 1, 9.8f);
         Person(new(0.30f, 0.20f, 0.13f), 12.4f, 9.5f, 200);
         Person(new(0.10f, 0.14f, 0.20f), 2.6f, 8.2f, 120);
