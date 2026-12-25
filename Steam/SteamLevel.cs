@@ -64,15 +64,16 @@ public sealed record SteamLevel(string Name, string Map, double Purse, double Li
     [JsonIgnore] public IEnumerable<ThingDef> Things => Catalogue.SelectMany(s => s.Things);
 }
 
-/// <summary>Somebody who pays for steam or power.</summary>
+/// <summary>Somebody who pays for power. What they do with it is no business of the works: it goes out through the wall.</summary>
 /// <param name="Type">What stands there and takes it (<see cref="SteamDefs"/>).</param>
 /// <param name="At">Where, as "x,y,z".</param>
 /// <param name="Wants">Units in each step of the networks (a tenth of a second) while they are open.</param>
-/// <param name="From">The pressure or speed below which it is no use to them.</param>
+/// <param name="From">The speed below which it is no use to them.</param>
 /// <param name="Times">When they want it, as "06:30-12:00".</param>
 /// <param name="Price">Crowns for <paramref name="Per"/> units.</param>
-/// <param name="Sold">What is sold, for the page of the day: steam or power.</param>
-public sealed record CustomerDef(string Name, string Title, string Type, string At, int Wants, int From, string[] Times, double Price, int Per, string Sold)
+/// <param name="Sold">What is sold, for the page of the day.</param>
+/// <param name="Turn">Quarter turns of what stands there; without any, the power comes to it from the west.</param>
+public sealed record CustomerDef(string Name, string Title, string Type, string At, int Wants, int From, string[] Times, double Price, int Per, string Sold, int Turn = 0)
 {
     /// <summary>The same in seconds of the clock.</summary>
     [JsonIgnore] public IReadOnlyList<(int From, int To)> Hours { get; } = Times.Select(Span).ToArray();

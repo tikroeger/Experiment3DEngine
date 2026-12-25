@@ -67,7 +67,7 @@ public sealed partial class SteamGame
         _customers = Level.Customers.Select(c => new Customer(c, Level.Offers.First(o => o.Customer == c.Name))).ToList();
         foreach (var c in _customers)
         {
-            var thing = Sim.Entities.Spawn(c.Def.Type, c.Def.Cell) ?? throw new InvalidDataException($"{level}: '{c.Name}' does not fit at {c.Def.At}");
+            var thing = Sim.Entities.Spawn(c.Def.Type, c.Def.Cell, c.Def.Turn) ?? throw new InvalidDataException($"{level}: '{c.Name}' does not fit at {c.Def.At}");
             thing.Set(InstrumentKeys.Name, c.Name);
             thing.Set(Given, true);
             c.Signed = c.Offer.Signed;

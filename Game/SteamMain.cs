@@ -23,7 +23,7 @@ public partial class SteamMain : Node3D
     private PipeView _pipes = null!;
     private MachineView _machines = null!;
     private SteamView _steam = null!;
-    private static readonly Vector3[] Lamps = { new(2.6f, 3, 3.6f), new(3.4f, 1, 13.4f), new(15.5f, 1, 9.5f), new(13.6f, 1, 4.2f) };
+    private static readonly Vector3[] Lamps = { new(2.6f, 3, 3.6f), new(3.4f, 1, 13.4f), new(18.4f, 1, 13.4f), new(18.4f, 1, 5.4f) };
     private BeltView _belts = null!;
     private BlastView _blasts = null!;
     private SoundStage _sounds = null!;
@@ -122,7 +122,7 @@ public partial class SteamMain : Node3D
         _stage.AddChild(_blasts = BlastView.Create(_sim, _camera));
         _sounds = SoundStage.AddTo(_stage, _camera);
         _voices = new PlantVoices(_sim, (voice, machine, at) => _sounds.Add(voice, machine, new Vector3(at.X + 0.5f, at.Y + 0.5f, at.Z + 0.5f)), _sounds.Hall.Remove) { Drawn = _machines.TurnOf };
-        _voices.VoiceOf[SteamDefs.SmallEngine] = "steam_engine";
+        _voices.VoiceOf[SteamDefs.SmallEngine] = _voices.VoiceOf[SteamDefs.NewEngine] = "steam_engine";
         _stage.AddChild(FlightView.Create(_sim, _things));
         _stage.AddChild(FireView.Create(_sim, view));
         _stage.AddChild(_belts = BeltView.Create(_sim, _machines.MeshOf));
@@ -348,7 +348,7 @@ public partial class SteamMain : Node3D
         _steam.Pace = pace;
         // The painted sign at their outlet has the colour of their card.
         for (int i = 0; i < _game.Customers.Count; i++)
-            if (_game.Find(_game.Customers[i].Name) is { } outlet) _steam.SignsOf(outlet)["mark"] = i + 1;
+            if (_game.Find(_game.Customers[i].Name) is { } outlet && _steam.SignsOf(outlet) is { } signs) signs["mark"] = i + 1;
         (_machines.Between, _steam.Between, _belts.Between) = (between, between, between);
         foreach (var agent in _sim.Agents)
             if (_people.All(v => v.Agent != agent)) AddPerson(agent);

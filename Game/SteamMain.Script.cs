@@ -206,25 +206,25 @@ public partial class SteamMain
         await Until("an offer", () => { KeepFire(); return _game.Customers.Any(_game.IsOffered); }, 120);
         await Picture("05-offer");
         await ClickButton("Sign");
-        Check(_game.Customer("dyeworks").Signed, "the dye-works did not sign");
-        await Until("money for the engine", () => { KeepFire(); return _game.Purse.Free >= _game.CostOf(_game.Set("engine")); }, 400);
-        await ClickButton("Steam engine");
+        Check(_game.Customer("weavers").Signed, "the weavers did not sign");
+        await Until("money for the heater", () => { KeepFire(); return _game.Purse.Free >= _game.CostOf(_game.Set("heater")); }, 400);
+        await ClickButton("Exhaust heater");
         await Settle();
         await Picture("06-chalk");
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 2; i++)
         {
             Check(_marks.Top != null, "nothing is chalked on the ground");
             await Click(_camera.UnprojectPosition(_marks.Top!.Value + Vector3.Down * 0.55f));
-            await Until("the piece", () => !_game.IsWaiting(_game.Set("engine")), 20);
+            await Until("the piece", () => !_game.IsWaiting(_game.Set("heater")), 20);
             await Frames(4);
         }
-        Check(_game.IsBuilt(_game.Set("engine")), $"the engine is not whole; last said: {_hud.LastSaid}");
-        await Picture("07-engine");
+        Check(_game.IsBuilt(_game.Set("heater")), $"the heater is not whole; last said: {_hud.LastSaid}");
+        await Picture("07-heater");
         await Press(Key.F5);
         long tick = _sim.Tick;
         await Until("a while", () => _sim.Tick > tick + 600, 20);
         await Press(Key.F9);
-        Check(_sim.Tick < tick + 300 && _game.IsBuilt(_game.Set("engine")), "the save was not loaded");
+        Check(_sim.Tick < tick + 300 && _game.IsBuilt(_game.Set("heater")), "the save was not loaded");
         await Press(Key.C);
         await Picture("08-pieces");
         await Press(Key.C);
@@ -235,6 +235,22 @@ public partial class SteamMain
         await ClickButton("Next day");
         Check(_game.Day == 2 && _game.Phase == SteamPhase.Day, "the next day did not come");
         await Picture("10-morning");
+        // The new engine, by the same clicks.
+        await Press(Key.Key3);
+        await Until("money for the engine", () => { KeepFire(); return _game.IsOpen(_game.Set("engine")) && _game.Purse.Free >= _game.CostOf(_game.Set("engine")); }, 700);
+        await ClickButton("New engine");
+        await Settle();
+        await Picture("11-engine-chalk");
+        for (int i = 0; i < _game.Set("engine").Pieces.Length; i++)
+        {
+            Check(_marks.Top != null, "nothing is chalked for the engine");
+            await Click(_camera.UnprojectPosition(_marks.Top!.Value + Vector3.Down * 0.55f));
+            await Until("the piece", () => !_game.IsWaiting(_game.Set("engine")), 20);
+            await Frames(4);
+        }
+        Check(_game.IsBuilt(_game.Set("engine")), $"the engine is not whole; last said: {_hud.LastSaid}");
+        await Until("the new engine to turn", () => { KeepFire(); return _sim.Machines.Of(_game.Find("engine_2")!)!.Node!.LastCycles > 0; }, 60);
+        await Picture("12-new-engine");
     }
 
     /// <summary>What a player does with the damper and the pump, through the same calls as their buttons.</summary>

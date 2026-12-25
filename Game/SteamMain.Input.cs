@@ -78,8 +78,8 @@ public partial class SteamMain
         var lines = new List<string> { $"[font_size={Ui.Large}][b]{Capital(TitleOf(e))}[/b][/font_size]" };
         if (CustomerAt(e) is { } c)
         {
-            lines.Add($"Wants {(c.Def.Sold == "steam" ? $"{c.Def.Wants * 10 * 30 / 8.0:0} kg of steam" : $"{c.Def.Wants * 4} horsepower")} an hour, {string.Join(" and ", c.Def.Times)}.");
-            lines.Add($"Pays up to {c.CrownsAnHour:0.0} crowns an hour. Needs {(c.Def.Sold == "steam" ? $"{c.Def.From / 100.0:0.0} bar" : $"{c.Def.From} turns a minute")} at least.");
+            lines.Add($"Wants {c.Def.Wants * 4} horsepower, {string.Join(" and ", c.Def.Times)}.");
+            lines.Add($"Pays up to {c.CrownsAnHour:0.0} crowns an hour. Their shaft has to make {c.Def.From} turns a minute at least.");
             if (c.Signed) lines.Add($"Mood {c.Mood} of 100. Today they paid {c.CentsToday / 100.0:0.0} crowns" + (c.Complaints > 0 ? Ui.Tint(Ui.Colours.Bad, $" and complained {(c.Complaints == 1 ? "once" : $"{c.Complaints} times")}") : "") + ".");
             return string.Join("\n", lines);
         }
@@ -88,7 +88,7 @@ public partial class SteamMain
         foreach (var (_, fault) in _game.Ails().Where(a => a.Thing == e))
             lines.Add(Ui.Tint(fault.Stage >= FaultStage.Seen ? Ui.Colours.Bad : Ui.Colours.Warn, fault.Name == SteamGame.Joint
                 ? "The joint behind it hisses. It costs a little steam now, and more every hour." : fault.Stage >= FaultStage.Seen ? "A bearing smokes, and will seize." : "A bearing chirps, once in every turn: it has run dry."));
-        if (e.Def.Name == SteamDefs.SmallEngine && m.Node != null) lines.Add($"Turns {_sim.Networks.Reading(m.Node, 1)} times a minute.");
+        if (e.Def.Name is SteamDefs.SmallEngine or SteamDefs.NewEngine && m.Node != null) lines.Add($"Turns {_sim.Networks.Reading(m.Node, 1)} times a minute.");
         if (e.Def.Name == "firebox") lines.Add(_game.CoalOn(e) is var coal && coal == 0 ? Ui.Tint(Ui.Colours.Bad, "No coal on the grate.") : $"{coal} scuttle{(coal == 1 ? "" : "s")} on the grate; at full fire one lasts ten seconds.");
         if (e.Def.Name == "box") lines.Add($"{_sim.Machines.CountOf(e, _game.World.EntityDefs[e.Get(InstrumentKeys.Name).AsText == "coal" ? "coal" : "ash"])} scuttles in it. The dealer fills up the coal overnight; you pay for what was burnt.");
         if (m.Gauge is { } gauge) lines.Add($"It shows {MachineView.Words(gauge.Quantity, _sim.Networks.Read(gauge))}.");

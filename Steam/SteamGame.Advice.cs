@@ -183,7 +183,7 @@ public sealed partial class SteamGame
         get
         {
             int steam = FireBoils * Of("firebox").Count(m => !m.Broken), power = 0;
-            if (Of(SteamDefs.Heater).Any(m => !m.Broken)) steam = steam * 6 / 5;
+            if (Of(SteamDefs.Heater).Any(m => !m.Broken) && Of(SteamDefs.SmallEngine).Any(m => m is { Broken: false, Node.Opening: > 0 })) steam = steam * 6 / 5;
             if (Of(SteamDefs.NewEngine).Any(m => !m.Broken))
             {
                 int drinks = Math.Min(steam, SteamDefs.NewDrinks);

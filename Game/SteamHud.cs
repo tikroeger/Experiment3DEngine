@@ -184,7 +184,7 @@ public sealed partial class SteamHud : Control
         (_strip.OffsetLeft, _strip.OffsetRight, _strip.OffsetTop, _strip.OffsetBottom) = (-DayStrip.Wide / 2, DayStrip.Wide / 2, StripTop, StripTop + DayStrip.Tall);
     }
 
-    /// <summary>Who wants steam or power at which hour, and where in the day one is.</summary>
+    /// <summary>Who wants power at which hour, and where in the day one is.</summary>
     private sealed partial class DayStrip : Control
     {
         public const float Wide = 480, Tall = 62;
@@ -309,7 +309,8 @@ public sealed partial class SteamHud : Control
             var color = waits ? C.Accent : c.Signed ? ColourOf(c.Service) : offered ? C.Accent : C.Dim with { A = 0.5f };
             Ui.DrawBox(this, new Rect2(Vector2.Zero, Size), _hover ? C.Panel.Lightened(0.05f) : C.Panel, C.Edge);
             DrawRect(new Rect2(0, 0, 5, Size.Y), color);
-            Ui.Write(this, new(16, 24), known ? c.Def.Title : "Somebody else, later", Ui.Body, known ? C.Text : C.Dim, bold: known);
+            if (known) DrawSign(new(28, 18), Hud._game.Customers.TakeWhile(o => o != c).Count() + 1);
+            Ui.Write(this, new(known ? 46 : 16, 24), known ? c.Def.Title : "Somebody else, later", Ui.Body, known ? C.Text : C.Dim, bold: known);
             if (!known) { Ui.Write(this, new(16, 46), "They hear of good service.", Ui.Small, C.Dim); return; }
             string pays = $"{c.CrownsAnHour:0.0} an hour";
             if (offered) { Ui.Write(this, new(16, 46), $"wants to sign, pays {pays}", Ui.Small, C.Accent); return; }
@@ -317,7 +318,7 @@ public sealed partial class SteamHud : Control
             if (Asks) { Ui.Write(this, new(16, 46), $"{rush!.From} to {rush.To}: double pay?", Ui.Small, C.Accent); return; }
             Ui.WriteRight(this, new(Wide - 12, 24), pays, Ui.Small, C.Dim);
             int today = c.WantedToday == 0 ? -1 : (int)(c.GotToday * 100 / c.WantedToday);
-            string now = waits ? "waits for steam" : Hud._game.RushIs == RushState.Agreed && rush != null ? $"wants more from {rush.From}" : rush != null ? $"rush until {rush.To}: gets {c.Share / 10} %"
+            string now = waits ? "waits for the shaft" : Hud._game.RushIs == RushState.Agreed && rush != null ? $"wants more from {rush.From}" : rush != null ? $"rush until {rush.To}: gets {c.Share / 10} %"
                 : Hud._game.ComingUp(c) is var (turns, needs) ? $"the shaft turns {turns}, needs {needs}" : c.Service switch
             {
                 Service.Well => "well served", Service.Short => $"gets {c.Share / 10} %", Service.Badly => $"gets {c.Share / 10} %: too little to pay", Service.CutOff => "cut off", Service.Away => "gone for today",
@@ -326,6 +327,24 @@ public sealed partial class SteamHud : Control
             Ui.Write(this, new(16, 46), now, Ui.Small, color);
             if (today >= 0 && (!c.Late || now.Length < 16)) Ui.WriteRight(this, new(Wide - 12, 46), c.Late ? "counts from tomorrow" : $"today {today} %", Ui.Small, c.Late ? C.Dim : today >= 95 ? C.Good : C.Warn);
             Ui.DrawBar(this, new Rect2(16, 53, Wide - 28, 4), c.Mood / 100f, c.Mood >= 60 ? C.Good : c.Mood >= 30 ? C.Warn : C.Bad);
+        }
+
+        /// <summary>The enamel sign that hangs at their outlet, in its colour and with its shape.</summary>
+        private void DrawSign(Vector2 at, int mark)
+        {
+            DrawRect(new Rect2(at - new Vector2(12, 9), new(24, 18)), SteamProps.MarkTone(mark));
+            var white = mark == 5 ? new Color(0.10f, 0.10f, 0.12f) : new Color(0.95f, 0.91f, 0.80f);
+            void Bar(float wide, float tall, float up = 0) => DrawRect(new Rect2(at + new Vector2(-wide / 2, up - tall / 2), new(wide, tall)), white);
+            void Corners(params Vector2[] corners) => DrawColoredPolygon(corners.Select(p => at + p).ToArray(), white);
+            switch (mark)
+            {
+                case 1: DrawCircle(at, 5.5f, white, antialiased: true); break;
+                case 2: Bar(10, 10); break;
+                case 3: Corners(new(-6.5f, 5), new(0, -6), new(6.5f, 5)); break;
+                case 4: Corners(new(-6.5f, 0), new(0, -6.5f), new(6.5f, 0), new(0, 6.5f)); break;
+                case 5: Bar(12, 4); Bar(4, 12); break;
+                default: Bar(13, 3.5f, -3); Bar(13, 3.5f, 3); break;
+            }
         }
 
         private string NextOpening(Customer c)
@@ -341,11 +360,11 @@ public sealed partial class SteamHud : Control
 
     private static readonly Dictionary<string, string> Abouts = new()
     {
-        ["small_engine"] = "Turns a shaft with steam, from half a bar on, best from two and a half.", ["shaft"] = "Carries the turning of an engine.",
+        ["small_engine"] = "Turns a shaft with steam, from half a bar on, best from two.", ["slide_engine"] = "Turns a shaft with steam, and makes two thirds more of it than the old one. It has to stand on the ground.", ["shaft"] = "Carries the turning of an engine.",
         ["regulator"] = "Point it at a gauge, then at a machine: it opens and shuts the machine by the gauge.", ["boiler"] = "Stands on a firebox and needs water. Bursts beyond 7 bar, or if it runs dry.",
         ["firebox"] = "Burns coal and heats the boiler on top of it.", ["ash_pan"] = "Goes in front of a firebox and gathers its ash.", ["safety_valve"] = "On top of a boiler: lets steam out at 4.5 bar.",
         ["whistle"] = "On top of a boiler. Sounds while it is open.", ["steam_pipe"] = "Carries steam. Click where it begins and where it ends.", ["steam_valve"] = "Goes between two steam pipes. It is built shut.",
-        ["exhaust_heater"] = "On top of a small engine: its exhaust warms the water that goes through.", ["steam_pump"] = "Presses water into a boiler with steam of that boiler.",
+        ["exhaust_heater"] = "On top of the old engine: its exhaust warms the water that goes through.", ["steam_pump"] = "Presses water into a boiler with steam of that boiler.",
         ["water_pipe"] = "Carries water. Click where it begins and where it ends.", ["pressure_gauge"] = "Reads the pressure of the boiler or pipe it is on.", ["water_glass"] = "Reads how full of water a boiler is.",
     };
 
@@ -553,11 +572,11 @@ public sealed partial class SteamHud : Control
     }
 
     public void ShowIntro() => Page("Banked Fires",
-        "The works behind the wash-house are yours now: one old boiler, a pump that wheezes, and forty crowns.\n\n"
-        + $"{Strong(C.Accent, "Sell steam.")} It goes to the neighbours through the pipes in the wall. They pay by weight for what arrives, but only if there is pressure behind it.\n"
-        + $"{Strong(C.Accent, "Watch two things:")} the needle and the glass, at the bottom of the screen. Too little pressure and nobody pays, too much and it blows away. Never let the water run out.\n"
+        "The engine yard behind the joinery is yours now: one old boiler, one old engine, a pump that wheezes, and forty crowns.\n\n"
+        + $"{Strong(C.Accent, "Sell power.")} Steam turns the engine, the engine turns the long shaft, and the shaft goes through the wall to the neighbours. They pay for the power that arrives, but only if the shaft turns fast enough.\n"
+        + $"{Strong(C.Accent, "Watch two things:")} the needle and the glass, at the bottom of the screen. Too little pressure and the shaft slows down, too much and it blows away. Never let the water run out.\n"
         + $"{Strong(C.Accent, "Good service gets around.")} More will want to sign, and what they pay buys bigger machines.\n\n"
-        + "It is half past six. The fire was kept in overnight. Take your time: the clock starts with your first steam.",
+        + "It is half past six. The fire was kept in overnight. Take your time: the clock starts when the shaft first turns.",
         780, ("Begin", "play", CloseSheet));
 
     public void ShowHelp()
@@ -575,7 +594,7 @@ public sealed partial class SteamHud : Control
             + Row("F5", "save") + Row("F9", "load")
             + "[/table]\n\n"
             + $"{Strong(C.Accent, "The damper")} of the firebox says how fast it burns. A fire is slow: act before the needle is where you want it.\n"
-            + $"{Strong(C.Accent, "At noon")} the wash-house and the dye-works shut and want nothing. The fire does not know that.\n"
+            + $"{Strong(C.Accent, "At noon")} the joinery and the weaving shed shut and want nothing. The fire does not know that.\n"
             + $"{Strong(C.Accent, "The pump")} runs on steam of the boiler. Without pressure only the filling cock brings water.\n"
             + $"{Strong(C.Accent, "Pay")} is by amount, from half of what they want on. A good day is 95 %.\n"
             + $"{Strong(C.Accent, "Listen.")} A machine sounds wrong before it looks wrong. Click it to put your ear to it.\n"
@@ -600,7 +619,7 @@ public sealed partial class SteamHud : Control
         if (_game.Purse.Cents < 0) text += "\n" + Ui.Tint(C.Warn, $"You are in debt. Coal still comes, down to {_game.Purse.Limit / 100} crowns below nothing, but nothing can be bought.") + "\n";
         if (page.Notes.Count > 0) text += $"\n{Strong(C.Accent, "What happened")}\n" + string.Join("\n", page.Notes) + "\n";
         int good = _game.Customers.Count(c => c.GoodDay);
-        text += _game.Done ? "\n" + Strong(C.Good, $"{good} customers were served well all day. The wash-house is won!") + "\n" : $"\nServed well all day: {good} of {_game.Level.Goal}.\n";
+        text += _game.Done ? "\n" + Strong(C.Good, $"{good} customers were served well all day. The yard is won!") + "\n" : $"\nServed well all day: {good} of {_game.Level.Goal}.\n";
         text += "\n" + Strong(C.Accent, "For tomorrow: ") + _game.Question();
         Page(_game.Done ? "The works are running" : $"Day {page.Day} is over", text, 760, (_game.Done ? "One more day" : "Next day", "play", next));
     }
