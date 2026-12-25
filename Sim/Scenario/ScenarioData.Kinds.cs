@@ -249,7 +249,9 @@ internal sealed partial class ScenarioReader
                 var at = new int[3];
                 if (v.ValueKind == JsonValueKind.String)
                 {
-                    if (s.Sim.World.Markers.TryGet(v.GetString()!, out var marker)) value = marker.Cell;
+                    // (After a load a room may be another variant than when these rules were first read.)
+                    if (s.LoadPending && s.Sim.RoomsIfAny?.MarkerCell(v.GetString()!) is { } cell) value = cell;
+                    else if (s.Sim.World.Markers.TryGet(v.GetString()!, out var marker)) value = marker.Cell;
                     else Err(where, $"unknown marker '{v.GetString()}'");
                 }
                 else if (v.ValueKind == JsonValueKind.Array && v.GetArrayLength() == 3 && Enumerable.Range(0, 3).All(i => v[i].ValueKind == JsonValueKind.Number && v[i].TryGetInt32(out at[i]))) value = new Int3(at[0], at[1], at[2]);

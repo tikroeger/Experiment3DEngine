@@ -1497,7 +1497,7 @@ What houses need in which something is wrong. All of it is general: the engine k
                 "do": [ { "move": "doll", "to": "nursery" } ] } ]
 ```
 
-A watch has `by` (a tag or a list of them) and one of `thing`, `zone`, `tagged`, `cell`. Conditions: `in_sight(watch)`, `out_of_sight(watch)` in seconds, `can_see(tag, thing)` right now. The action `move` puts a thing into the cell of a marker, turned as the marker says; without room nothing happens. The place it goes to is not looked at: watch it as well if that matters. `{ "move": "doll", "along": "doll_way" }` puts it one point further along a route each time, so one rule is enough for a doll that is nearer whenever one looks again; at the end it stays, unless the route has `loop=true`.
+A watch has `by` (a tag or a list of them) and one of `thing`, `zone`, `tagged`, `cell`. Conditions: `in_sight(watch)`, `out_of_sight(watch)` in seconds, `can_see(tag, thing)` right now. The action `move` puts a thing into the cell of a marker, turned as the marker says; without room nothing happens. The place it goes to is not looked at: watch it as well if that matters. `{ "move": "doll", "along": "doll_way" }` puts it one point further along a route each time, so one rule is enough for a doll that is nearer whenever one looks again; at the end it stays, unless the route has `loop=true`. A route may come back to a cell (`5 6 5 7`, or a round that ends where it begins): at which of its points the thing is then is remembered, and is in the save (block `scenario-ways`, only while there is such a thing); whatever is put into the cell in another way is at the first point there.
 
 ### Living light (`Simulation.LightPlays`)
 
@@ -1575,6 +1575,8 @@ room corridor 6,1,4 short=corridor_short long=corridor_long
 { "room": "corridor", "callOff": true }
 ```
 
+What is called off is what the room waits for, so a variant (`corridor.long`) is refused there. A `room` line belongs to a level: in a file that is stamped as a prefab it is refused, as only its first variant would arrive.
+
 The action takes `unseenBy` (a tag) and `withPeople`, and without `waits` does nothing while somebody is in the way. The source `room` tells that it has happened, the condition `room_is(corridor, long)` which variant is there. Things put away with a variant are still found by their name, so what two variants share a name for (`music_door`) is reached by the actions that go to all of a name.
 
 **As soon as nobody looks.** `Rooms.ExchangeWhenPossible(…)`, or `waits`, does it now or as soon as nothing keeps it from it: it is tried every six ticks of simulated time, and once a second if it was the copy of the place that said no. `Rooms.WaitsFor(room)` says what for, `CallOff` ends it, and it is in the save. The last word counts: a room waits for one variant at a time, and any other exchange of it ends the waiting. The block `rooms` is version 2 since then; one of version 1 is read as one in which nothing waits.
@@ -1595,7 +1597,7 @@ Forces, nerves and kinds of agents are sections of a scenario file, checked like
     "behaviours": [ "idle", { "name": "stalk", "people": "visitors", "near": 3, "far": 6 } ] } ]
 ```
 
-**The words are those of the code**: every public init property of a behaviour, a body, a tie, a circumstance of being seen and of the senses is a setting, in lower case at the beginning, and what is left out is as in code. Units are people's: metres a second, points with up to three decimals, degrees (`fovDegrees`), a direction as in a level, a cell as `[4, 1, 7]` or the name of a marker. A tie names a `zone` or a `thing`.
+**The words are those of the code**: every public init property of a behaviour, a body, a tie, a circumstance of being seen and of the senses is a setting, in lower case at the beginning, and what is left out is as in code. Units are people's: metres a second, points with up to three decimals, degrees (`fovDegrees`), a direction as in a level, a cell as `[4, 1, 7]` or the name of a marker. If the rules are read after a load, a marker of a room is where it is in the first variant (or in one that has it), whichever stands in the file: the same rules read the same before and after. A tie names a `zone` or a `thing`.
 
 **Kinds.** An `AgentKind` is what somebody is given on coming into being: team, tags, body, behaviours, senses, nerves, stats, hands, action points. `Kinds.Spawn("ghost", cell)` brings one, `Kinds.Spawn(level)` all whom the level lists (after `LevelEntities.Spawn`, for what they are tied to). Who is told of somebody coming (`AgentSpawned`) hears it before the body, nerves and tags are given; a save asked for there with `AtSavePoint` has them. If a listener throws (there, or when nerves and tags are told), the newcomer is made whole all the same, the rest of the level's people come, and what failed is thrown then. For instance:
 
@@ -1607,7 +1609,7 @@ object guard 2,1,2 route=@rounds
 
 `name`, `tie` (another zone or thing), `route`, `post` and the stats of the kind can be its own.
 
-**While playing** a rule brings somebody to a marker and takes everybody with a tag away for good: `{ "bring": "ghost", "to": "attic", "name": "lodger", "tie": "rent_book" }` (`name` and `tie` may be left out), `{ "takeAway": "visitors" }`. If somebody stands there, whoever needs a floor comes beside them; without room, or if what they are tied to is gone, nobody comes. In code `Kinds.Bring`, `Scenario.TakeAway`.
+**While playing** a rule brings somebody to a marker and takes everybody with a tag away for good: `{ "bring": "ghost", "to": "attic", "name": "lodger", "tie": "rent_book" }` (`name` and `tie` may be left out), `{ "takeAway": "visitors" }`. If somebody stands there, whoever needs a floor comes beside them; without room, or if what they are tied to is gone, nobody comes. If a listener throws when somebody leaves, the others leave all the same, and what failed is thrown then. In code `Kinds.Bring`, `Scenario.TakeAway`.
 
 **What only code can do** is reached by a name: `Kinds.RegisterBehaviour("night_watch", () => new StayWhile { Needed = … })`; a file may use it and change its simple settings.
 

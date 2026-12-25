@@ -70,7 +70,11 @@ public sealed partial class Scenario
     /// </summary>
     public event Action? Loaded;
 
-    private void AttachSave() => Sim.World.AttachState(StateKey, StateVersion, Write, Prepare);
+    private void AttachSave()
+    {
+        Sim.World.AttachState(StateKey, StateVersion, Write, Prepare);
+        AttachWays();
+    }
 
     internal void NoteMismatch(string message) => _mismatches.Add(message);
 

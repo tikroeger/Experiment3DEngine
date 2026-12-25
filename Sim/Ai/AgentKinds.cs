@@ -245,12 +245,12 @@ public sealed class AgentKinds
                 {
                     case "name": case "tie": break;
                     case "route":
-                        if (value.Length < 2 || !level.Routes.TryGet(value[1..], out var route)) throw new InvalidOperationException($"{o}: route= names a route, as @rounds");
+                        if (!value.StartsWith('@') || !level.Routes.TryGet(value[1..], out var route)) throw new InvalidOperationException($"{o}: route= names a route, as @rounds");
                         var waits = route.Data.List("wait");
                         own = own with { Waypoints = route.Points.Select((p, i) => new Waypoint(p.Cell, i < waits.Length && double.TryParse(waits[i], System.Globalization.CultureInfo.InvariantCulture, out double wait) ? wait : 0, p.FacingRadians)).ToArray() };
                         break;
                     case "post":
-                        if (value.Length < 2 || !level.Markers.TryGet(value[1..], out var post)) throw new InvalidOperationException($"{o}: post= names a marker, as @gate");
+                        if (!value.StartsWith('@') || !level.Markers.TryGet(value[1..], out var post)) throw new InvalidOperationException($"{o}: post= names a marker, as @gate");
                         own = own with { Post = post.Cell, PostFacing = post.Facing is { } degrees ? Facing.ToRadians(degrees) : null };
                         break;
                     default:

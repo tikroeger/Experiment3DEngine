@@ -212,7 +212,7 @@ public sealed class Drawn : Behaviour
         }
         if (_rest > 0) return;
         _rest = RestSeconds;
-        var near = People == 0 ? null : brain.Nearest(Whom, 2 * Radius);
+        var near = People == 0 ? null : brain.Nearest(Whom, (int)Math.Min(2L * Radius, int.MaxValue));
         var here = brain.Agent.Cell;
         double best = Liking(brain, here, near) + Margin;
         for (int i = 0; i < 10; i++)
@@ -237,7 +237,7 @@ public sealed class Drawn : Behaviour
     private double Closeness(Int3 a, Int3 b)
     {
         double x = (double)a.X - b.X, y = (double)a.Y - b.Y, z = (double)a.Z - b.Z;
-        return Math.Max(0, 1 - Math.Sqrt(x * x + y * y + z * z) / Math.Max(1, 2 * Radius));
+        return Math.Max(0, 1 - Math.Sqrt(x * x + y * y + z * z) / Math.Max(1, 2.0 * Radius));
     }
 }
 

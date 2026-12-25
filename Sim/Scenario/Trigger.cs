@@ -269,7 +269,8 @@ public sealed class TriggerAction
             case ActionKind.ExchangeRoom:
                 return Need(NameKind.Room, "room") ?? (names.Has(NameKind.Room, Target + "." + Text) ? null : $"the room '{Target}' has no variant '{Text}'")
                     ?? (Key == null ? null : Scenario.NameProblem(Key, "tag"));
-            case ActionKind.CallOffRoom: return Need(NameKind.Room, "room");
+            case ActionKind.CallOffRoom:
+                return Need(NameKind.Room, "room") ?? (names.Has(NameKind.WholeRoom, Target) ? null : $"'{Target}' is a variant: what is called off is whatever the room waits for, so name the room");
             case ActionKind.Bring:
                 return Need(NameKind.Kind, "kind") ?? (names.Has(NameKind.Marker, Key ?? "") ? null : $"unknown marker '{Key}'") ?? (Text == null ? null : Scenario.NameProblem(Text, "person"));
             case ActionKind.TakeAway: return Target.Length == 0 ? "take whom away? A tag is needed" : null;

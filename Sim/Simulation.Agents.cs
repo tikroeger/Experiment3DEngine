@@ -124,7 +124,15 @@ public sealed partial class Simulation
         },
         () => TellFailed(agent, job, Reason.AgentAway),
         () => { if (itsTurn) TurnEnded?.Invoke(agent); },
-        () => AgentLeft?.Invoke(agent),
+        () =>
+        {
+            // One by one: whoever keeps something about it has to hear it also if another listener throws.
+            List<Exception>? errors = null;
+            foreach (Action<Agent> listener in AgentLeft?.GetInvocationList() ?? [])
+                try { listener(agent); }
+                catch (Exception e) { World.Note(e, ref errors); }
+            World.Throw(errors);
+        },
         PassOn);
         return true;
     }

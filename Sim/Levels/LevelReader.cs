@@ -334,6 +334,7 @@ public static class LevelReader
                         break;
                     case "room":
                         NotInPrefab(body, head);
+                        if (_prefabFile) throw Error(head, "'room' belongs to a level: whoever stamps this file as a prefab would get the first variant and no room");
                         ParseRoom(Ensure(body, head), toks);
                         foreach (var t in body.Level!.Traps) body.Traps.TryAdd(t.Name, (LineNo, toks[1].Col));
                         break;
