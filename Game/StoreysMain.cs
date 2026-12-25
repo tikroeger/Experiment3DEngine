@@ -7,8 +7,8 @@ using Sim;
 
 /// <summary>
 /// Shows the fixture for floors, walkways, large machines and tight places (<see cref="StoreysSite"/>); a tool, not a game. <c>godot-mono --path Game storeys.tscn</c>.
-/// 1 to 4 choose somebody, a click sends them, Page Up and Page Down cut the building open floor by floor, Home goes to the hall and End to the ship; the camera as everywhere.
-/// <c>-- --play=walk</c> sends everybody round and quits, with 0 if all arrive; <c>--shot=/path.png</c> takes a picture, with <c>--look=x,y,z --zoom= --cut=</c>.
+/// 1 to 4 choose somebody, a click sends them, Page Up and Page Down cut the building open floor by floor, V cuts it open upright at the near wall, then in front of who is chosen (X: the other way), Home goes to the hall and End to the ship; the camera as everywhere.
+/// <c>-- --play=walk</c> sends everybody round and quits, with 0 if all arrive; <c>--shot=/path.png</c> takes a picture, with <c>--look=x,y,z --zoom= --cut= --section=room|person --who=</c>.
 /// </summary>
 public partial class StoreysMain : Node3D
 {
@@ -25,6 +25,12 @@ public partial class StoreysMain : Node3D
     private IsoCamera _camera = null!;
     private readonly List<AgentView> _people = new();
     private int _chosen, _cut = 2, _frames;
+    /// <summary>The columns inside the hall and inside the ship.</summary>
+    private static readonly Footprint Hall = Footprint.Box(1, 1, 21, 11), Ship = Footprint.Box(27, 4, 38, 7);
+    /// <summary>Cut open upright: not at all, at the near wall of the room the chosen person is in, or right in front of them. Across which axis? Null: the shorter one.</summary>
+    private enum Upright { No, Room, Person }
+    private Upright _upright;
+    private Axis? _across;
     private string? _shot;
 
     public override void _Ready()
@@ -67,6 +73,8 @@ public partial class StoreysMain : Node3D
                 case "--look" when numbers.Length == 3: _camera.Target = new Vector3(numbers[0], numbers[1], numbers[2]); break;
                 case "--zoom": _camera.SizeGoal = _camera.Size = numbers[0]; break;
                 case "--cut": Cut((int)numbers[0]); break;
+                case "--section": (_upright, _across) = (value.StartsWith("person") ? Upright.Person : Upright.Room, value.Split('-')[^1] switch { "x" => Axis.X, "z" => Axis.Z, _ => null }); break;
+                case "--who": Choose((int)numbers[0] - 1); break;
             }
         }
     }
@@ -79,6 +87,7 @@ public partial class StoreysMain : Node3D
 
     private void Cut(int floor)
     {
+        _upright = Upright.No;
         _cut = Math.Clamp(floor, 0, Cuts.Length - 1);
         _view.SetCut(Cuts[_cut]);
     }
@@ -95,6 +104,9 @@ public partial class StoreysMain : Node3D
         switch (key.Keycode)
         {
             case >= Key.Key1 and <= Key.Key4: Choose((int)(key.Keycode - Key.Key1)); break;
+            case Key.V when _upright == Upright.Person: Cut(_cut); break;
+            case Key.V: _upright++; break;
+            case Key.X when _upright != Upright.No: _across = _view.Cut.Front?.Across == Axis.X ? Axis.Z : Axis.X; break;
             case Key.Pageup: Cut(_cut + 1); break;
             case Key.Pagedown: Cut(_cut - 1); break;
             case Key.Home: _camera.CenterOn(new Vector3(11, 5, 6)); break;
@@ -107,6 +119,10 @@ public partial class StoreysMain : Node3D
     public override void _Process(double delta)
     {
         const int every = Simulation.MaterialInterval;
+        var who = _people[_chosen].Agent.Cell;
+        if (_upright == Upright.Room) _view.OpenRoom(who.X > 23 ? Ship : Hall, _across);
+        else if (_upright == Upright.Person) _view.OpenInFrontOf(who, _across);
+        foreach (var view in _people) view.Visible = !_view.IsHidden(view.Agent.Cell);
         _machines.Between = Mathf.Min(1, (_sim.Tick % every + (float)Engine.GetPhysicsInterpolationFraction()) / every);
         if (_shot == null || ++_frames != 60) return;
         using var picture = GetViewport().GetTexture().GetImage();
