@@ -20,6 +20,8 @@ public partial class BrigadeMain
     private bool _logs;
     private BrigadeBot? _bot;
     private ulong? _seedAsked;
+    /// <summary>Shown in place of what the game would advise, to see whether it fits.</summary>
+    private string? _tryAdvice;
 
     /// <summary>
     /// The call asked for on the command line, or null to let the player choose: <c>-- --call=easy|middle|hard</c> and

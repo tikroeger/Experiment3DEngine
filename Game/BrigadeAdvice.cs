@@ -134,10 +134,16 @@ public static class BrigadeAdvice
             return game.CanEnd ? "The crew is outside, but somebody is missing.\nNot everybody the neighbours spoke of was found. Search on (F), or press Enter to end the call and give them up." : "";
         string who = game.Residents.Any(r => r.Found && r.State == PersonState.Dead) ? "Nobody alive is known to be still inside."
             : game.Residents.Any(r => r.State == PersonState.Safe) ? "Everybody you know of is safe." : "You know of nobody who is still inside.";
-        int rooms = game.RoomsToSearch;
+        return Ending(who, game.RoomsToSearch, all: game.Crew.All(c => !c.OnFeet || chosen.Contains(c.Id)), game.CanEnd);
+    }
+
+    /// <summary>The longest advice there can be, for a script to see whether it fits.</summary>
+    public static string Longest => Ending("Nobody alive is known to be still inside.", 24, all: false, canEnd: false);
+
+    private static string Ending(string who, int rooms, bool all, bool canEnd)
+    {
         string search = rooms == 0 ? "" : $"{(rooms == 1 ? "One room was" : $"{rooms} rooms were")} never searched (F), and neighbours do not know everything.\n";
-        bool all = game.Crew.All(c => !c.OnFeet || chosen.Contains(c.Id));
-        string how = game.CanEnd ? "Enter ends the call." : $"To end the call: {(all ? "" : "press 5 for all four, then ")}press L to get out, then Enter.";
+        string how = canEnd ? "Enter ends the call." : $"To end the call: {(all ? "" : "press 5 for all four, then ")}press L to get out, then Enter.";
         return $"{who}\n{search}{how}\n{Small(Ui.Tint(C.Dim, "Staying at the fire saves more of the house. When it is out the call ends by itself."))}";
     }
 

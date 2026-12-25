@@ -357,7 +357,7 @@ public partial class BrigadeMain
             case BrigadeSheets.Page.Calls:
                 var calls = CallBook.Load().Calls;
                 if (key >= Key.Key1 && key < Key.Key1 + calls.Length) Begin(new BrigadeOptions { Call = calls[key - Key.Key1].Name, Seed = NewSeed() });
-                else if (key == Key.Escape) CloseSheet();
+                else if (key == Key.Escape || enter && !_standIn) CloseSheet();
                 break;
             case BrigadeSheets.Page.End:
                 if (enter || key == Key.R) Begin(_game.Options);

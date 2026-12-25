@@ -319,7 +319,7 @@ public partial class BrigadeMain : Node3D
         _toldFirst |= BrigadeAdvice.FirstDone(_game) && !_paused || _game.Seconds > 90;
         if (_toldFirst)
         {
-            string advice = BrigadeAdvice.Next(_game, _selected);
+            string advice = _tryAdvice ?? BrigadeAdvice.Next(_game, _selected);
             if (!quiet && advice.Length > 0 && advice != _advised) Log("= " + (_advised = advice).Replace('\n', ' '));
             _hud.Next = BrigadeAdvice.NextBox(_game, advice);
         }

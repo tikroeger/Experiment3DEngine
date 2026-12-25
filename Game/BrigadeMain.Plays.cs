@@ -97,8 +97,6 @@ public partial class BrigadeMain
                 await LookAt(new Vector3(said.SaidAt.Value.X, said.SaidAt.Value.Y, said.SaidAt.Value.Z));
                 await Shot("good-6-said");
             }
-            // The last advice, about ending the call or staying, is the longest there is.
-            if (BrigadeAdvice.Next(_game, _selected).Contains("never searched", StringComparison.Ordinal)) await ShotOnce("good-7-advice");
             if (!saved && _game.Seconds > 60)
             {
                 saved = true;
@@ -365,6 +363,8 @@ public partial class BrigadeMain
     /// <summary>Larger words leave less room: the panels have to find their places all the same, and so has the longest page.</summary>
     private async Task LargerWords()
     {
+        (_tryAdvice, _toldFirst) = (BrigadeAdvice.Longest, true);
+        await Shot("tour-8-longest");
         foreach (string size in new[] { "Large", "Very large", "Normal" })
         {
             await Press(Key.Escape);
@@ -379,6 +379,7 @@ public partial class BrigadeMain
             await Press(Key.Escape);
             await Shot($"tour-8-{size.ToLowerInvariant().Replace(' ', '-')}");
         }
+        (_tryAdvice, _toldFirst) = (null, false);
     }
 
     /// <summary>The button "Search" with nothing under the mouse but itself, and then a click on a room; Escape and the right button leave it.</summary>
