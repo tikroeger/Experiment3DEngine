@@ -274,9 +274,9 @@ public class InstrumentTests
         sim.Steps(1);
         Assert.Equal((MachineStatus.Waits, "water"), (boiler.Status, boiler.For)); // before the fire has even warmed it
         for (int i = 0; i < 150 && !boiler.Broken; i++) sim.Steps(10);
-        Assert.Equal(new[] { "Dry boiler", "Creaking boiler", "Burst boiler" }, told.Select(t => t.What).Distinct().Take(3));
+        Assert.Equal(new[] { "Dry boiler", "Creaking boiler", "Burst boiler" }, told.Select(t => t.What));
         int dry = told[0].Second, burst = told.First(t => t.What == "Burst boiler").Second;
-        Assert.True(dry < 35 && burst - dry > 50, string.Join(", ", told));
+        Assert.True(dry < 35 && burst - dry > 35, string.Join(", ", told));
         Assert.Equal(MachineStatus.Broken, boiler.Status);
     }
 

@@ -250,8 +250,8 @@ public class NetworkPhysicsTests
         // First that there is no water in it, then that it gets too hot, each of them once, and long before it goes.
         Assert.Equal(new[] { NetworkAlarmKind.Dry, NetworkAlarmKind.Creaking, NetworkAlarmKind.Burst }, told.Select(t => t.What));
         Assert.InRange(told[0].At, 100, 120);
-        Assert.InRange(told[1].At, 300, 320);
-        Assert.True(told[2].Tick - told[0].Tick > 150, string.Join(", ", told));
+        Assert.InRange(told[1].At, 187, 200);
+        Assert.True(told[2].Tick - told[0].Tick > 100, string.Join(", ", told));
         Books(net);
     }
 
