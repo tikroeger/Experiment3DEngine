@@ -196,7 +196,7 @@ public partial class HauntMain
             case Key.Key4 or Key.Key0 when !Turns:
                 SelectAll();
                 break;
-            case Key.X:
+            case Key.G:
                 PutDown();
                 break;
             case Key.T:
@@ -231,7 +231,7 @@ public partial class HauntMain
     private GameAction[] Actions() => new GameAction[]
     {
         new("All three", "4", "users", "Choose all three. 1, 2 and 3 choose one of them.", SelectAll) { On = () => _selected.Count == 3, Shown = () => !Turns },
-        new("Put down", "X", "hand", "Put down what is in the hand, to have it free.", PutDown) { Possible = () => Chosen.Any(w => _game.InHand(w) != null && !_game.IsPanicked(w)) },
+        new("Put down", "G", "hand", "Put down what is in the hand, to have it free.", PutDown) { Possible = () => Chosen.Any(w => _game.InHand(w) != null && !_game.IsPanicked(w)) },
         new("Notebook", "N", "book-open", "What you have read, and a hint what to try next.", () => _hud.ShowNotebook()),
         new("Go to", "Space", "crosshair", "Move the view to whoever is chosen.", GoToLeader),
         new("By turns", "T", "footprints", "Turn by turn: nothing moves while you think. Again for real time.", SwitchTurns) { On = () => Turns },

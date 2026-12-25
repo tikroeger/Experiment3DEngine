@@ -186,7 +186,7 @@ public partial class HauntHud : Control
             "[b]Click[/b] to walk, or to do what the words beside the mouse say. [b]Right click[/b] for everything that can be done there.\n\n"
             + "[table=4]"
             + Row("1 2 3", "choose one of the three") + Row("4", "all three")
-            + Row("X", "put down what is in the hand") + Row("N", "notebook, with a hint")
+            + Row("G", "put down what is in the hand") + Row("N", "notebook, with a hint")
             + Row("T", "turn by turn, or real time") + Row("Enter", "end this turn")
             + Row("Space", "back to whoever is chosen") + Row("B", "walls up or down")
             + Row("W A S D", "move the view") + Row("Q E", "turn the view")

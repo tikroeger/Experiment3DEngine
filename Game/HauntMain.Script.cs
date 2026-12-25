@@ -319,7 +319,7 @@ public partial class HauntMain
         await Press(Key.F5);
         double saved = _game.Seconds;
         await ToTheFire(Key.Key3, 23, 7);
-        await Press(Key.X);
+        await Press(Key.G);
         await Until("the mirror put down", () => _game.InHand(_game.Visitors[2]) == null);
         await Press(Key.F9);
         if (Math.Abs(_game.Seconds - saved) > 0.5 || !_game.Has(_game.Visitors[2], HauntDefs.HandMirror) || !_game.Story.State.Flag("card_read") || _game.RoomAt(_game.Visitors[2].Cell) != "kitchen")
