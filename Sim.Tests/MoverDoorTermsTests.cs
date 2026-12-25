@@ -37,6 +37,7 @@ public class MoverDoorTermsTests
         Assert.NotNull(w.Entities.SpawnOnFace("door", new(6, 1, 5), Axis.X));
         Assert.NotNull(w.Entities.SpawnOnFace("door", new(8, 6, 5), Axis.X));
         w.Entities.Spawn("stove", new(2, 1, 5));
+        w.Entities.Spawn("stove", new(12, 6, 7)); // for those who go up to work
         prepare?.Invoke(sim);
         return sim;
     }
@@ -48,6 +49,8 @@ public class MoverDoorTermsTests
         return loaded;
     }
 
+    private static OrderResult UpToWork(Simulation sim, Agent a) => sim.OrderInteract(a, sim.Entities.All.Last(e => e.Def.Name == "stove"), VerbNames.Toggle);
+
     private static void Do(Simulation sim, Agent a, string what)
     {
         switch (what)
@@ -55,6 +58,7 @@ public class MoverDoorTermsTests
             case "stop": sim.Stop(a); break;
             case "home": sim.OrderMove(a, Home); break;
             case "same way": sim.OrderMove(a, Goal); break;
+            case "same job": UpToWork(sim, a); break;
             case "to and fro": sim.OrderMove(a, sim.UnderWayTo(a) == Goal ? Home : Goal); break;
             case "work": sim.OrderInteract(a, sim.Entities.All.First(e => e.Def.Name == "stove"), VerbNames.Toggle); break;
             case "despawn": sim.Despawn(a); break;
@@ -170,15 +174,16 @@ public class MoverDoorTermsTests
 
     public static IEnumerable<object[]> Always()
     {
-        foreach (string what in new[] { "stop", "home", "same way", "to and fro", "work", "despawn", "take out", "teleport", "spend", "wade", "change mode", "remove lift" })
+        foreach (string what in new[] { "stop", "home", "same way", "same job", "to and fro", "work", "despawn", "take out", "teleport", "spend", "wade", "change mode", "remove lift" })
             foreach (bool refuses in new[] { false, true })
                 foreach (string from in new[] { "the order", "below", "the ride" })
-                    yield return new object[] { what, refuses, from };
+                    foreach (bool toWork in new[] { false, true })
+                        yield return new object[] { what, refuses, from, toWork };
     }
 
     [Theory]
     [MemberData(nameof(Always))]
-    public void AStepAtTheDoorOfALiftEndsWhateverTheTermsDoAtEveryQuestion(string what, bool refuses, string from) => WithinAMinute(() =>
+    public void AStepAtTheDoorOfALiftEndsWhateverTheTermsDoAtEveryQuestion(string what, bool refuses, string from, bool toWork) => WithinAMinute(() =>
     {
         int asked = 0;
         void Prepare(Simulation sim)
@@ -205,7 +210,9 @@ public class MoverDoorTermsTests
         var lift = sim.Movers.Find("lift")!;
         var stove = sim.Entities.All.First(e => e.Def.Name == "stove");
         if (from == "the order") stove.Set("armed", true);
-        sim.OrderMove(a, Goal);
+        var upstairs = sim.Entities.All.Last(e => e.Def.Name == "stove");
+        if (toWork) UpToWork(sim, a);
+        else sim.OrderMove(a, Goal);
         if (from == "the ride") Until(sim, () => !lift.InGrid);
         stove.Set("armed", true);
         int still = 0;
@@ -231,14 +238,17 @@ public class MoverDoorTermsTests
         if (what == "home") Assert.Equal(Home, a.Cell);
         if (what == "teleport") Assert.Equal(new Int3(2, 1, 2), a.Cell);
         if (what is "despawn" or "take out") Assert.False(a.Present);
-        if (what is "same way" or "spend" && !refuses) Assert.True(a.Cell == Goal || (what == "spend" && from != "below"), $"{a.Cell}");
+        if (what == "same way" || (what == "spend" && !refuses && !toWork)) Assert.True(a.Cell == Goal || (what == "spend" && from != "below") || refuses, $"{a.Cell}");
+        if (what == "same job" && !refuses) Assert.True(upstairs.IsOn, $"{a.Cell}");
+        if (what is not ("same job" or "spend" or "wade") && from != "the ride") Assert.False(upstairs.IsOn);
+        if (what is not ("to and fro" or "wade" or "spend" or "change mode")) Assert.Null(a.Job);
         if (what is "stop" or "home" or "work" or "teleport" or "despawn" or "take out")
         {
             Assert.False(a.Moving);
             Assert.Null(sim.Movers.TripOf(a));
         }
-        // Nor is it asked again and again for as long as it goes on. (Who has changed only itself waits at the door that is refused, and tries it.)
-        if (!(refuses && what is ("wade" or "spend" or "change mode"))) Assert.InRange(asked, 0, 2000);
+        // Nor is it asked again and again for as long as it goes on, also of one that waits at the door it is refused.
+        Assert.InRange(asked, 0, 2000);
         // Nobody else is held up.
         stove.Set("armed", false);
         if (sim.Mode == TimeMode.TurnBased) sim.LeaveTurnMode();

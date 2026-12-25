@@ -42,7 +42,11 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     }
 
     /// <summary>A walk, and the ride at the end of it, if any, with the way from where one gets off.</summary>
-    internal sealed record Way(List<Int3> Walk, Mover? Mover = null, int From = 0, int To = 0, bool OnDeck = false, Way? Then = null);
+    internal sealed record Way(List<Int3> Walk, Mover? Mover = null, int From = 0, int To = 0, bool OnDeck = false, Way? Then = null)
+    {
+        /// <summary>The cell it leads to in the end.</summary>
+        public Int3 End => Then?.End ?? Walk[^1];
+    }
 
     private readonly List<Hub> _hubs = new();
     private readonly Dictionary<Int3, List<(Hub Hub, Int3 Deck)>> _doors = new();
@@ -110,28 +114,42 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     }
 
     /// <param name="without">A mover not to ride on.</param>
-    public Way? Find(Agent agent, Int3 start, Int3 goal, int maxExpanded, Mover? without = null)
+    public Way? Find(Agent agent, Int3 start, Int3 goal, int maxExpanded, Mover? without = null) => Find(agent, start, new[] { goal }, maxExpanded, without);
+
+    /// <summary>To whichever of several cells is the cheapest to get to. Those that nobody can stand in do not count, unless the agent is there already.</summary>
+    public Way? Find(Agent agent, Int3 start, IReadOnlyList<Int3> goals, int maxExpanded, Mover? without = null)
     {
         Busy = true;
-        try { return Search(agent, start, goal, maxExpanded, without); }
+        try { return Search(agent, start, goals, maxExpanded, without); }
         finally { Busy = false; }
     }
 
     /// <summary>In the middle of a search.</summary>
     internal bool Busy { get; private set; }
 
-    private Way? Search(Agent agent, Int3 start, Int3 goal, int maxExpanded, Mover? without)
+    private readonly HashSet<Int3> _goals = new();
+    /// <summary>The box around the goals: what is left to go is reckoned to that.</summary>
+    private Int3 _goalMin, _goalMax;
+
+    private Way? Search(Agent agent, Int3 start, IReadOnlyList<Int3> goals, int maxExpanded, Mover? without)
     {
         _without = without;
         int wade = agent.WadeBonus;
         if (!Nav.IsStandable(World, start, ignoreFill: true)) return null;
-        if (start == goal) return new Way(new List<Int3> { start });
-        if (!Nav.IsStandable(World, goal, wadeBonus: wade)) return null;
+        _goals.Clear();
+        foreach (var goal in goals)
+        {
+            if (goal == start) return new Way(new List<Int3> { start });
+            if (!Nav.IsStandable(World, goal, wadeBonus: wade)) continue;
+            (_goalMin, _goalMax) = _goals.Count == 0 ? (goal, goal) : (Least(_goalMin, goal), Most(_goalMax, goal));
+            _goals.Add(goal);
+        }
+        if (_goals.Count == 0) return null;
         Expanded = 0;
         _enclosed = null;
-        bool closed = Flood(agent, start, goal, Nav.PenCheckCells, out bool onFoot);
+        bool closed = Flood(agent, start, Nav.PenCheckCells, out bool onFoot);
         if (closed && !AnyDoorInside()) return null;
-        PriceRides(agent, goal);
+        PriceRides(agent);
 
         var open = new PriorityQueue<Node, float>();
         var best = new Dictionary<Node, float>();
@@ -147,13 +165,13 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
             best[to] = cost;
             from[to] = via;
             if (to.Hub >= 0) boardedAt[to.Hub] = _lastBoard;
-            open.Enqueue(to, cost + (to.Hub >= 0 ? _hubs[to.Hub].Inside : Remaining(to.Cell, goal)) * Hurry);
+            open.Enqueue(to, cost + (to.Hub >= 0 ? _hubs[to.Hub].Inside : Remaining(to.Cell)) * Hurry);
         }
 
         void Begin()
         {
             best[first] = 0;
-            open.Enqueue(first, Remaining(start, goal) * Hurry);
+            open.Enqueue(first, Remaining(start) * Hurry);
             // Standing on a mover at a stop already: it can be ridden from here.
             if (movers.MoverAtStop(start) is { } under)
                 foreach (var hub in _hubs)
@@ -166,19 +184,19 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
         {
             if (float.IsPositiveInfinity(priority)) return null; // nothing left that leads anywhere
             float g = best[node];
-            float left = node.Hub >= 0 ? _hubs[node.Hub].Inside : Remaining(node.Cell, goal);
+            float left = node.Hub >= 0 ? _hubs[node.Hub].Inside : Remaining(node.Cell);
             if (priority > g + left * Hurry + 0.0001f) continue; // stale queue entry
-            if (node.Hub < 0 && node.Cell == goal) return Trace(node, from, boardedAt);
+            if (node.Hub < 0 && _goals.Contains(node.Cell)) return Trace(node, from, boardedAt);
             Expanded++;
             if (++expanded > maxExpanded) return null;
             if (expanded == SecondThoughts && !closed && !onFoot)
             {
                 // It takes long. If the goal can only be ridden to, begin again knowing that.
-                closed = Flood(agent, start, goal, EnclosedCells, out onFoot);
+                closed = Flood(agent, start, EnclosedCells, out onFoot);
                 if (closed)
                 {
                     if (!AnyDoorInside()) return null;
-                    PriceRides(agent, goal);
+                    PriceRides(agent);
                     open.Clear();
                     best.Clear();
                     from.Clear();
@@ -266,19 +284,18 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     /// <summary>The largest place, in cells, that is recognised as one that can only be ridden to.</summary>
     private const int EnclosedCells = 3000;
 
-    /// <summary>All cells from which one can walk to the goal, if these are few and the start is not among them.</summary>
+    /// <summary>All cells from which one can walk to a goal, if these are few and the start is not among them.</summary>
     private HashSet<Int3>? _enclosed;
 
     /// <summary>
-    /// Walks backwards from the goal. True, and <see cref="_enclosed"/> set, if that comes to an
+    /// Walks backwards from the goals. True, and <see cref="_enclosed"/> set, if that comes to an
     /// end within so many cells without having met the start.
     /// </summary>
-    private bool Flood(Agent agent, Int3 start, Int3 goal, int most, out bool onFoot)
+    private bool Flood(Agent agent, Int3 start, int most, out bool onFoot)
     {
         onFoot = false;
-        var seen = new HashSet<Int3> { goal };
-        var queue = new Queue<Int3>();
-        queue.Enqueue(goal);
+        var seen = new HashSet<Int3>(_goals);
+        var queue = new Queue<Int3>(_goals);
         while (queue.TryDequeue(out var c))
         {
             for (int dx = -1; dx <= 1; dx++)
@@ -313,7 +330,7 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     // ---- what rides cost ----
 
     /// <summary>Fills in what riding from each stop to each other costs now, and the least that is left to the goal from every stop.</summary>
-    private void PriceRides(Agent agent, Int3 goal)
+    private void PriceRides(Agent agent)
     {
         float pace = agent.Speed > 0.1f ? Math.Min(agent.Speed, 100f) : 0.1f; // cells per second; also for what is not a number
         int widest = 0;
@@ -321,7 +338,7 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
         if (_ride.GetLength(0) < _hubs.Count || _ride.GetLength(1) < widest) _ride = new float[_hubs.Count, widest];
         foreach (var hub in _hubs)
         {
-            hub.Inside = !DoorInside(hub) ? float.PositiveInfinity : Boarding / 2 + Distance(goal, hub.Min, hub.Max);
+            hub.Inside = !DoorInside(hub) ? float.PositiveInfinity : Boarding / 2 + Gap(_goalMin, _goalMax, hub.Min, hub.Max);
             for (int j = 0; j < hub.Count; j++)
             {
                 long ticks = hub.Mover.Running && hub.Mover != _without ? MoverSim.RideTicks(hub.Mover, hub.Point, _hubs[hub.First + j].Point) : -1;
@@ -350,10 +367,10 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
         }
     }
 
-    /// <summary>No way from the cell to the goal is cheaper than this, by foot or with movers.</summary>
-    private float Remaining(Int3 c, Int3 goal)
+    /// <summary>No way from the cell to a goal is cheaper than this, by foot or with movers.</summary>
+    private float Remaining(Int3 c)
     {
-        float least = _enclosed == null || _enclosed.Contains(c) ? Distance(c, goal, goal) : float.PositiveInfinity;
+        float least = _enclosed == null || _enclosed.Contains(c) ? Distance(c, _goalMin, _goalMax) : float.PositiveInfinity;
         foreach (var hub in _hubs)
             if (hub.Beside < least) least = Math.Min(least, Distance(c, hub.Min, hub.Max) + hub.Beside);
         return least;
@@ -363,8 +380,13 @@ internal sealed class MoverRoutes(MoverSim movers, Simulation sim)
     private static float Distance(Int3 c, Int3 min, Int3 max) =>
         Walk(Outside(c.X, min.X, max.X), Outside(c.Y, min.Y, max.Y), Outside(c.Z, min.Z, max.Z));
 
-    private static float Gap(Hub a, Hub b) =>
-        Walk(Between(a.Min.X, a.Max.X, b.Min.X, b.Max.X), Between(a.Min.Y, a.Max.Y, b.Min.Y, b.Max.Y), Between(a.Min.Z, a.Max.Z, b.Min.Z, b.Max.Z));
+    private static float Gap(Hub a, Hub b) => Gap(a.Min, a.Max, b.Min, b.Max);
+
+    private static float Gap(Int3 aMin, Int3 aMax, Int3 bMin, Int3 bMax) =>
+        Walk(Between(aMin.X, aMax.X, bMin.X, bMax.X), Between(aMin.Y, aMax.Y, bMin.Y, bMax.Y), Between(aMin.Z, aMax.Z, bMin.Z, bMax.Z));
+
+    private static Int3 Least(Int3 a, Int3 b) => new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Min(a.Z, b.Z));
+    private static Int3 Most(Int3 a, Int3 b) => new(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y), Math.Max(a.Z, b.Z));
 
     private static float Walk(int dx, int dy, int dz) => Math.Max(Math.Max(dx, dz) + (Sqrt2 - 1) * Math.Min(dx, dz), dy);
     private static int Outside(int v, int min, int max) => v < min ? min - v : v > max ? v - max : 0;

@@ -166,7 +166,7 @@ public sealed partial class Simulation
     }
 
     /// <summary>Whatever the agent was doing is over, at once and in the middle of a step. Returns the job it had.</summary>
-    private static WorkOrder? DropOrders(Agent agent)
+    private WorkOrder? DropOrders(Agent agent)
     {
         agent.Walk(null);
         agent.Held = 0;

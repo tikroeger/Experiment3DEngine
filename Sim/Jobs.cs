@@ -261,6 +261,8 @@ public sealed class WorkOrder
 
     /// <summary>The way ends before the place of work, because the action points do.</summary>
     internal bool Short;
+    /// <summary>On its way there with a lift or another mover, also while it stands waiting for it or rides: see <see cref="Simulation.Movers"/> and <see cref="MoverSim.TripOf"/>.</summary>
+    public bool Away { get; internal set; }
     /// <summary>Its effect is happening right now: whatever ends the job meanwhile is not a failure of it.</summary>
     internal bool Completing;
     /// <summary>Why it was ended while <see cref="Completing"/>.</summary>

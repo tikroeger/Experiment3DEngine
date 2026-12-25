@@ -304,7 +304,7 @@ public sealed partial class MoverSim
             if (!onto) continue; // stepping off: this step frees the deck, let it walk on
             var goal = a.Goal;
             _sim.CutToStep(a);
-            if (m.Spec.Carries && goal is { } g && a.Work == null && !_sim.TakesTurnsNow(a) && !m.DeckSet.Contains(g - o)) CarryOnLater(a, g);
+            if (m.Spec.Carries && goal is { } g && !_sim.TakesTurnsNow(a) && (a.Work != null || !m.DeckSet.Contains(g - o))) CarryOnLater(a, g);
         }
     }
 
