@@ -164,6 +164,28 @@ public class FireWallTests
         }
     }
 
+    /// <summary>Whoever shovels snow beside a burning door does not have all lights gathered anew for each cell: only the door itself moves its light.</summary>
+    [Fact]
+    public void WhatLiesBesideTheDoorDoesNotMoveItsLight()
+    {
+        var sim = Flat(out var door);
+        sim.Fire.Ignite(FireTarget.Of(door), Inside);
+        ushort sand = sim.World.Materials.Id("sand");
+        long before = sim.Fire.Version;
+        foreach (var c in new[] { Inside, Stairs, Inside + new Int3(0, 0, 1), Stairs + new Int3(0, 0, -1) })
+            for (int amount = 10; amount <= 40; amount += 10) sim.World.SetFill(c, sand, (byte)amount);
+        Assert.Equal(before, sim.Fire.Version);
+        Open(door, true);
+        long open = sim.Fire.Version;
+        Assert.True(open > before);
+        sim.World.SetFill(Inside, sand, 50);
+        Assert.Equal(open, sim.Fire.Version);
+        Open(door, false);
+        Assert.True(sim.Fire.Version > open);
+        Assert.Equal(Load(Save(sim)).Fire.Lights, sim.Fire.Lights);
+        Assert.Equal(Inside, sim.Fire.Lights.Single().Cell);
+    }
+
     [Fact]
     public void AThinWallPutIntoTheOpenDoorwayMovesTheLightToo()
     {
@@ -580,6 +602,38 @@ public class FireWallTests
         FireScenes.Steps(old, 5);
         Assert.Equal(1, old.Fire.ExposureAt(new(5, 1, 4)).Flames);
         Assert.True(old.World.GetTemperature(new(5, 1, 4)) > 300);
+    }
+
+    /// <summary>
+    /// A floor of wooden blocks, level with the ground outside, in a room of thin brick walls: all of it burns, and none of it
+    /// reaches out under or through the wall. (Drawings had shown flames at the foot of the wall outside.)
+    /// </summary>
+    [Fact]
+    public void AFloorOfBlocksBurnsInsideTheWallsThatStandOnItsEdge()
+    {
+        var sim = FireScenes.Field();
+        var w = sim.World;
+        ushort brick = w.Materials.Id("brick");
+        w.SetSolidBox(new(4, 0, 4), new(9, 0, 9), w.Materials.Id("wood"));
+        for (int y = 1; y <= 3; y++)
+        for (int i = 4; i <= 9; i++)
+        {
+            w.SetFace(new(4, y, i), Axis.X, brick);
+            w.SetFace(new(10, y, i), Axis.X, brick);
+            w.SetFace(new(i, y, 4), Axis.Z, brick);
+            w.SetFace(new(i, y, 10), Axis.Z, brick);
+        }
+        for (int z = 4; z <= 9; z++)
+        for (int x = 4; x <= 9; x++) Assert.True(sim.Fire.Ignite(FireTarget.Block(new(x, 0, z))));
+        for (int step = 0; step < 30; step++)
+        {
+            FireScenes.Steps(sim, 1);
+            Assert.Equal(36, sim.Fire.BurningCount);
+            Assert.True(sim.Fire.ExposureAt(new(4, 1, 6)).Flames > 0);
+            for (int i = 3; i <= 10; i++)
+            for (int y = 0; y <= 2; y++)
+                foreach (var c in new Int3[] { new(3, y, i), new(10, y, i), new(i, y, 3), new(i, y, 10) }) Assert.Equal(0, sim.Fire.ExposureAt(c).Flames);
+        }
     }
 
     // ---- heat through insulated walls ----

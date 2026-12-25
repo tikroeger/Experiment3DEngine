@@ -47,6 +47,8 @@ public sealed partial class FireView : Node3D
         public bool Wanted;
         /// <summary>If everything it stands for burns on the same side of walls: towards that side, and where along it they are.</summary>
         public Vector4 Wall;
+        /// <summary>What the paint of its halo has been told of that.</summary>
+        public Vector4 WallPainted;
     }
 
     private static Shader? _flameCode, _charCode, _haloCode, _scorchCode;
@@ -89,6 +91,12 @@ public sealed partial class FireView : Node3D
     public Func<Int3, bool>? Shows { get; set; }
     /// <summary>The node that shows an entity, so that it is charred: <c>fire.NodeOf = e => things.NodeOf(e.Id)</c>. Without this, entities burn but do not turn black.</summary>
     public Func<Entity, Node3D?>? NodeOf { get; set; }
+    /// <summary>
+    /// Shows something in the node of an entity while all its parts stand as if it were shut: <c>fire.AtRest = (e, look) => things.AtRest(e.Id, look)</c>.
+    /// So a door that is charred on one side is found to be so on the right one while it stands open. Without this, one that is met
+    /// open is black on both sides until it is shut.
+    /// </summary>
+    public Action<Entity, Action<Node3D>>? AtRest { get; set; }
 
     /// <summary>Things drawn with flames or embers now, and the single tongues, scraps and sparks.</summary>
     public int BlazeCount => _blazes.Count;
@@ -401,19 +409,26 @@ public sealed partial class FireView : Node3D
         float goesOn = Math.Min(_crowd.GetValueOrDefault(info.Cell + Int3.Up), 1);
         float ceiling = Ceiling(info.Target.Part == FirePart.Block ? c + Int3.Up : info.Cell);
         int n = 0;
+        // The open cells that what is added next burns in, and the way towards the wall or block it burns on: no flame comes out
+        // on the other side of a wall around them, but it may touch the thing that burns.
+        Int3 first = info.Cell, last = info.Cell, own = default;
+        bool kept = true;
+        Bounds bounds = default;
         switch (info.Target.Part)
         {
             case FirePart.Block:
             {
                 float top = _world.GetSolid(c) != MaterialTable.Air && _world.GetShape(c) == CellShape.Slab ? 0.5f : 1;
                 bool open = top < 1 || !_world.IsFullSolid(c + Int3.Up) || _cut.IsHidden(c + Int3.Up);
-                if (open) Spread(corner + new Vector3(0, top, 0), Vector3.Right, Vector3.Back, 3, 1);
+                first = last = top < 1 ? c : c + Int3.Up;
+                if (open) Level(top);
                 foreach (var side in Sides)
                 {
                     var beside = c + side;
                     if (_world.IsFullSolid(beside) || _world.WallBetween(c, beside)) continue;
                     var outward = new Vector3(side.X, 0, side.Z);
                     var foot = corner + new Vector3(0.5f, 0, 0.5f) + outward * 0.53f;
+                    (first, last, own) = (beside, beside, new Int3(-side.X, 0, -side.Z));
                     Lick(foot, new Vector3(side.Z, 0, side.X), outward, 2, top);
                 }
                 break;
@@ -426,9 +441,14 @@ public sealed partial class FireView : Node3D
                 float height = low ? ChunkMesher.LowWallHeight : 1;
                 bool free = low || _world.GetFace(c + Int3.Up, axis) == MaterialTable.Air;
                 var middle = corner + along * 0.5f;
+                kept = false; // on top of the wall it is above those beside it
                 if (free) Row(middle + to * apart + new Vector3(0, height - 0.05f, 0), along, 2, low ? 0.7f : 1);
+                kept = true;
+                var behind = new FaceRef(c, axis).Opposite;
+                (first, last, own) = (c, c, behind - c);
                 if (to.Dot(across) >= 0 && !_world.IsFullSolid(c)) Lick(middle + across * (ChunkMesher.WallHalf + 0.02f), along, across, low ? 1 : 2, height);
-                if (to.Dot(across) <= 0 && !_world.IsFullSolid(new FaceRef(c, axis).Opposite)) Lick(middle - across * (ChunkMesher.WallHalf + 0.02f), along, -across, low ? 1 : 2, height);
+                (first, last, own) = (behind, behind, c - behind);
+                if (to.Dot(across) <= 0 && !_world.IsFullSolid(behind)) Lick(middle - across * (ChunkMesher.WallHalf + 0.02f), along, -across, low ? 1 : 2, height);
                 break;
             }
             case FirePart.FaceY:
@@ -449,7 +469,7 @@ public sealed partial class FireView : Node3D
             Spread(corner + new Vector3(left, height, back), Vector3.Right * (1 - left - right), Vector3.Back * (1 - back - front), 3, 1);
         }
 
-        float Edge(Int3 side) => _world.WallBetween(c, c + side) || _world.IsFullSolid(c + side) ? 0.32f : 0;
+        float Edge(Int3 side) => IsClosed(first, first + side, out _) || _world.IsFullSolid(first + side) ? 0.32f : 0;
 
         // Tongues spread over a level place, a little beyond its edges.
         void Spread(Vector3 from, Vector3 a, Vector3 b, int count, float scale)
@@ -500,15 +520,21 @@ public sealed partial class FireView : Node3D
                 var axis = e.Axis;
                 var foot = new Vector3(e.Cell.X, e.Cell.Y, e.Cell.Z);
                 if (to.Y < 0) ceiling = foot.Y;
+                kept = axis != Axis.Y;
                 if (axis == Axis.Y) { Spread(foot + new Vector3(0, to.Y < 0 ? -0.45f : 0.1f, 0), Vector3.Right * size.X, Vector3.Back * size.Z, 2 * size.X * size.Z, 0.7f); return; }
                 Vector3 along = axis == Axis.X ? Vector3.Back : Vector3.Right, across = axis == Axis.X ? Vector3.Right : Vector3.Back;
                 for (int y = 0; y < size.Y; y++)
                 for (int i = 0; i < size.X; i++)
                 {
                     var middle = foot + along * (i + 0.5f) + new Vector3(0, y, 0);
+                    var front = e.Cell + new Int3(axis == Axis.X ? 0 : i, y, axis == Axis.X ? i : 0);
+                    var behind = new FaceRef(front, axis).Opposite;
+                    (first, last, own) = (front, front, behind - front);
                     if (e.Side != FaceSide.Negative && to.Dot(across) >= 0) Lick(middle + across * 0.16f, along, across, 2, 1);
+                    (first, last, own) = (behind, behind, front - behind);
                     if (e.Side != FaceSide.Positive && to.Dot(across) <= 0) Lick(middle - across * 0.16f, along, -across, 2, 1);
                 }
+                kept = false;
                 Loose(foot + to * apart + along * size.X * 0.5f + new Vector3(0, size.Y * 0.7f, 0), along * 0.4f * size.X, 1);
                 return;
             }
@@ -516,6 +542,7 @@ public sealed partial class FireView : Node3D
             var from = new Vector3(e.Cell.X, Nav.FeetHeight(_world, e.Cell), e.Cell.Z);
             float height = 0.75f * extent.Y;
             int area = extent.X * extent.Z;
+            (first, last) = (e.Cell, e.Cell + new Int3(extent.X - 1, extent.Y - 1, extent.Z - 1));
             Spread(from + new Vector3(0.12f, height * 0.75f, 0.12f), Vector3.Right * (extent.X - 0.24f), Vector3.Back * (extent.Z - 0.24f), 3 * area, 0.85f);
             for (int i = 0; i < extent.X; i++)
             {
@@ -532,7 +559,9 @@ public sealed partial class FireView : Node3D
         void Add(int kind, Vector3 at, float height, float width, float goesOn = 0, float sunk = 0)
         {
             if (_buffer.Length < (_count + 1) * Floats) Array.Resize(ref _buffer, Math.Max(256 * Floats, _buffer.Length * 2));
-            float w = kind == Spark ? 0.075f : look.Width * width, h = kind == Spark ? 2.6f : look.Height * height * Swell(at);
+            float w = kind == Spark ? 0.075f : look.Width * width;
+            if (kept && kind != Spark) Keep(ref at, ref w, kind);
+            float h = kind == Spark ? 2.6f : look.Height * height * Swell(at);
             // Tongues sway up to a sixth higher, scraps fly up to a third higher.
             if (kind != Spark) h = Math.Min(h, Math.Max(ceiling - at.Y, 0.3f) / (kind == Tongue ? 1.2f : 1.5f));
             var into = _buffer.AsSpan(_count * Floats, Floats);
@@ -547,6 +576,45 @@ public sealed partial class FireView : Node3D
             (_low, _high) = _count == 0 ? (at, at) : (_low.Min(at), _high.Max(at));
             _count++;
         }
+
+        // Moves a flame away from the walls around its cell until nothing of it comes out behind them, and makes it slimmer
+        // where there is not room enough. In the thickness of a wall it is not seen.
+        void Keep(ref Vector3 at, ref float w, int kind)
+        {
+            var cell = new Int3(Math.Clamp(Mathf.FloorToInt(at.X), first.X, last.X), Math.Clamp(Mathf.FloorToInt(at.Y), first.Y, last.Y), Math.Clamp(Mathf.FloorToInt(at.Z), first.Z, last.Z));
+            if (bounds.Cell != cell || bounds.Own != own || !bounds.Known) bounds = BoundsOf(cell, own);
+            // As wide as flame.gdshader makes a tongue at most, half of it; scraps drift instead.
+            float size = Math.Max(blaze.Before, blaze.Size), half = kind == Tongue ? 0.57f * w * (0.35f + 0.65f * size) : 0.47f * w + 0.18f * look.Height;
+            float room = Math.Min(half, Math.Min(bounds.High.X - bounds.Low.X, bounds.High.Y - bounds.Low.Y) / 2);
+            if (room < half) w *= room / half;
+            // (Not Math.Clamp: where a flame just fits, the two ends may be the wrong way round by a rounding error, and it would throw.)
+            at.X = Math.Max(bounds.Low.X + room, Math.Min(at.X, bounds.High.X - room));
+            at.Z = Math.Max(bounds.Low.Y + room, Math.Min(at.Z, bounds.High.Y - room));
+        }
+    }
+
+    /// <summary>How far flames in a cell may reach, along x and z: up to the far side of the walls around it.</summary>
+    private readonly record struct Bounds(Int3 Cell, Int3 Own, bool Known, Vector2 Low, Vector2 High);
+
+    private Bounds BoundsOf(Int3 cell, Int3 own)
+    {
+        const float far = 100;
+        return new(cell, own, true,
+            new(cell.X - Reach(new(-1, 0, 0)), cell.Z - Reach(new(0, 0, -1))), new(cell.X + 1 + Reach(new(1, 0, 0)), cell.Z + 1 + Reach(new(0, 0, 1))));
+
+        float Reach(Int3 side) => side != own && IsClosed(cell, cell + side, out float thick) ? thick : far;
+    }
+
+    /// <summary>Is there a thin wall between two cells side by side, or something shut? And half its thickness.</summary>
+    private bool IsClosed(Int3 a, Int3 b, out float thick)
+    {
+        thick = ChunkMesher.WallHalf;
+        if (_world.WallBetween(a, b)) return true;
+        thick = 0.03f;
+        var face = FaceRef.Between(a, b);
+        foreach (var e in _world.Entities.OnFace(face.Cell, face.Axis))
+            if (e.Blocking && e.Def.BlocksMovement) return true;
+        return false;
     }
 
     /// <summary>Where the next floor or block above is, so that no flame comes out on top of it. Only three cells up; what the cutaway hides does not count.</summary>
@@ -742,7 +810,7 @@ public sealed partial class FireView : Node3D
             lamp.Halo.Visible = _style.Halo > 0;
             lamp.Halo.Scale = Vector3.One * _style.HaloRadius;
             lamp.HaloPaint.SetShaderParameter("colour", _style.LightColor);
-            lamp.HaloPaint.SetShaderParameter(PWall, lamp.Wall);
+            if (lamp.WallPainted != lamp.Wall) lamp.HaloPaint.SetShaderParameter(PWall, lamp.WallPainted = lamp.Wall);
             lamp.HaloPaint.SetShaderParameter(PGlow, _style.Halo * strength / Math.Max(_style.LightEnergy, 0.01f));
         }
         foreach (var key in _dark)
@@ -898,7 +966,13 @@ public sealed partial class FireView : Node3D
     private void Scorch(Entity e, float burnt, float hot)
     {
         var to = e.Placement == EntityPlacement.Face ? Towards(_thingSides.GetValueOrDefault(e.Id), e.Axis) : Vector3.Zero;
-        if (NodeOf?.Invoke(e) is { } node) Visit(node);
+        if (NodeOf?.Invoke(e) is not { } node) return;
+        Visit(node);
+        if (to == Vector3.Zero || burnt <= 0 && hot <= 0) return;
+        // By the model, so that the charred side of a door stays that when it is opened.
+        _burntTowards = to;
+        if (AtRest != null) AtRest(e, _markSide ??= MarkSide);
+        else if (!e.IsOpen) MarkSide(node);
 
         void Visit(Node n)
         {
@@ -909,15 +983,24 @@ public sealed partial class FireView : Node3D
                 else if (own || mesh.MaterialOverlay == null)
                 {
                     if (!own) mesh.MaterialOverlay = _scorchPaint;
-                    // By the model, so that the charred side of a door stays that when it is opened.
                     if (to == Vector3.Zero || !own) mesh.SetInstanceShaderParameter(PSide, Vector3.Zero);
-                    if (to != Vector3.Zero && !e.IsOpen) mesh.SetInstanceShaderParameter(PSide, mesh.GlobalBasis.Orthonormalized().Inverse() * to);
                     mesh.SetInstanceShaderParameter(PBurnt, burnt);
                     mesh.SetInstanceShaderParameter(PHot, hot);
                 }
             }
             for (int i = 0, count = n.GetChildCount(); i < count; i++) Visit(n.GetChild(i));
         }
+    }
+
+    private Action<Node3D>? _markSide;
+    private Vector3 _burntTowards;
+
+    /// <summary>Tells the charred parts of a model, which stand as they do when it is shut, which side of them that is.</summary>
+    private void MarkSide(Node n)
+    {
+        if (n is MeshInstance3D mesh && mesh.MaterialOverlay == _scorchPaint)
+            mesh.SetInstanceShaderParameter(PSide, mesh.GlobalBasis.Orthonormalized().Inverse() * _burntTowards);
+        for (int i = 0, count = n.GetChildCount(); i < count; i++) MarkSide(n.GetChild(i));
     }
 
     private const string ScorchShader = """

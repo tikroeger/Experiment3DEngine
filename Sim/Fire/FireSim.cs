@@ -915,7 +915,10 @@ public sealed partial class FireSim
         {
             if (!_flames.TryGetValue(t, out var f) || !Resolve(t, out var burn, out _, out _, out var entity)) continue;
             if (Quenched(t, burn, entity)) _doused.Add(t);
-            shines |= entity != null && f.Side != FaceSide.Both;
+            // (Only if its light is somewhere else now: whoever lays sand beside a door does not have all lights gathered anew for each cell.)
+            if (entity == null || f.Side == FaceSide.Both || CellOf(t, f, entity) is var at && at == f.Cell) continue;
+            f.Cell = at;
+            shines = true;
         }
         ReturnTargets(found);
         if (shines) FlamesChanged();
