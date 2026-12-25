@@ -29,6 +29,8 @@ public enum FaultCauseKind : byte
     /// lasts a valve should be open no more than <see cref="FaultCause.At"/>, and an engine run no faster. The colder it is, the more harm. See <see cref="MachineFaults.Warmth"/>.
     /// </summary>
     ColdStart,
+    /// <summary>A belt slips; in proportion to how much (<see cref="NetworkNode.Slips"/>).</summary>
+    Slipping,
 }
 
 /// <summary>
@@ -54,6 +56,7 @@ public sealed record FaultCause(FaultCauseKind Kind, double Minutes)
     public static FaultCause Standing(double minutes) => new(FaultCauseKind.Standing, minutes);
     public static FaultCause Always(double minutes) => new(FaultCauseKind.Always, minutes);
     public static FaultCause RunningEmpty(double minutes) => new(FaultCauseKind.RunningEmpty, minutes);
+    public static FaultCause Slipping(double minutes) => new(FaultCauseKind.Slipping, minutes);
     public static FaultCause Reading(NetworkQuantity quantity, int port, int at, int full, double minutes) => new(FaultCauseKind.Reading, minutes) { Quantity = quantity, Port = port, At = at, Full = full };
     public static FaultCause ColdStart(int port, int at, double minutes, int warms = 20) => new(FaultCauseKind.ColdStart, minutes) { Port = port, At = at, Full = 1000, Warms = warms };
 }

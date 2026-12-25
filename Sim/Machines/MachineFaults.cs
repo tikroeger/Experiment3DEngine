@@ -242,6 +242,7 @@ public sealed class MachineFaults
             case FaultCauseKind.Always: return 1000;
             case FaultCauseKind.Running: return Pace(m);
             case FaultCauseKind.Standing: return Pace(m) == 0 ? 1000 : 0;
+            case FaultCauseKind.Slipping: return m.NodeFound?.Slips ?? 0;
             case FaultCauseKind.RunningEmpty: return (int)((long)(m.NodeFound?.RunsEmpty ?? 0) * Pace(m) / 1000);
         }
         if (m.NodeFound is not { } node) return 0;
