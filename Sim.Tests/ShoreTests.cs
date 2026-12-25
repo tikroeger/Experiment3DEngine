@@ -196,29 +196,50 @@ public class ShoreTests
         Assert.Equal(1 + (200 + units) / 255f, 10 - GridRaycast.Cast(w, 8.5, 10, 7.5, 0, -1, 0, 100)!.Value.Distance, 0.005);
     }
 
-    [Fact]
-    public void SnowGatheringOnWaterTurnsItWhiteWithoutAJump()
+    [Theory]
+    [InlineData(60, 8), InlineData(135, 8), InlineData(135, 50), InlineData(60, 90)]
+    public void AFlakeOnSlushIsSnowAndNotABlockOfWater(int snow, int water)
     {
         var w = Ground();
-        Fill(w, "water", 0, 31, (_, _) => 200);
-        float before = Yellow(), first = before;
-        for (int snow = 1; snow <= 40; snow++)
-        {
-            Fill(w, "snow", 0, 31, (_, _) => snow, y: 2);
-            float now = Yellow();
-            Assert.InRange(now - before, -0.001f, 0.07f);
-            before = now;
-        }
-        Assert.Equal(0f, first, 0.001f);
-        Assert.Equal(1f, before, 0.001f);
+        Fill(w, "snow", 0, 31, (_, _) => snow);
+        Fill(w, "water", 0, 31, (_, _) => water, y: 2);
+        var before = Middle();
+        w.SetFill(new(5, 3, 5), w.Materials.Id("snow"), 1);
+        var after = Middle();
+        Assert.True(after.Blue <= before.Blue + 0.001f, $"blue {before.Blue} before and {after.Blue} after");
+        // A soft bump, lower than the column itself since it slopes down to its neighbours. A block of liquid would be level.
+        double column = 10 - GridRaycast.Cast(w, 5.5, 10, 5.5, 0, -1, 0, 100)!.Value.Distance;
+        Assert.True(after.Height < column - 0.05, $"{after.Height} in a column of {column}");
 
-        float Yellow()
+        (float Height, float Blue) Middle()
         {
-            var m = ChunkMesher.BuildFill(w, Int3.Zero);
-            for (int i = 0; i < m.Positions.Count; i += 3) if (m.Positions[i] == 8 && m.Positions[i + 2] == 8 && m.Normals[i + 1] > 0.9f) return m.Colors[i];
-            // The flat surface is one large face: any of its points will do.
-            for (int i = 0; i < m.Positions.Count; i += 3) if (m.Normals[i + 1] > 0.9f) return m.Colors[i];
-            throw new InvalidOperationException("nothing drawn");
+            var m = ChunkMesher.BuildFillInSmallFaces(w, Int3.Zero, Cutaway.None);
+            var points = Enumerable.Range(0, m.Positions.Count / 3).Where(k => m.Normals[3 * k + 1] > 0.3f
+                && MathF.Abs(m.Positions[3 * k] - 5.5f) < 0.01f && MathF.Abs(m.Positions[3 * k + 2] - 5.5f) < 0.01f);
+            int top = points.MaxBy(k => m.Positions[3 * k + 1]);
+            return (m.Positions[3 * top + 1], m.Colors[3 * top + 2]);
+        }
+    }
+
+    [Fact]
+    public void ADustingOnAPondIsASheetOfSnow()
+    {
+        // Not tinted water, which would show every cell with more or less on it, and a step along the shore.
+        var w = Ground();
+        var random = new Random(3);
+        Fill(w, "snow", 0, 31, (_, _) => 210);
+        for (int z = 3; z <= 12; z++)
+        for (int x = 3; x <= 12; x++)
+        {
+            w.SetFill(new(x, 1, z), w.Materials.Id("water"), 200);
+            w.SetFill(new(x, 2, z), w.Materials.Id("snow"), (byte)random.Next(1, 30));
+        }
+        Assert.Empty(Points(w, water: true));
+        var m = ChunkMesher.BuildFill(w, Int3.Zero);
+        for (int i = 0; i < m.Positions.Count; i += 3)
+        {
+            Assert.True(m.Colors[i + 2] < 0.001f, "blue shows through");
+            if (m.Positions[i] is > 1 and < 15 && m.Positions[i + 2] is > 1 and < 15) Assert.True(m.Normals[i + 1] > 0.9f, "a step");
         }
     }
 
@@ -234,8 +255,9 @@ public class ShoreTests
     }
 
     [Theory]
-    [InlineData(1), InlineData(2), InlineData(3)]
-    public void EveryChunkThatAChangeBesideWaterReachesIsReported(int seed)
+    [InlineData(1, false), InlineData(2, false), InlineData(3, false)]
+    [InlineData(4, true), InlineData(5, true), InlineData(6, true)] // with a dusting here and there
+    public void EveryChunkThatAChangeBesideWaterReachesIsReported(int seed, bool dusted)
     {
         var random = new Random(seed);
         var w = new World(MaterialTable.CreateDefault());
@@ -261,6 +283,10 @@ public class ShoreTests
         }
         Assert.True(changes > 250);
 
-        void Change(Int3 p) => w.SetFill(p, w.Materials.Id(random.Next(5) < 2 ? "water" : "snow"), (byte)random.Next(20, 255));
+        void Change(Int3 p)
+        {
+            w.SetFill(p, w.Materials.Id(random.Next(5) < 2 ? "water" : "snow"), (byte)random.Next(20, 255));
+            if (dusted) w.SetFill(p + Int3.Up, w.Materials.Id("snow"), (byte)(random.Next(2) * random.Next(1, 20)));
+        }
     }
 }
