@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Sim;
 using static Sim.Tests.MoverTestWorld;
 
@@ -24,13 +23,13 @@ public class LiquidTimingTests
         {
             Run(sim, 5);
             int before = sea.Shown;
-            long start = Stopwatch.GetTimestamp();
+            var work = WorkTime.StartNew();
             sim.Step();
-            if (sea.Shown != before) times.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            if (sea.Shown != before) times.Add(work.Seconds * 1000);
         }
         Assert.True(times.Count > 100, $"{times.Count}");
         times.Sort();
-        // The quickest tenth, so that a busy machine does not fail it. Debug build: about 10 ms; 35 with the sea looked at cell by cell.
-        Assert.True(times[times.Count / 10] < 20, $"{times[times.Count / 10]:0.0} ms, {times[times.Count / 2]:0.0} ms in the middle, {times[^1]:0.0} ms at most");
+        // Debug build: about 10 ms; 35 with the sea looked at cell by cell.
+        Assert.True(times[times.Count / 2] < 20, $"{times[times.Count / 2]:0.0} ms in the middle, {times[^1]:0.0} ms at most");
     }
 }
