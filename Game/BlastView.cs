@@ -86,7 +86,7 @@ public sealed partial class BlastView : Node3D
     {
         foreach (var m in _sim.Machines.All)
         {
-            if (!m.Broken || m.Def?.Vessel != "boiler" || m.Entity is not { Placement: EntityPlacement.Cells } e) continue;
+            if (!m.Broken || !PlantSite.IsBoiler(_sim, m.Def) || m.Entity is not { Placement: EntityPlacement.Cells } e) continue;
             var at = new Vector3(e.Cell.X + e.Size.X / 2f, e.Cell.Y, e.Cell.Z + e.Size.Z / 2f);
             if (!_scorched.TryGetValue(m.Id, out var mark))
             {
