@@ -937,7 +937,7 @@ Each purchase must be **a new verb**, not a larger number.
 
 | Needed | State | Remarks |
 |---|---|---|
-| Fixed ladders, steep stairs, hatches, gratings, railings | **Branch** | With "too unwieldy for a ladder" and "cannot climb", which is just what loot needs |
+| Fixed ladders, steep stairs, hatches, gratings, railings | **Branch** | With "too unwieldy for a ladder", a greatest load, and "cannot climb", which is just what loot needs. One waits at the end while somebody comes the other way |
 | Leaping over one cell | Has | Not further, not down from a height |
 | Falling with depth and landing | Has | Wounds by depth are a rule of the game |
 | Lifts, sliding slabs, trapdoors | Has | Movers |
@@ -950,7 +950,8 @@ Each purchase must be **a new verb**, not a larger number.
 | **Two baskets on one rope** (B1, A2) | Nearly | Movers exist; new is a pair joined together, moved by the difference of its loads |
 | **Weight on a mover** | Nearly | Plates weigh; a basket would have to |
 | **Resetting traps** (B5) | Nearly | `arm` exists for a trap; new are the verbs of the crew and showing what is live |
-| **Crawlways** | Coming | Planned by FOUNDATION as the next step on the branch |
+| Things of any shape, with places to work at a height | **Branch** | |
+| **Crawlways** | Coming | Being written on the branch |
 | **Rope as a way**: fixed at a point, so many metres, up and down | New | The most important piece. Perhaps a ladder that a person hangs up and takes down again, with length and anchor; double or single |
 | **Climbing bare walls and rock** with resting places | New | Faces marked as climbable, and grip as a stock along the way (the way depends on how much is left, which is dear to search for) |
 | **Lowering and pulling a load on a rope**, by one, two or a winch | New | Holding binds a person; a load hangs in the shaft and can be seen |
