@@ -149,6 +149,7 @@ public partial class SteamMain : Node3D
         _stage.AddChild(_things);
         var models = EntityModels.CreateDefault(Furnishing.Boiler);
         PlantModels.Register(models);
+        SteamCoalStore.Register(models);
         SteamProps.Register(models, pumpFeeds: true); // it takes its steam from the boiler that it feeds
         _things.Init(game.World, view, models, id => _people.FirstOrDefault(v => v.Agent.Id == id)?.Hand);
         _pointer = new Pointer(game.World, view) { People = _people, Things = _things };

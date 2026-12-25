@@ -72,6 +72,11 @@ public sealed partial class SteamGame
     /// stoker down into the yard at a busy hour sees it on the needle.
     /// </summary>
     private const int LowFire = 1, FreshCoal = 2;
+    /// <summary>
+    /// For a fire on another floor than the coal the second hand leaves a bucket earlier: the way there and back takes as long as that bucket burns. Who is alone has the
+    /// lower fire to feed as well, and would only climb more often.
+    /// </summary>
+    private int LowFor(Entity fire, Entity box) => Level.SecondIsUp && IsSeconds(fire) && fire.Cell.Y - box.Cell.Y >= Level.Storey - 1 ? LowFire + 1 : LowFire;
 
     /// <summary>What the second hand hauls is a list of its own: each takes only what is on their side.</summary>
     private const int YardCrew = 1;
@@ -89,7 +94,7 @@ public sealed partial class SteamGame
         var (coal, ash) = (World.EntityDefs["coal"], World.EntityDefs["ash"]);
         if (Find("coal") is { } box)
             foreach (var fire in Of("firebox").ToList())
-                if (CoalOn(fire.Entity!) <= LowFire && !Sim.Crew.Hauls.Any(h => h.Good == coal.Name && h.To.EntityId == fire.Id)) Sim.Crew.Add(coal, FreshCoal, box, fire.Entity!, 2, IsSeconds(fire.Entity!) ? YardCrew : 0);
+                if (CoalOn(fire.Entity!) <= LowFor(fire.Entity!, box) && !Sim.Crew.Hauls.Any(h => h.Good == coal.Name && h.To.EntityId == fire.Id)) Sim.Crew.Add(coal, FreshCoal, box, fire.Entity!, 2, IsSeconds(fire.Entity!) ? YardCrew : 0);
         if (Find("ashes") is { } heap)
             foreach (var pan in Of("ash_pan").ToList())
                 if (Sim.Machines.CountOf(pan.Entity!, ash) is >= AshTrip and var lies && !Sim.Crew.Hauls.Any(h => h.Good == ash.Name && h.From.EntityId == pan.Id)) Sim.Crew.Add(ash, lies, pan.Entity!, heap, 1, IsSeconds(pan.Entity!) ? YardCrew : 0);

@@ -74,6 +74,9 @@ public sealed partial class SteamGame
     /// <summary>An hour in which one can stop the works without making many angry.</summary>
     public bool Quiet => 2 * _customers.Where(c => c.Open && !c.Away).Sum(c => c.Def.Wants) <= Peak();
 
+    /// <summary>The valves between the boilers and the engines' pipe: one for the cellar, and one of its own for a boiler upstairs.</summary>
+    private IEnumerable<Entity> Mains => new[] { Find("main"), Find("main_2") }.OfType<Entity>();
+
     /// <summary>What the pipe or shaft reads that a fault leaks into.</summary>
     private int Leaking(Entity thing, FaultDef fault) => Sim.Machines.Of(thing)?.Node is { } node ? Math.Max(0, Sim.Networks.Reading(node, fault.LeakPort)) : 0;
 

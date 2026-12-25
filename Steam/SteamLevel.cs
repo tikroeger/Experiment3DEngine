@@ -9,6 +9,7 @@ namespace Steam;
 /// <param name="Edition">Goes up whenever something on the map moves: saves of another edition are refused.</param>
 /// <param name="Limit">So far below zero the purse may go.</param>
 /// <param name="Scuttle">What a scuttle of coal costs (10 units of the simulation, 25 kg).</param>
+/// <param name="Wagon">The same where a store takes it by the wagon.</param>
 /// <param name="Wage">For each worker, each day after their first.</param>
 /// <param name="Rent">For the ground the works stand on, every day.</param>
 /// <param name="Rush">Hours in which somebody wants more than usual. Saves know them by their number: new ones only at the end, and none taken out, or an old save means another customer.</param>
@@ -21,7 +22,7 @@ namespace Steam;
 /// <param name="Won">What the card says once the level is done.</param>
 /// <param name="Goal">So many customers served well for one whole day, whichever they are, and the level is done.</param>
 public sealed record SteamLevel(string Name, string Map, double Purse, double Limit, double Scuttle, double Wage,
-    CustomerDef[] Customers, OfferDef[] Offers, int Goal, SetDef[] Sets, ShelfDef[] Catalogue, int Edition = 1, double Rent = 0, RushDef[]? Rush = null, int Refund = 100, int Storey = 3, bool SecondIsUp = false, string Intro = "", string Hired = "", string Helper = "", string Won = "")
+    CustomerDef[] Customers, OfferDef[] Offers, int Goal, SetDef[] Sets, ShelfDef[] Catalogue, int Edition = 1, double Rent = 0, RushDef[]? Rush = null, int Refund = 100, int Storey = 3, bool SecondIsUp = false, string Intro = "", string Hired = "", string Helper = "", string Won = "", double Wagon = 0)
 {
     [JsonIgnore] public RushDef[] Rushes => Rush ?? [];
 
