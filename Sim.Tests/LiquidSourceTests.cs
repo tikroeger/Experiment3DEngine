@@ -341,7 +341,7 @@ public class LiquidSourceTests
             if (random.Next(3) == 0) sim.Liquids.Add("spring", "water", new Box3(new(20, -3, 7), new(20, -3, 7)), sea.Metres);
             for (int i = 0; i < 40; i++)
             {
-                switch (random.Next(7))
+                switch (random.Next(9))
                 {
                     case 0: Open(Door(sim), !Door(sim).IsOpen); break;
                     case 1: sea.MoveTo(random.NextDouble() * 5, random.Next(12)); break;
@@ -350,6 +350,8 @@ public class LiquidSourceTests
                     case 4: Change(c => sim.World.SetFill(c, water, (byte)random.Next(256))); break;
                     case 5: Change(c => sim.World.SetFace(c, Axis.Y, random.Next(2) == 0 ? stone : (ushort)0)); break;
                     case 6: sea.Open = random.Next(3) > 0; break;
+                    case 7: sea.AddOnTop(random.NextDouble() * 3 - 1, random.Next(12)); break;
+                    case 8: if (sim.Liquids.Find("spring") is { } other) other.Open = !other.Open; break;
                 }
                 Run(sim, random.Next(40));
                 if (i % 8 != 0) continue;
@@ -365,6 +367,7 @@ public class LiquidSourceTests
             Assert.Equal(poured, Total(sim) - sim.Liquids.All.Sum(s => s.Given - s.Taken));
             sea.Open = true;
             sea.SetLevel(4.6);
+            sea.AddOnTop(0);
             if (sim.Liquids.Find("spring") is { } spring) spring.SetLevel(4.6);
             Open(Door(sim), true);
             Until(sim, () => sim.Liquids.Settled && sim.Materials.AwakeCount == 0, 40_000);
