@@ -55,7 +55,7 @@ public sealed record SteamLevel(string Name, string Map, double Purse, double Li
         foreach (var s in Sets)
         {
             if (s.Pieces.FirstOrDefault(p => Things.All(t => t.Name != p.Thing)) is { } odd) throw new InvalidDataException($"{file}: the set '{s.Name}' needs a {odd.Thing}, which is not in the catalogue");
-            if (s.Needs?.FirstOrDefault(n => Sets.All(o => o.Name != n)) is { } none) throw new InvalidDataException($"{file}: there is no set '{none}'");
+            if ((s.Needs ?? []).Concat(s.Instead ?? []).FirstOrDefault(n => Sets.All(o => o.Name != n)) is { } none) throw new InvalidDataException($"{file}: there is no set '{none}'");
         }
     }
 
@@ -95,7 +95,8 @@ public sealed record OfferDef(string Customer, bool Signed = false, Dictionary<s
 /// <summary>Things that are bought together because only together they are any use, with a place for each.</summary>
 /// <param name="Called">How one says it in a sentence: "a steam engine".</param>
 /// <param name="Needs">Sets that have to stand first.</param>
-public sealed record SetDef(string Name, string Title, string About, PieceDef[] Pieces, string[]? Needs = null, string? Called = null)
+/// <param name="Instead">Sets that cannot be had beside this one: the same machine in another place, or one that would take its place.</param>
+public sealed record SetDef(string Name, string Title, string About, PieceDef[] Pieces, string[]? Needs = null, string? Called = null, string[]? Instead = null)
 {
     /// <summary>With its article, for the middle of a sentence.</summary>
     [JsonIgnore] public string Said => Called ?? $"the {Title.ToLowerInvariant()}";
@@ -105,7 +106,9 @@ public sealed record SetDef(string Name, string Title, string About, PieceDef[] 
 /// <param name="At">Its cell, or the corners of a line of pipe with spaces between them.</param>
 /// <param name="Name">What others know it by.</param>
 /// <param name="Gauge">Of a regulator: what it goes by, with <paramref name="Sets"/> what it sets, and what it holds.</param>
-public sealed record PieceDef(string Thing, string At, int Turn = 0, string? Name = null, string? Gauge = null, string? Sets = null, int Target = 0, int Band = 0)
+/// <param name="Open">How far the fitter leaves it open, 0 to 1000; without it, as such a thing is delivered.</param>
+/// <param name="Water">Cold water that the fitter fills into a boiler.</param>
+public sealed record PieceDef(string Thing, string At, int Turn = 0, string? Name = null, string? Gauge = null, string? Sets = null, int Target = 0, int Band = 0, int? Open = null, int Water = 0)
 {
     [JsonIgnore] public IReadOnlyList<Int3> Corners { get; } = At.Split(' ').Select(SteamLevel.CellOf).ToArray();
 }
