@@ -1,0 +1,157 @@
+level 1
+name "Notice to Quit"
+size 32 6 22
+ambient 6
+set light=12
+
+// Old Mrs Tonks has died, and three people clear her house in one night. North (low z)
+// is the street with the front door; the garden lies in the angle of the house.
+//
+//   kitchen | hall  | parlour
+//   kitchen | passage ........ | study
+//           |   (garden)       | study
+//
+// The passage has three doors, says the plan of the house: kitchen, hall, study. The
+// box "passage" has a second shape, in which there is a fourth, and a room behind it
+// where the garden was. The rules are in haunt-first-night.json; name= is what they
+// refer to, label= what the player reads.
+
+material lawn kind=solid color=0.13,0.22,0.15
+material paving kind=solid color=0.30,0.31,0.34
+material boards kind=solid color=0.40,0.27,0.18
+material oldboards kind=solid color=0.46,0.33,0.20
+material tiles kind=solid color=0.50,0.47,0.42
+material carpet kind=solid color=0.38,0.17,0.17
+material facade kind=solid color=0.44,0.31,0.27
+material plaster kind=solid color=0.52,0.49,0.40
+material roses kind=solid color=0.55,0.42,0.36
+material slate kind=solid color=0.20,0.21,0.25
+material hedge kind=solid color=0.10,0.19,0.12
+
+legend
+g = solid lawn
+p = solid paving
+b = solid boards
+o = solid oldboards
+t = solid tiles
+c = solid carpet
+h = solid hedge
+r = floor slate
+end
+
+// ---- the two shapes of the passage: its south side, and what is beyond ----
+prefab passage_plain
+size 7 5 6
+box b 0,0,0..6,0,0
+box g 0,0,1..6,0,5
+box r 0,4,0..6,4,0
+wall facade 0,1,0..6,3,0 s
+object shrub 2,1,3
+object shrub 4,1,4
+end prefab
+
+prefab passage_let from passage_plain
+without object shrub
+box o 1,0,1..5,0,4
+box r 1,4,1..5,4,4
+wall roses 1,1,1..5,3,4 around
+object house_door 4,1,0 face=s cut=true name=fourth_door label="fourth door"
+object lodger_table 2,1,3 name=lodger_table label="table under the lamp"
+object bed 5,1,2 label="bed, neatly made"
+object lamp 3,2,4 face=s name=lodger_lamp label="lamp"
+end prefab
+
+// ---- the ground ----
+box g 0,0,0..31,0,21
+box p 0,0,0..31,0,1
+box p 13,0,2..14,0,3
+box h 1,1,3..11,1,3
+box h 16,1,3..30,1,3
+box h 1,1,20..30,1,20
+
+// ---- the house ----
+box t 4,0,4..10,0,11
+box b 11,0,4..20,0,11
+box c 17,0,4..25,0,9
+box b 21,0,10..25,0,16
+wall facade 4,1,4..25,3,11 around
+wall facade 21,1,12..25,3,16 around
+wall none 21,1,11..25,3,11 s
+wall none 21,1,12..25,3,12 n
+wall plaster 10,1,4..10,3,11 e
+wall plaster 16,1,4..16,3,9 e
+wall plaster 11,1,9..25,3,9 s
+wall plaster 20,1,10..20,3,11 e
+box r 4,4,4..25,4,11
+box r 21,4,12..25,4,16
+
+room passage 12,0,11 plain=passage_plain let=passage_let names=shared
+
+// ---- doors and windows ----
+object house_door 13,1,4 face=n cut=true name=front_door label="front door"
+object house_door 10,1,6 face=e cut=true name=kitchen_door label="kitchen door"
+object house_door 10,1,10 face=e cut=true name=scullery_door label="back kitchen door"
+object house_door 16,1,7 face=e cut=true name=parlour_door label="parlour door"
+object house_door 14,1,9 face=s cut=true name=hall_door label="passage door"
+object house_door 20,1,10 face=e cut=true name=study_door label="study door"
+object window 6,2,4 face=n cut=true
+object window 8,2,4 face=n cut=true
+object window 4,2,8 face=w cut=true
+object window 20,2,4 face=n cut=true
+object window 23,2,4 face=n cut=true
+object window 25,2,14 face=e cut=true
+
+// ---- light ----
+// On the walls, where one can see and reach them.
+object lamp 4,2,7 face=w name=kitchen_lamp label="lamp"
+object lamp 11,2,8 face=w name=hall_lamp label="lamp"
+object lamp 12,2,10 face=n name=passage_lamp label="lamp"
+object lamp 16,2,10 face=n name=passage_lamp label="lamp"
+object lamp 19,2,10 face=n name=passage_lamp label="lamp"
+object lamp 18,2,4 face=n name=parlour_lamp label="lamp"
+object lamp 25,2,12 face=e name=study_lamp label="lamp"
+object hearth 25,1,6 facing=w name=hearth label="fire"
+
+// ---- kitchen ----
+object kitchen_table 6,1,7 name=kitchen_table label="kitchen table"
+object stove 4,1,5 facing=e label="stove"
+object dresser 5,1,11 facing=n name=dresser label="dresser"
+object sink 8,1,4 label="sink"
+
+// ---- hall ----
+object coat_stand 11,1,4 name=coat_stand label="coat stand"
+object pile 15,1,4 name=pile label="things for the van"
+object wall_mirror 16,1,5 face=e name=wall_mirror label="hall mirror"
+object clock 11,1,9 name=clock label="clock"
+
+// ---- parlour ----
+object piano 18,1,4 name=piano label="piano"
+object armchair 23,1,5 name=her_chair label="her armchair"
+object chair 21,1,8 name=other_chair label="chair"
+object side_table 24,1,9 name=side_table label="side table" holds=hand_mirror holds.1.name=hand_mirror holds.1.label="hand mirror"
+
+// ---- study ----
+object desk 23,1,16 facing=n name=desk label="desk" holds=rent_book holds.1.name=rent_book holds.1.label="rent book"
+object bookcase 21,1,14 label="bookcase"
+object bookcase 21,1,13 label="bookcase"
+
+zone kitchen 4,1,4..10,3,11 label="kitchen"
+zone hall 11,1,4..16,3,9 label="hall"
+zone parlour 17,1,4..25,3,9 label="parlour"
+zone passage 11,1,10..20,1,11 label="back passage"
+zone study 21,1,10..25,3,16 label="study"
+zone fireside 21,1,4..25,1,9
+zone lodging 13,1,12..17,3,15 label="room behind the fourth door"
+zone inside 4,1,4..25,3,16
+
+// ---- who ----
+object nell 13,1,6 facing=w name=Nell
+object tobit 14,1,7 facing=w name=Tobit fearfulness=1.3
+object imre 12,1,7 facing=w name=Imre fearfulness=0.8
+
+// His habits. He sits where he always sat, and walks as he always walked.
+marker his_place 8,1,8 facing=w
+route lodger_round 8,1,8:w 11,1,10:e 15,1,6:e 19,1,6:n 22,1,8:e 15,1,10:s 22,1,12:s 15,1,10:s wait=26,2,9,22,16,6,14,8
+
+// The chair beside the fire comes nearer to hers.
+route chair_way 21,1,8:e 22,1,7:e 23,1,7:n
