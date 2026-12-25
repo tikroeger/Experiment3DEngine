@@ -71,7 +71,7 @@ public sealed class MachineFaults
     public FaultDef Add(FaultDef def)
     {
         if (def.Name.Length == 0 || _byName.ContainsKey(def.Name)) throw new ArgumentException($"There is a fault '{def.Name}' already, or it has no name");
-        if (def.HeardAt < 1 || def.SeenAt < def.HeardAt || def.SeenAt > Most || def.Slows is < 0 or > 1000 || def.Drags is < 0 or > 100_000 || def.Wastes is < 0 or > 1000 || def.Chokes is < 0 or > 1000 || def.Leaks is < 0 or > 100_000 || def.MendPerUnit < 1)
+        if (def.HeardAt < 1 || def.SeenAt < def.HeardAt || def.SeenAt > Most || def.Slows is < 0 or > 1000 || def.Drags is < 0 or > 100_000 || def.Wastes is < 0 or > 1000 || def.Chokes is < 0 or > 1000 || !(def.Heals is >= 0 and < 100_000) || def.Leaks is < 0 or > 100_000 || def.MendPerUnit < 1)
             throw new ArgumentException($"Fault '{def.Name}' has a number out of range");
         if (def.On.Count == 0) throw new ArgumentException($"Fault '{def.Name}' befalls no machine");
         foreach (string type in def.On)
@@ -216,6 +216,8 @@ public sealed class MachineFaults
                 long more = Math.Max(1, (long)(Most * Fine / (cause.Minutes * StepsPerMinute))) * share / 1000;
                 now = Math.Max(now, Math.Min(now + more, cause.UpTo * Fine));
             }
+            if (now == ail.Amount && now > 0 && def.Heals > 0 && !AnyActs(m, ail, def))
+                now = Math.Max(0, now - Math.Max(1, (long)(Most * Fine / (def.Heals * StepsPerMinute))));
             if (now == ail.Amount) continue;
             changed |= now / Fine != ail.Value;
             Change(m, ail, now);
@@ -234,6 +236,13 @@ public sealed class MachineFaults
         return node.Def.Rises > 0 || node.Def.Falls > 0 || node.Def.Period > 1 ? node.Speed : node.Satisfied;
     }
 
+    private bool AnyActs(Machine m, Ail ail, FaultDef def)
+    {
+        foreach (var cause in def.Causes)
+            if (Acts(m, ail, cause) > 0) return true;
+        return false;
+    }
+
     /// <summary>How strongly a cause acts on a machine just now, 0–1000.</summary>
     private int Acts(Machine m, Ail ail, FaultCause cause)
     {
@@ -242,6 +251,7 @@ public sealed class MachineFaults
             case FaultCauseKind.Always: return 1000;
             case FaultCauseKind.Running: return Pace(m);
             case FaultCauseKind.Standing: return Pace(m) == 0 ? 1000 : 0;
+            case FaultCauseKind.Loaded: return Past(cause, m.NodeFound?.Satisfied ?? 0);
             case FaultCauseKind.Slipping: return m.NodeFound?.Slips ?? 0;
             case FaultCauseKind.RunningEmpty: return (int)((long)(m.NodeFound?.RunsEmpty ?? 0) * Pace(m) / 1000);
         }

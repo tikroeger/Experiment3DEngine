@@ -1436,7 +1436,7 @@ The `fast_engine` is no thriftier than a slide engine, but there in three second
 
 ### What goes wrong: faults
 
-A fault is data (`FaultDef`), added with `sim.Machines.Faults.Add`; `PlantFaults` has eight ready-made, and a game that adds none has none of it. It grows from 0 to 1000 on one machine and is told in stages: **heard** (200), **seen** (500), **broken** (1000).
+A fault is data (`FaultDef`), added with `sim.Machines.Faults.Add`; `PlantFaults` has nine ready-made, and a game that adds none has none of it. It grows from 0 to 1000 on one machine and is told in stages: **heard** (200), **seen** (500), **broken** (1000).
 
 Beside slowing a machine (`Slows`), braking its shaft (`Drags`) and leaking (`Leaks`), a fault can waste what an engine makes of its steam, a fire of its coal or an economiser of the smoke (`Wastes`), and hold back the air at a grate (`Chokes`). Both work through the physics, so the signs are real ones. The four that go with the later machines, each with another way to be found and put right:
 
@@ -1448,6 +1448,8 @@ Beside slowing a machine (`Slows`), braking its shaft (`Drags`) and leaking (`Le
 | `scale` | fired boilers | 300 minutes | no sound: more coal, a hotter flue; at worst half the heat is lost | fire out and the boiler below 60 °C |
 
 A fifth, `slipping_belt`, is that of the belts: 90 minutes of running stretch one, 5 minutes of slipping burn it, and then it flies off.
+
+`hot_windings` is that of a dynamo: beyond four fifths of the most it can give (`FaultCause.Loaded`) it gets hot, and burns out after some four minutes at the most. A fault that `Heals` goes away by itself while no cause acts. So one may sell a peak beyond what the machine is made for, if one listens and takes the load off in time.
 
 `MendBelow` on a port for heat is a temperature. So scale is what a second boiler is for.
 
