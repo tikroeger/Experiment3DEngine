@@ -278,6 +278,20 @@ public partial class TideMain
         }
     }
 
+    /// <summary>Waits for something that takes minutes, and sees to the lanterns meanwhile: in the dark the Drowned come.</summary>
+    private async Task WaitInTheLight(string what, Func<bool> done, double seconds)
+    {
+        double end = _game.Seconds + seconds;
+        while (!done())
+        {
+            if (_game.Seconds > end) throw new TimeoutException($"waited too long for: {what}");
+            // Not when the boat is about to end the evening.
+            if (!Turns && _game.BoatIn is not < 10) await MindTheLamp();
+            double next = _game.Seconds + 2;
+            await Until(what, () => done() || !Turns && _game.Seconds > next, seconds);
+        }
+    }
+
     // ---- whole evenings ----
 
     /// <summary>
@@ -438,16 +452,13 @@ public partial class TideMain
         await Shot("flare-landing");
         await ClickGround(new Int3(26, 10, 13));
         await Until("everybody on the roof", Idle, 40);
-        await Until("the reef under water", () => _game.SeaLevel >= TideGame.BoatFrom, 600);
+        await WaitInTheLight("the reef under water", () => _game.SeaLevel >= TideGame.BoatFrom, 600);
         await ClickThing(_game.Find("flare"), TideVerbs.Flare);
         await Until("the flare", () => _game.FlareFired, 30);
         await Shot("flare-fired");
-        for (int i = 0; i < 200_000 && !_game.Over; i++)
-        {
-            if (Turns && _turns.Waiting != null) await Press(Key.Enter);
-            if (_game.BoatIn is < 20 and > 19) await Shot("flare-waiting");
-            await Frames(1);
-        }
+        await WaitInTheLight("the last minute", () => _game.Over || _game.BoatIn is < 20, 300);
+        await Shot("flare-waiting");
+        await WaitInTheLight("the boat", () => _game.Over, 300);
         await Frames(10);
         await Shot("flare-end");
         if (_game.Result is not { Won: true, Turned: false }) throw new InvalidOperationException($"not taken off: {_game.Result}");
