@@ -31,21 +31,24 @@ public sealed record SoundSettings
 /// </summary>
 public static class Sound
 {
-    private const int Unit = 1000;
+    internal const int Unit = 1000;
     // Rounded up, so that no path is ever shorter than the straight line.
-    private const int DiagonalCost = 1415;
+    internal const int DiagonalCost = 1415;
 
-    private static readonly (int Dx, int Dy, int Dz)[] Steps = BuildSteps();
+    /// <summary>A step to a neighbour, and what it costs with nothing in the way.</summary>
+    internal readonly record struct Step(int Dx, int Dy, int Dz, int Cost);
 
-    private static (int, int, int)[] BuildSteps()
+    internal static readonly Step[] Steps = BuildSteps();
+
+    private static Step[] BuildSteps()
     {
-        var list = new List<(int, int, int)>();
+        var list = new List<Step>();
         for (int dy = -1; dy <= 1; dy++)
         for (int dz = -1; dz <= 1; dz++)
         for (int dx = -1; dx <= 1; dx++)
         {
             int n = Math.Abs(dx) + Math.Abs(dy) + Math.Abs(dz);
-            if (n is 1 or 2) list.Add((dx, dy, dz));
+            if (n is 1 or 2) list.Add(new Step(dx, dy, dz, n == 1 ? Unit : DiagonalCost));
         }
         return list.ToArray();
     }
@@ -54,7 +57,7 @@ public static class Sound
     /// Spreads a sound from a cell and returns how loud it is everywhere it reaches.
     /// </summary>
     public static SoundField EmitSound(World world, Int3 source, double loudness, SoundSettings? settings = null) =>
-        Run(world, source, loudness, settings ?? SoundSettings.Default, null);
+        Run(world, source, loudness, settings ?? SoundSettings.Default);
 
     /// <summary>As the other overload, for a sound made at a continuous position.</summary>
     public static SoundField EmitSound(World world, Vec3d position, double loudness, SoundSettings? settings = null) =>
@@ -62,11 +65,11 @@ public static class Sound
 
     /// <summary>
     /// How loud a sound is for one listener; 0 if it is not heard. Cheaper than a
-    /// full field because the search stops at the listener and ignores detours that
-    /// could not reach them.
+    /// full field because the search heads for the listener (<see cref="SoundSearch"/>)
+    /// and ignores detours that could not reach them.
     /// </summary>
     public static double HearingAt(World world, Int3 source, double loudness, Int3 listenerCell, SoundSettings? settings = null) =>
-        Run(world, source, loudness, settings ?? SoundSettings.Default, listenerCell).At(listenerCell);
+        new SoundSearch().At(world, source, loudness, listenerCell, settings ?? SoundSettings.Default);
 
     /// <summary>
     /// Which of the listeners hear a sound louder than <paramref name="threshold"/>:
@@ -77,76 +80,70 @@ public static class Sound
         double threshold = 0, SoundSettings? settings = null) =>
         EmitSound(world, source, loudness, settings).Hearers(listenerCells, threshold);
 
-    /// <summary>An entity's sound loss in cost units; anything that would overflow simply ends the path.</summary>
-    private static int EntityLoss(double metres) =>
+    /// <summary>A loss in cost units; anything that would overflow simply ends the path.</summary>
+    internal static int Loss(double metres) =>
         metres <= 0 ? 0 : (int)Math.Min(Math.Round(metres * Unit), int.MaxValue / 4);
 
-    private static SoundField Run(World world, Int3 source, double loudness, SoundSettings s, Int3? target)
+    /// <summary>What a sound may cost before it is no longer heard, and how many cells it is followed along any axis.</summary>
+    internal static (int Budget, int Radius) Reach(double loudness, SoundSettings s) =>
+        (loudness > 0 ? (int)Math.Min(Math.Floor(loudness * Unit), (double)int.MaxValue / 4) : 0,
+            Math.Clamp((int)Math.Ceiling(loudness), 0, Math.Max(s.MaxRadius, 0)));
+
+    /// <summary>What the step from a cell costs with all that is in its way; <see cref="int.MaxValue"/> if it cannot be taken.</summary>
+    internal static int CostOf(ref CellReader r, int x, int y, int z, in Step step, int wallLoss, int floorLoss)
     {
-        int budget = loudness > 0 ? (int)Math.Min(Math.Floor(loudness * Unit), (double)int.MaxValue / 4) : 0;
-        int radius = Math.Clamp((int)Math.Ceiling(loudness), 0, Math.Max(s.MaxRadius, 0));
+        var (dx, dy, dz, plain) = step;
+        long cost = plain;
+        int nx = x + dx, ny = y + dy, nz = z + dz;
+        if (r.IsFullSolid(nx, ny, nz)) return int.MaxValue;
+        if (plain != Unit)
+        {
+            int mask = (dx != 0 ? 1 : 0) | (dy != 0 ? 2 : 0) | (dz != 0 ? 4 : 0);
+            var corner = new Occlusion.Corner(dx, dy, dz, false, 0, 0, SolidOnly: true);
+            if (!Occlusion.CornerClear(ref r, x, y, z, mask, in corner)) return int.MaxValue;
+        }
+        else
+        {
+            var axis = dx != 0 ? Axis.X : dy != 0 ? Axis.Y : Axis.Z;
+            int fx = Math.Max(x, nx), fy = Math.Max(y, ny), fz = Math.Max(z, nz); // the face is the higher cell's
+            if (r.Face(fx, fy, fz, axis)) cost += axis == Axis.Y ? floorLoss : wallLoss;
+            if (r.HasEntities) cost += Loss(r.EntityFaceLoss(fx, fy, fz, axis));
+        }
+        if (r.HasEntities) cost += Loss(r.EntityCellLoss(nx, ny, nz));
+        return cost < int.MaxValue / 2 ? (int)cost : int.MaxValue;
+    }
+
+    private static SoundField Run(World world, Int3 source, double loudness, SoundSettings s)
+    {
+        var (budget, radius) = Reach(loudness, s);
         int side = 2 * radius + 1;
         var cost = new int[side * side * side];
         Array.Fill(cost, int.MaxValue);
         var field = new SoundField(source, radius, budget, cost);
         if (budget <= 0) return field;
 
-        int wallLoss = (int)Math.Round(Math.Max(s.WallLoss, 0) * Unit);
-        int floorLoss = (int)Math.Round(Math.Max(s.FloorLoss, 0) * Unit);
+        int wallLoss = Loss(s.WallLoss), floorLoss = Loss(s.FloorLoss);
         var r = new CellReader(world);
         var queue = new PriorityQueue<int, int>();
         int start = radius + radius * side + radius * side * side;
         cost[start] = 0;
         queue.Enqueue(start, 0);
 
-        int targetIndex = -1;
-        if (target is { } t)
-        {
-            int tx = t.X - source.X, ty = t.Y - source.Y, tz = t.Z - source.Z;
-            if (Math.Abs(tx) > radius || Math.Abs(ty) > radius || Math.Abs(tz) > radius) return field;
-            targetIndex = (tx + radius) + (tz + radius) * side + (ty + radius) * side * side;
-        }
-
         while (queue.TryDequeue(out int index, out int c))
         {
             if (c > cost[index]) continue; // stale queue entry
-            if (index == targetIndex) break;
             int ox = index % side - radius, oz = index / side % side - radius, oy = index / (side * side) - radius;
             int x = source.X + ox, y = source.Y + oy, z = source.Z + oz;
 
-            foreach (var (dx, dy, dz) in Steps)
+            foreach (var step in Steps)
             {
-                int nox = ox + dx, noy = oy + dy, noz = oz + dz;
+                int nox = ox + step.Dx, noy = oy + step.Dy, noz = oz + step.Dz;
                 if (nox < -radius || nox > radius || noy < -radius || noy > radius || noz < -radius || noz > radius) continue;
-                int nx = x + dx, ny = y + dy, nz = z + dz;
-                if (r.IsFullSolid(nx, ny, nz)) continue;
-
-                int nc;
-                if (dx != 0 && dy == 0 && dz == 0)
-                    nc = c + Unit + (r.Face(dx > 0 ? nx : x, y, z, Axis.X) ? wallLoss : 0) + EntityLoss(r.EntityFaceLoss(dx > 0 ? nx : x, y, z, Axis.X));
-                else if (dy != 0 && dx == 0 && dz == 0)
-                    nc = c + Unit + (r.Face(x, dy > 0 ? ny : y, z, Axis.Y) ? floorLoss : 0) + EntityLoss(r.EntityFaceLoss(x, dy > 0 ? ny : y, z, Axis.Y));
-                else if (dz != 0 && dx == 0 && dy == 0)
-                    nc = c + Unit + (r.Face(x, y, dz > 0 ? nz : z, Axis.Z) ? wallLoss : 0) + EntityLoss(r.EntityFaceLoss(x, y, dz > 0 ? nz : z, Axis.Z));
-                else
-                {
-                    int mask = (dx != 0 ? 1 : 0) | (dy != 0 ? 2 : 0) | (dz != 0 ? 4 : 0);
-                    var corner = new Occlusion.Corner(dx, dy, dz, false, 0, 0, SolidOnly: true);
-                    if (!Occlusion.CornerClear(ref r, x, y, z, mask, in corner)) continue;
-                    nc = c + DiagonalCost;
-                }
-                if (r.HasEntities) nc += EntityLoss(r.EntityCellLoss(nx, ny, nz));
-                if (nc >= budget) continue;
-
-                if (target is { } goal)
-                {
-                    // Even a straight open line from here to the listener would use up the rest.
-                    double gx = goal.X - nx, gy = goal.Y - ny, gz = goal.Z - nz;
-                    if (nc + Math.Sqrt(gx * gx + gy * gy + gz * gz) * Unit >= budget) continue;
-                }
-
                 int ni = (nox + radius) + (noz + radius) * side + (noy + radius) * side * side;
-                if (nc >= cost[ni]) continue;
+                int least = Math.Min(cost[ni], budget);
+                if (c + step.Cost >= least) continue; // no better, whatever is in the way
+                int nc = CostOf(ref r, x, y, z, step, wallLoss, floorLoss);
+                if (nc == int.MaxValue || (nc += c) >= least) continue;
                 cost[ni] = nc;
                 queue.Enqueue(ni, nc);
             }

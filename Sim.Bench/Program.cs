@@ -344,3 +344,4 @@ DangerBench.Run();
 // --- computer-controlled agents ---
 NpcBench.Run();
 CarriedLightBench.Run();
+SoundBench.Run();
