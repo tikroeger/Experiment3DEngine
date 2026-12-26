@@ -4,7 +4,8 @@ namespace Steam;
 /// <param name="Keep">So many of the wishes that are marked <see cref="RushDef.Wins"/> have to be kept, all on one day.</param>
 /// <param name="Aim">In a sentence, for the card and the page: "Keep both orders from Paris."</param>
 /// <param name="Heralded">On the evening of this day the page speaks of it for the first time, with <paramref name="Herald"/>; 0: only on the evening before.</param>
-public sealed record OrderDef(int Keep, string Aim, int Heralded = 0, string Herald = "");
+/// <param name="Again">What is said on the evening before it comes a second time, and every time after that.</param>
+public sealed record OrderDef(int Keep, string Aim, int Heralded = 0, string Herald = "", string Again = "");
 
 public sealed partial class SteamGame
 {
@@ -66,10 +67,12 @@ public sealed partial class SteamGame
     /// <summary>What the evening page says of the great order: when it is first heard of, on the evening before, and when it has been missed.</summary>
     private string OrderNews()
     {
-        if (Level.Order is not { } order || Done || Phase != SteamPhase.Night) return "";
+        if (Level.Order is not { } order || Phase != SteamPhase.Night) return "";
         var ones = Level.Rushes.Where(r => r.Wins).ToList();
         string sum = $"From {ones.MinBy(r => r.BeginsAt)!.From} to {ones.MaxBy(r => r.EndsAt)!.To} all together will want up to {OrderWants} units of power, and the works make about {Makes}.";
-        if (DaysToOrder == 1) return $"{ones.Select(r => r.Eve).FirstOrDefault(e => e != null) ?? order.Aim} {sum}";
+        // Also for whoever has won and goes on: it comes round again, and is worth as much.
+        if (DayOfRushes(Day + 1) == OrderOn) return $"{(Day < OrderOn ? ones.Select(r => r.Eve).FirstOrDefault(e => e != null) ?? order.Aim : order.Again)} {sum}";
+        if (Done) return "";
         if (Day == order.Heralded) return $"{order.Herald} {sum}";
         return DayOfRushes(Day) == OrderOn ? $"They were not content today, but they will ask once more, in {DaysToOrder} days. {sum}" : "";
     }

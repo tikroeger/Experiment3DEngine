@@ -117,7 +117,8 @@
     "keep": 2,
     "aim": "Keep both orders from Paris.",
     "heralded": 3,
-    "herald": "A buyer from Paris went through the house today and felt the cloth between two fingers. If the exhibition goes well, Paris orders in three days."
+    "herald": "A buyer from Paris went through the house today and felt the cloth between two fingers. If the exhibition goes well, Paris orders in three days.",
+    "again": "Tomorrow Paris asks once more."
   },
   "refund": 50,
   "storey": 5,
