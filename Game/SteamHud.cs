@@ -494,9 +494,14 @@ public sealed partial class SteamHud : Control
     /// <summary>A line of buttons for a machine: what it is about, and what can be chosen, of which one may be on.</summary>
     public sealed record Handle(string Title, params (string Label, bool On, Action Do)[] Choices);
 
+    private object? _aboutWhom;
+    private IReadOnlyList<Handle> _handles = [];
+
     /// <summary>All about one machine and all that can be done with it; empty for none.</summary>
-    public void About(string text, IReadOnlyList<Handle> handles)
+    /// <param name="whom">What it is about: two things may have the very same buttons.</param>
+    public void About(object? whom, string text, IReadOnlyList<Handle> handles)
     {
+        _handles = handles;
         _about.Visible = text.Length > 0;
         if (_aboutText.Text != text)
         {
@@ -506,11 +511,12 @@ public sealed partial class SteamHud : Control
         // Always, and not only for new buttons: a thing without any may be the first that is clicked.
         _about.OffsetTop = _about.OffsetBottom = _bar.GetGlobalRect().Position.Y - GetViewportRect().Size.Y - Ui.Gap;
         string key = string.Join("|", handles.Select(h => h.Title + string.Join(",", h.Choices.Select(c => c.Label + c.On))));
-        if (key == _aboutKey) return;
-        _aboutKey = key;
+        if (key == _aboutKey && whom == _aboutWhom) return;
+        (_aboutKey, _aboutWhom) = (key, whom);
         Emptied(_aboutRows);
-        foreach (var handle in handles)
+        for (int i = 0; i < handles.Count; i++)
         {
+            var handle = handles[i];
             if (handle.Title.Length > 0)
             {
                 var title = Line(Ui.Small, C.Dim);
@@ -519,9 +525,11 @@ public sealed partial class SteamHud : Control
             }
             var row = Row(5);
             _aboutRows.AddChild(row);
-            foreach (var (label, on, act) in handle.Choices)
+            for (int j = 0; j < handle.Choices.Length; j++)
             {
-                var button = LowButton(label, act, size: Ui.Body);
+                var (label, on, _) = handle.Choices[j];
+                (int line, int place) = (i, j);
+                var button = LowButton(label, () => _handles[line].Choices[place].Do(), size: Ui.Body); // what it does now, not what it did when it was made
                 (button.ToggleMode, button.SizeFlagsHorizontal) = (true, SizeFlags.ExpandFill);
                 button.SetPressedNoSignal(on);
                 row.AddChild(button);
