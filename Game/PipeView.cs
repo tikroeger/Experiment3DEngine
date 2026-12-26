@@ -23,6 +23,11 @@ public sealed record PipeLook(Color Color, float Radius)
     public Func<(Mesh Arm, Mesh Hub)>? Meshes { get; init; }
     /// <summary>For a shaft: a bearing on the floor half a metre below, for a shaft along X, and a case of gears for where it turns a corner or another joins it. They stand still.</summary>
     public Func<(Mesh Bearing, Mesh Gears)>? Stands { get; init; }
+    /// <summary>
+    /// For a shaft: the colour of a band wound round it. As it turns the band seems to run along it, always from the engines to whoever takes the power, so that one sees where the
+    /// power goes and how fast, even from afar.
+    /// </summary>
+    public Color? Winding { get; init; }
     /// <summary>It is as big as its cell: a boiler or tank that no machine stands for.</summary>
     public bool Vessel { get; init; }
 }
@@ -169,6 +174,7 @@ public sealed partial class PipeView : Node3D
         var kinds = nets.Catalog.Kinds;
         // The ends that go into machines: a pipe does not know of them.
         var into = new Dictionary<(Int3, ushort), NetworkSides>();
+        var driven = new Dictionary<(Int3, ushort), NetworkSides>(); // where a machine turns a shaft, and from which side
         foreach (var m in _sim.Machines.All)
         {
             if (m.Entity is not { } e) continue;
@@ -181,10 +187,12 @@ public sealed partial class PipeView : Node3D
                     if (!nets.TryGetSegment(c.Beyond, k, out var pipe)) continue;
                     var back = Ways.First(w => w.Side == c.Side).Back;
                     into[(c.Beyond, pipe.Kind)] = into.GetValueOrDefault((c.Beyond, pipe.Kind)) | back;
+                    if (kinds[k].RatedSpeed > 0 && c.Role == NetworkPortRole.Output) driven[(c.Beyond, pipe.Kind)] = driven.GetValueOrDefault((c.Beyond, pipe.Kind)) | back;
                 }
             }
         }
 
+        var onwards = Onwards(driven, into);
         foreach (var s in nets.Segments)
         {
             var kind = kinds[s.Kind];
@@ -217,6 +225,11 @@ public sealed partial class PipeView : Node3D
                     continue;
                 }
                 Add(kind.Name, 0, look, new(new Basis(Turned(dir)), at), s.Network, dir.Abs());
+                if (look.Winding == null || !onwards.TryGetValue((s.Cell, s.Kind), out var on)) continue;
+                bool away = (s.Links & side) != 0 ? (on & side) != 0 : (driven.GetValueOrDefault((s.Cell, s.Kind)) & side) == 0;
+                // All shafts turn the same way about their axis; wound to the left the band runs forwards along it, wound to the right backwards.
+                bool forwards = away == (way.X + way.Y + way.Z > 0);
+                Add(kind.Name, forwards ? 5 : 4, look, new(new Basis(Turned(dir)), at), s.Network, dir.Abs());
             }
             // A straight run needs nothing in the middle.
             bool straight = arms is NetworkSides.AlongX or NetworkSides.AlongY or NetworkSides.AlongZ;
@@ -237,6 +250,45 @@ public sealed partial class PipeView : Node3D
         }
     }
 
+    /// <summary>
+    /// Through which sides the power leaves each piece of shaft for the next. Where all engines are on one side of a joint, or all that take power on the other, there is only
+    /// one answer; between two engines that both have takers beside them it is a guess, and so it is in a ring. Shafts that nothing turns are left out.
+    /// </summary>
+    private Dictionary<(Int3, ushort), NetworkSides> Onwards(Dictionary<(Int3, ushort), NetworkSides> driven, Dictionary<(Int3, ushort), NetworkSides> into)
+    {
+        var on = new Dictionary<(Int3, ushort), NetworkSides>();
+        foreach (var root in driven.Keys)
+        {
+            if (on.ContainsKey(root)) continue;
+            // Outwards from one engine, then back again, counting what lies behind each joint.
+            var order = new List<((Int3 Cell, ushort Kind) At, (Int3, ushort) From, NetworkSides Out, NetworkSides Back)> { (root, root, default, default) };
+            on[root] = default;
+            for (int i = 0; i < order.Count; i++)
+            {
+                var at = order[i].At;
+                if (!_sim.Networks.TryGetSegment(at.Cell, at.Kind, out var s)) continue;
+                foreach (var (side, way, back) in Ways)
+                {
+                    if ((s.Links & side) == 0 || order[i].Back == side) continue;
+                    var next = (at.Cell + way, at.Kind);
+                    if (on.TryAdd(next, default)) order.Add((next, at, side, back));
+                    else if ((on[next] & back) == 0) on[at] |= side; // a ring closes here
+                }
+            }
+            var behind = order.ToDictionary(o => o.At, o => (Engines: driven.ContainsKey(o.At) ? 1 : 0, Takers: (into.GetValueOrDefault(o.At) & ~driven.GetValueOrDefault(o.At)) != 0 ? 1 : 0));
+            int takers = behind.Values.Sum(b => b.Takers);
+            for (int i = order.Count - 1; i > 0; i--)
+            {
+                var (at, from, way, back) = order[i];
+                var b = behind[at];
+                if (b.Engines > 0 && b.Takers < takers && b.Takers == 0) on[at] |= back;
+                else on[from] |= way;
+                behind[from] = (behind[from].Engines + b.Engines, behind[from].Takers + b.Takers);
+            }
+        }
+        return on;
+    }
+
     private static Quaternion Turned(Vector3 way) => way.Dot(Vector3.Up) < -0.999f ? new Quaternion(Vector3.Right, Mathf.Pi) : new Quaternion(Vector3.Up, way);
 
     /// <summary>Where a segment is drawn: the middle of its cell, or on the floor for wires.</summary>
@@ -253,10 +305,10 @@ public sealed partial class PipeView : Node3D
         {
             var paint = new ShaderMaterial { Shader = _code ??= new Shader { Code = PipeShader } };
             if (look.OnFloor) paint.SetShaderParameter("glow", new Color(1f, 0.80f, 0.20f));
-            var multi = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, Mesh = part > 1 ? part == 2 ? look.Stands!().Bearing : look.Stands!().Gears : look.Meshes?.Invoke() is { } own ? part == 0 ? own.Arm : own.Hub : part == 0 ? ArmMesh(look, paint) : HubMesh(look, paint) };
-            var node = new MultiMeshInstance3D { Name = $"{kind}_{(part switch { 0 => "arms", 1 => "hubs", 2 => "bearings", _ => "gears" })}", Multimesh = multi };
+            var multi = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, Mesh = part > 3 ? WindingMesh(look, paint, right: part == 4) : part > 1 ? part == 2 ? look.Stands!().Bearing : look.Stands!().Gears : look.Meshes?.Invoke() is { } own ? part == 0 ? own.Arm : own.Hub : part == 0 ? ArmMesh(look, paint) : HubMesh(look, paint) };
+            var node = new MultiMeshInstance3D { Name = $"{kind}_{(part switch { 0 => "arms", 1 => "hubs", 2 => "bearings", 3 => "gears", _ => "winding" + part })}", Multimesh = multi };
             AddChild(node);
-            _batches[(kind, part)] = batch = new Batch { Mesh = multi, Node = node, Look = look, Turns = part < 2 && _sim.Networks.Catalog.Kinds[_sim.Networks.Catalog.KindId(kind)].RatedSpeed > 0 };
+            _batches[(kind, part)] = batch = new Batch { Mesh = multi, Node = node, Look = look, Turns = (part is < 2 or > 3) && _sim.Networks.Catalog.Kinds[_sim.Networks.Catalog.KindId(kind)].RatedSpeed > 0 };
         }
         batch.Pieces.Add((place, net, axis));
     }
@@ -373,7 +425,7 @@ public sealed partial class PipeView : Node3D
     {
         var tool = new SurfaceTool();
         tool.Begin(Mesh.PrimitiveType.Triangles);
-        bool shaft = look.Glow == 0 && !look.OnFloor;
+        bool shaft = look.Glow == 0 && !look.OnFloor && look.Winding == null; // stripes show that it turns; a band does so itself
         Tube(tool, look.Color, 0, 0.5f, look.Radius, look.OnFloor ? 8 : 16, shaft ? new Color(0.25f, 0.27f, 0.30f) : null);
         if (look.Flange > 0) Tube(tool, look.FlangeColor, 0.455f, 0.5f, look.Flange, 16, shaft ? new Color(0.94f, 0.91f, 0.82f) : null);
         for (int i = 0; i < look.Rings; i++)
@@ -381,6 +433,36 @@ public sealed partial class PipeView : Node3D
             float y = (i + 0.5f) / look.Rings * 0.5f;
             Tube(tool, look.FlangeColor, y - 0.022f, y + 0.022f, look.RingRadius);
         }
+        var mesh = tool.Commit();
+        mesh.SurfaceSetMaterial(0, paint);
+        return mesh;
+    }
+
+    /// <summary>Two bands round half a cell of shaft, once round on the way; two, so that they meet those of the next piece whichever way up it lies.</summary>
+    private static Mesh WindingMesh(PipeLook look, Material paint, bool right)
+    {
+        const int steps = 20;
+        const float wide = 0.11f;
+        var tool = new SurfaceTool();
+        tool.Begin(Mesh.PrimitiveType.Triangles);
+        tool.SetColor(look.Winding!.Value.SrgbToLinear());
+        float radius = look.Radius + 0.004f;
+        for (int band = 0; band < 2; band++)
+            for (int i = 0; i < steps; i++)
+            {
+                (Vector3 Normal, Vector3 At) On(int step, float up)
+                {
+                    float share = (float)step / steps;
+                    var way = Vector3.Right.Rotated(Vector3.Up, (right ? 1 : -1) * share * Mathf.Tau + band * Mathf.Pi);
+                    return (way, way * radius + Vector3.Up * Mathf.Clamp(share * 0.5f + up, 0, 0.5f));
+                }
+                var corners = new[] { On(i, -wide / 2), On(i, wide / 2), On(i + 1, wide / 2), On(i + 1, -wide / 2) };
+                foreach (int c in right ? new[] { 0, 1, 2, 0, 2, 3 } : new[] { 0, 2, 1, 0, 3, 2 })
+                {
+                    tool.SetNormal(corners[c].Normal);
+                    tool.AddVertex(corners[c].At);
+                }
+            }
         var mesh = tool.Commit();
         mesh.SurfaceSetMaterial(0, paint);
         return mesh;
