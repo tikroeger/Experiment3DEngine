@@ -18,6 +18,7 @@ public sealed partial class PipePosts : Node3D
     private Simulation _sim = null!;
     private string[] _kinds = [];
     private int _known = -1;
+    private readonly List<(Vector3 Foot, float Turn, float High)> _posts = new();
     private double _wait;
 
     public static PipePosts Create(Simulation sim, params string[] kinds) => new() { Name = "PipePosts", _sim = sim, _kinds = kinds };
@@ -29,12 +30,21 @@ public sealed partial class PipePosts : Node3D
         var kinds = _kinds.Where(k => _sim.Networks.Catalog.TryKindId(k, out _)).Select(k => _sim.Networks.Catalog.KindId(k)).ToHashSet();
         var cells = _sim.Networks.Segments.Where(s => kinds.Contains(s.Kind)).Select(s => s.Cell).ToHashSet();
         int now = cells.Aggregate(cells.Count, (sum, c) => unchecked(sum + HashCode.Combine(c.X, c.Y, c.Z, 7)));
-        // A machine that comes to stand where a post is moves it as well.
-        foreach (var e in _sim.Entities.All) now = unchecked(now + HashCode.Combine(e.Cell.X, e.Cell.Y, e.Cell.Z));
+        // A machine that comes to stand where a post is moves it as well. Only machines: loose things come and go all the time.
+        foreach (var m in _sim.Machines.All) if (m.Entity is { } e) now = unchecked(now + HashCode.Combine(e.Cell.X, e.Cell.Y, e.Cell.Z));
         if (now == _known) return;
         _known = now;
+        var posts = Runs(cells).SelectMany(PostsOf).ToList();
+        if (posts.SequenceEqual(_posts)) return; // nothing is built that stands there already
+        _posts.Clear();
+        _posts.AddRange(posts);
         foreach (var old in GetChildren()) { RemoveChild(old); old.QueueFree(); }
-        foreach (var run in Runs(cells)) Carry(run);
+        foreach (var (foot, turn, high) in posts)
+        {
+            var post = SteamProps.PipePost(high, Beside);
+            (post.Position, post.RotationDegrees) = (foot, new(0, turn, 0));
+            AddChild(post);
+        }
     }
 
     /// <summary>All straight level runs that are long enough, each as its cells in order.</summary>
@@ -49,7 +59,7 @@ public sealed partial class PipePosts : Node3D
             }
     }
 
-    private void Carry(List<Int3> run)
+    private IEnumerable<(Vector3 Foot, float Turn, float High)> PostsOf(List<Int3> run)
     {
         bool alongX = run[1].X != run[0].X;
         int posts = 1 + (run.Count - Long) / Apart;
@@ -62,10 +72,7 @@ public sealed partial class PipePosts : Node3D
                 {
                     float high = run[k].Y + 0.5f - floor;
                     if (high < High) break;
-                    var post = SteamProps.PipePost(high, Beside);
-                    post.Position = new(run[k].X + 0.5f, floor, run[k].Z + 0.5f);
-                    post.RotationDegrees = new(0, (alongX ? 0 : 90) + (place.Side < 0 ? 180 : 0), 0);
-                    AddChild(post);
+                    yield return (new(run[k].X + 0.5f, floor, run[k].Z + 0.5f), (alongX ? 0 : 90) + (place.Side < 0 ? 180 : 0), high);
                     break;
                 }
         }
@@ -85,7 +92,7 @@ public sealed partial class PipePosts : Node3D
         for (int down = 0; down < 12; down++, at = new(at.X, at.Y - 1, at.Z))
         {
             if (_sim.World.IsFullSolid(at)) return at.Y + 1;
-            if (_sim.World.GetSolid(at) != MaterialTable.Air || _sim.Entities.At(at).Count > 0 || _sim.Networks.Segments.Any(s => s.Cell == at)) return null;
+            if (_sim.World.GetSolid(at) != MaterialTable.Air || _sim.Entities.At(at).Any(e => _sim.Machines.Of(e) != null) || _sim.Networks.Segments.Any(s => s.Cell == at)) return null;
         }
         return null;
     }
