@@ -23,7 +23,7 @@ public sealed partial class MillWindows : Node3D
     private const float Margin = 25;
     /// <summary>How often the wave passes a window in a second, at first and under the mark. Rows as wide as the mill must stay well under three.</summary>
     private const float Slow = 0.45f, Fast = 0.9f;
-    private float _strain, _under, _wave;
+    private float _strain, _under, _wave, _day;
 
     /// <summary>From this on a customer is content, and then the whole floor is lit.</summary>
     private const float Enough = 0.95f;
@@ -46,6 +46,12 @@ public sealed partial class MillWindows : Node3D
 
     public override void _Process(double delta)
     {
+        float day = Mathf.SmoothStep(7.0f, 8.6f, Daylight.Hour) * (1 - Mathf.SmoothStep(16.8f, 18.4f, Daylight.Hour));
+        if (Mathf.Abs(day - _day) > 0.01f)
+        {
+            _day = day;
+            foreach (var (glass, _, _, _) in _rows) glass.SetShaderParameter("day", day);
+        }
         // A shaft that stands strains nobody: then the windows are dark anyway.
         float turns = Shaft?.Turns() ?? float.MaxValue, goal = Shaft == null || turns < 20 ? 0 : Mathf.Clamp(1 - (turns - Shaft.Breaks) / Margin, 0, 1);
         float strain = Mathf.MoveToward(_strain, goal, 0.8f * (float)delta);
@@ -81,6 +87,7 @@ public sealed partial class MillWindows : Node3D
         uniform float depth = 0.0;
         uniform float wave = 0.0;
         uniform float bay = 2.3;
+        uniform float day = 0.0;
         uniform float row = 0.0;
         uniform vec3 glass : source_color = vec3(0.055, 0.068, 0.078);
         uniform vec3 light : source_color = vec3(0.92, 0.56, 0.25);
@@ -100,9 +107,11 @@ public sealed partial class MillWindows : Node3D
             float crest = 0.5 + 0.5 * cos(6.28318 * (n / 8.0 - wave));
             float sag = 1.0 - (1.0 - 0.30 * strain) * (1.0 - depth * crest * crest);
             vec3 lamp = mix(light, vec3(light.r, light.g * 0.62, light.b * 0.35), strain * 0.7);
+            // By day nothing glows orange: the rooms behind are bright and pale, and the dark panes are those where nobody works.
+            lamp = mix(lamp, mix(vec3(0.60, 0.56, 0.47), vec3(0.52, 0.35, 0.20), strain * 0.7), day * 0.85);
             float red = alarm; // one flare that fades: rows as wide as the mill must never flash quickly, red least of all
-            ALBEDO = mix(glass, lamp * 0.45 * (1.0 - sag), on);
-            EMISSION = mix(lamp * on * 0.17 * (1.0 - sag), vec3(0.75, 0.035, 0.012), red);
+            ALBEDO = mix(glass, lamp * mix(0.45, 0.50, day) * (1.0 - sag), on);
+            EMISSION = mix(lamp * on * mix(0.17, 0.05, day) * (1.0 - sag), vec3(0.75, 0.035, 0.012), red);
             ROUGHNESS = mix(0.35, 0.7, on);
         }
         """;
