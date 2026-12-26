@@ -1211,6 +1211,20 @@ public class SteamMillTests
         Assert.True(waited > 0);
     }
 
+    /// <summary>When the shaft slows down while somebody asks for more, the card says what a yes would come to; once the question is answered it says no more of it.</summary>
+    [Fact]
+    public void ASlowShaftAndAnOpenQuestionAreSaidTogether()
+    {
+        var game = new SteamGame(Mill);
+        var bot = new AdviceBot(8);
+        while (game.Day < 4 && !(game.Asked != null && game.Advise().Title == "The shaft slows down")) { bot.Act(game); game.Step(); }
+        var wish = game.Asked!;
+        Assert.NotNull(wish);
+        Assert.Contains($"still asks: a yes makes it {game.PeakWith(wish)} units from {wish.Def.From} on.", game.Advise().How);
+        game.Answer(game.Customer(wish.Def.Customer), false);
+        Assert.DoesNotContain("still asks", game.Advise().How);
+    }
+
     /// <summary>The threads have begun to strain in this second, and not a while ago with another needle.</summary>
     private static bool JustStrains(SteamGame game) => game.ThreadsStrain && game.Customers.Where(c => c.Spins).Min(c => c.HoldsFor) >= 19;
 
