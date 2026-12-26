@@ -7,6 +7,9 @@ public sealed partial class TagLayer : Control
     public readonly List<Tag> Tags = new();
     /// <summary>Lines from one place to another: what a regulator goes by and sets, where goods are brought.</summary>
     public readonly List<(Vector3 From, Vector3 To, Color Color)> Lines = new();
+    /// <summary>What to look at: four corners stand around this box, over everything else, and breathe slowly.</summary>
+    public Aabb? Framed { get; set; }
+
     /// <summary>Metres from the top to the bottom of the picture beyond which words of weight 0 and 1 are left out.</summary>
     public Vector2 Far { get; set; } = new(14, 40);
     /// <summary>So many pixels on the left belong to a panel; no words are written there.</summary>
@@ -50,5 +53,18 @@ public sealed partial class TagLayer : Control
             DrawRect(new Rect2(box.Position, new Vector2(3, box.Size.Y)), tag.Color);
             DrawString(font, box.Position + new Vector2(8, 15.5f), tag.Text, fontSize: size, modulate: tag.Color);
         }
+        if (Framed is { } framed) DrawCorners(camera, framed);
+    }
+
+    private void DrawCorners(Camera3D camera, Aabb box)
+    {
+        var on = new Rect2(camera.UnprojectPosition(box.GetEndpoint(0)), Vector2.Zero);
+        for (int i = 1; i < 8; i++) on = on.Expand(camera.UnprojectPosition(box.GetEndpoint(i)));
+        on = on.Grow(6 + 3 * Mathf.Sin(Time.GetTicksMsec() / 1000f * Mathf.Tau * 0.6f));
+        float arm = Mathf.Clamp(0.28f * Mathf.Min(on.Size.X, on.Size.Y), 9, 26);
+        // First dark and wide, then gold: so it is seen before the fire as well as before the night.
+        foreach (var (colour, wide) in new[] { (new Color(0, 0, 0, 0.6f), 6f), (Ui.Colours.Accent, 3f) })
+            foreach (var (corner, x, y) in new[] { (on.Position, 1, 1), (new Vector2(on.End.X, on.Position.Y), -1, 1), (on.End, -1, -1), (new Vector2(on.Position.X, on.End.Y), 1, -1) })
+                DrawPolyline(new[] { corner + new Vector2(x * arm, 0), corner, corner + new Vector2(0, y * arm) }, colour, wide, true);
     }
 }

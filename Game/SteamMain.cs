@@ -534,7 +534,6 @@ public partial class SteamMain : Node3D
                 if (SignOf(c) is { Text.Length: > 0 } sign) _machineTags.Add(sign);
             _machineTags.RemoveAll(t => UnderPanel(t));
         }
-        _cursor.SpokenOf = SpokenOf();
         _tags.Tags.Clear();
         if ((_pointed3 -= delta) > 0 && _advice.Where is { } at) _tags.Tags.Add(new(new Vector3(at.X + 0.5f, at.Y + 1.5f, at.Z + 0.5f), "here", Ui.Colours.Accent, 2));
         if (_marks.Shown is { } set && _marks.Top is { } top && _game.NextOf(set) is { } piece)
