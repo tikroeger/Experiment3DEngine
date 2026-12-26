@@ -9,7 +9,16 @@ public static partial class SteamScenery
     /// <param name="Y">Height of its floor.</param>
     /// <param name="Edge">Where it ends towards the south, in Z; below that edge stands the wall of the storey before it.</param>
     /// <param name="Gaps">Where its railing is open, from X to X: at the head of a stair, at a hatch.</param>
-    public readonly record struct Storey(float Y, float Edge, params (float From, float To)[] Gaps);
+    public readonly record struct Storey(float Y, float Edge, params (float From, float To)[] Gaps)
+    {
+        /// <summary>What the cards call it, painted on the wall behind it, with the middle at <see cref="NameAt"/>.</summary>
+        public string Name { get; init; } = "";
+        public float NameAt { get; init; }
+    }
+
+    /// <summary>The mill of the steam game: terraces of 4 m, with the names that shop and cards use for them.</summary>
+    public static readonly Storey[] MillStoreys = { new(1, 16) { Name = "CELLAR", NameAt = 15.06f }, new(5, 10, (10, 11)) { Name = "ENGINE FLOOR", NameAt = 7.94f },
+        new(9, 5, (20, 21)) { Name = "SHAFT FLOOR", NameAt = 18.75f } };
 
     /// <summary>A stair of the map along the foot of a wall, one cell wide: from its lowest to its highest step in X and Y, and the Z of its open side.</summary>
     public readonly record struct Stair(float FromX, float ToX, float FromY, float ToY, float Side)
@@ -76,6 +85,11 @@ public static partial class SteamScenery
         for (int i = 1; i < storeys.Count; i++)
             foreach (int s in new[] { -1, 1 }) Put(root, Side(storeys[i].Edge - north, storeys[i].Y - storeys[i - 1].Y), s < 0 ? west : east, (north + storeys[i].Edge) / 2, s * 90, storeys[i - 1].Y);
         BackWall(root, west, east, north, storeys[^1].Y, outlets, dial);
+        for (int i = 0; i < storeys.Count; i++)
+            if (storeys[i].Name is { Length: > 0 } name)
+                // Over the arches, where neither pipe nor head comes; on the topmost floor on the tiles under the dial.
+                if (i + 1 < storeys.Count) Put(root, NameBoard(name), storeys[i].NameAt, storeys[i + 1].Edge + 0.17f, 0, storeys[i + 1].Y - 1.02f);
+                else Put(root, NameBoard(name, bare: true), storeys[i].NameAt, north, 0, storeys[i].Y + 0.72f);
         foreach (var s in stairs)
         {
             root.AddChild(SteamIron.Handrail(new(s.FromX, s.FromY, s.Side - 0.07f), new(s.ToX, s.ToY, s.Side - 0.07f)));
@@ -162,6 +176,20 @@ public static partial class SteamScenery
         for (float x = -wide / 2 + 0.3f; x < wide / 2; x += 0.6f) b.Add(ModelKit.Disc(Brass, 0.045f, 0.02f, 0.006f, 10), new(x, high - band / 2 - 0.03f, 0.165f), new(90, 0, 0));
         b.Add(ModelKit.Box(stone, new(wide + 0.06f, 0.13f, 0.40f), 0.025f), new(0, high - 0.058f, 0.05f)); // the edge of the floor
         return b.Build("Arches");
+    }
+
+    /// <summary>The name of a floor in a signwriter's letters on a board with a line of gold, or <paramref name="bare"/> on the wall. The origin is its middle, at the back.</summary>
+    private static Node3D NameBoard(string name, bool bare = false)
+    {
+        var b = new ModelBuilder();
+        float wide = name.Length * 0.38f + 0.5f;
+        if (!bare)
+        {
+            b.Add(ModelKit.Box(Brass, new(wide + 0.08f, 0.70f, 0.03f), 0.008f), new(0, 0, 0.015f));
+            b.Add(ModelKit.Box(Stuff.Enamel(new(0.045f, 0.125f, 0.095f), 0.45f), new(wide, 0.62f, 0.04f), 0.008f), new(0, 0, 0.022f));
+        }
+        b.Add(ModelKit.Text(b.Paint(new(0.93f, 0.84f, 0.62f), 0.6f), name, bare ? 0.36f : 0.44f), new(0, 0, bare ? 0.012f : 0.045f));
+        return b.Build("NameBoard");
     }
 
     /// <summary>The side of a storey, facing +Z before it is turned: brick with the same stone band as the front. The origin is the middle of its foot.</summary>

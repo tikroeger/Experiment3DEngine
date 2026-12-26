@@ -164,7 +164,7 @@ public partial class SteamMain : Node3D
         _stage.AddChild(_pipes = PipeView.Create(_sim, view, puffs, SteamProps.Pipes));
         _stage.AddChild(_machines = MachineView.Create(_sim, _things, _pipes, puffs));
         _machines.FullAt["box"] = SteamGame.CoalAtDawn;
-        _stage.AddChild(IsHouse ? SteamScenery.MillHouse(2, 21, 1, 16, [new(1, 16), new(5, 10, (10, 11)), new(9, 5, (20, 21))], game.Customers.Select(c => c.Def.Cell.X + 0.5f).ToArray(),
+        _stage.AddChild(IsHouse ? SteamScenery.MillHouse(2, 21, 1, 16, SteamScenery.MillStoreys, game.Customers.Select(c => c.Def.Cell.X + 0.5f).ToArray(),
             outletHigh: 11, stairs: [new(3, 11, 1, 5, 11), new(13, 21, 5, 9, 6)], line: (5, 18, 11.5f, 2.5f),
             floors: game.Customers.Count, served: i => game.Customers[i] is { Signed: true, Open: true, Away: false } c ? c.Share / 1000f : 0,
             dial: new(game.Customers.Max(c => c.Breaks), () => game.ShaftTurns, () => game.ThreadsStrain),
