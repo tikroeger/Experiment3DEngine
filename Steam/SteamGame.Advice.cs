@@ -276,7 +276,7 @@ public sealed partial class SteamGame
         if (takes.Where(c => c.Spins && c.Breaks > 0).MaxBy(c => c.Breaks) is not { } first || !Sags()) return null;
         int wants = takes.Sum(WantsNow);
         long shuts = takes.SelectMany(c => c.Def.Hours).Select(h => (long)h.To).Where(t => t > Clock.TimeOfDay).DefaultIfEmpty(0).Min();
-        return new("The shaft slows down", $"{ShaftTurns} turns, and under {first.Breaks} the threads begin to strain. They want {wants} units of power, and at {Pressure / 100.0:0.0} bar the works make about {MakesNow}. "
+        return new("The shaft slows down", $"{ShaftTurns} turns, and under {first.Breaks} the threads begin to strain. They want {wants} units of power, and at {Pressure / 100.0:0.0} bar the works make about {MakesNow}{(wants <= MakesNow ? ": that leaves nothing to keep the shaft up" : "")}. "
             + (shuts > 0 && shuts - Clock.TimeOfDay < 3600 ? $"At {ScenarioTime(shuts)} somebody shuts: it may hold until then. If not, cut one of them off." : "Cut one of them off for a while, before it is too late for all of them."), first.Def.Cell, Holds: Sags);
 
         bool Sags() => ShaftTurns >= first.Breaks && ShaftTurns < first.Breaks + 35 && _customers.Where(c => c.Signed && c.Open && !c.Away && !c.Idles).Sum(WantsNow) * 20 >= MakesNow * 19;
