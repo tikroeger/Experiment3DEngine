@@ -16,8 +16,8 @@ public static partial class SteamProps
     {
         ["steam_pipe"] = new(new(0.40f, 0.21f, 0.135f), 0.13f) { Flange = 0.19f, FlangeColor = new(0.62f, 0.43f, 0.18f), Glow = 0.10f },
         ["wrapped_steam_pipe"] = new(new(0.50f, 0.42f, 0.32f), 0.17f) { Flange = 0, Rings = 2, RingRadius = 0.18f, FlangeColor = new(0.62f, 0.43f, 0.18f), Glow = 0.03f },
-        ["water_pipe"] = new(new(0.10f, 0.20f, 0.27f), 0.13f) { Flange = 0.19f, FlangeColor = new(0.62f, 0.43f, 0.18f) },
-        ["thin_water_pipe"] = new(new(0.12f, 0.24f, 0.31f), 0.06f) { Flange = 0.09f, FlangeColor = new(0.62f, 0.43f, 0.18f) },
+        ["water_pipe"] = new(new(0.10f, 0.20f, 0.27f), 0.085f) { Flange = 0.135f, FlangeColor = new(0.62f, 0.43f, 0.18f) },
+        ["thin_water_pipe"] = new(new(0.12f, 0.24f, 0.31f), 0.05f) { Flange = 0.08f, FlangeColor = new(0.62f, 0.43f, 0.18f) },
         ["exhaust_pipe"] = new(new(0.075f, 0.19f, 0.15f), 0.30f) { Flange = 0.37f, FlangeColor = new(0.62f, 0.43f, 0.18f), Glow = 0.03f },
         // Harder steel for more pressure: dark, with thick bolted rings.
         ["steel_steam_pipe"] = new(new(0.20f, 0.20f, 0.22f), 0.14f) { Flange = 0.23f, FlangeColor = new(0.42f, 0.42f, 0.45f), Glow = 0.08f },
