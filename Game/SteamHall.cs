@@ -51,7 +51,7 @@ public static class SteamHall
         var morning = Sky("morning", C(0.50f, 0.60f, 0.70f), C(0.80f, 0.79f, 0.70f), C(0.66f, 0.76f, 0.90f), C(0.38f, 0.35f, 0.33f), 0.60f, Sun(24, -48, C(1f, 0.93f, 0.74f), 1.15f), C(0.68f, 0.73f, 0.77f), 0.58f, C(0.98f, 0.95f, 0.86f), C(0.27f, 0.28f, 0.30f));
         var noon = Sky("noon", C(0.54f, 0.57f, 0.57f), C(0.78f, 0.71f, 0.58f), C(0.82f, 0.80f, 0.76f), C(0.48f, 0.38f, 0.30f), 0.58f, Sun(58, 12, C(1f, 0.92f, 0.76f), 1.15f), C(0.64f, 0.60f, 0.53f), 0.34f, C(1f, 0.92f, 0.76f), C(0.32f, 0.28f, 0.24f));
         var afternoon = Sky("afternoon", C(0.50f, 0.45f, 0.38f), C(0.84f, 0.60f, 0.30f), C(0.72f, 0.63f, 0.56f), C(0.50f, 0.33f, 0.20f), 0.52f, Sun(27, 58, C(1f, 0.74f, 0.40f), 1.35f), C(0.66f, 0.49f, 0.30f), 0.46f, C(1f, 0.78f, 0.44f), C(0.30f, 0.21f, 0.14f));
-        var sunset = Sky("sunset", C(0.27f, 0.22f, 0.29f), C(0.66f, 0.32f, 0.16f), C(0.58f, 0.55f, 0.66f), C(0.42f, 0.26f, 0.18f), 0.50f, Sun(12, 80, C(1f, 0.58f, 0.30f), 0.95f, 2f), C(0.38f, 0.22f, 0.17f), 0.36f, C(1f, 0.62f, 0.34f), C(0.22f, 0.14f, 0.11f));
+        var sunset = Sky("sunset", C(0.24f, 0.24f, 0.34f), C(0.60f, 0.36f, 0.22f), C(0.52f, 0.58f, 0.76f), C(0.36f, 0.27f, 0.22f), 0.56f, Sun(12, 80, C(1f, 0.67f, 0.40f), 0.90f, 2f), C(0.32f, 0.24f, 0.23f), 0.36f, C(1f, 0.62f, 0.34f), C(0.22f, 0.14f, 0.11f));
         var blue = Sky("nightfall", C(0.075f, 0.085f, 0.15f), C(0.21f, 0.13f, 0.14f), C(0.42f, 0.44f, 0.62f), C(0.32f, 0.20f, 0.16f), 0.40f, Sun(7, 84, C(0.80f, 0.60f, 0.66f), 0.10f, 2.5f), C(0.13f, 0.10f, 0.13f), 0.36f, C(1f, 0.66f, 0.38f), C(0.19f, 0.12f, 0.09f));
         // Cooler and darker than the hall: here the lamps bring the warmth.
         var night = Sky("night", C(0.022f, 0.026f, 0.050f), C(0.060f, 0.048f, 0.055f), C(0.33f, 0.43f, 0.68f), C(0.15f, 0.15f, 0.19f), 0.36f, Light.Sun with { Energy = 0.34f, Color = C(0.52f, 0.66f, 0.95f) }, C(0.040f, 0.046f, 0.075f), 0.40f, C(1f, 0.66f, 0.36f), C(0.17f, 0.11f, 0.085f));
@@ -174,7 +174,7 @@ public static class SteamHall
     }
 
     /// <summary>A fan of opal glass between brass ribs, on a wall that faces +Z.</summary>
-    public static Node3D Sconce(float energy = 1.1f)
+    public static Node3D Sconce(float energy = 1.1f, float reach = 4.5f)
     {
         var b = new ModelBuilder();
         var glass = b.Paint(new Color(1f, 0.76f, 0.44f), 0.5f, 1.8f);
@@ -189,7 +189,7 @@ public static class SteamHall
         for (int i = 0; i < 3; i++) b.Add(ModelKit.Box(Brass, new(0.30f - 0.08f * i, 0.07f, 0.16f - 0.02f * i), 0.01f), new(0, 0.05f - 0.07f * i, 0.08f));
         var lamp = b.Build("Sconce");
         lamp.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-        lamp.AddChild(Lamplight.Of(Shine(new(0, 0.55f, 0.45f), 4.5f, energy, false), glass));
+        lamp.AddChild(Lamplight.Of(Shine(new(0, 0.55f, 0.45f), reach, energy, false), glass));
         return lamp;
     }
 
