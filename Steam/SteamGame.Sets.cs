@@ -91,11 +91,14 @@ public sealed partial class SteamGame
         return $"There is no place left for a {what}: take down {Words(inTheWay)}, {(Level.Refund < 100 ? $"and {(Level.Refund == 50 ? "half" : $"{Level.Refund} %")} of its price comes back" : "and its price comes back")}.";
     }
 
+    /// <summary>"new engine in the cellar" for "New engine: cellar", in the middle of a sentence.</summary>
+    private static string Plain(SetDef set) => set.Title.ToLowerInvariant().Replace(": cellar", " in the cellar").Replace(": ", " on the ");
+
     /// <summary>What could still be bought if something else were not standing in its place: said when there is nothing else to save for. "" if there is no such thing.</summary>
     private string InTheWay()
     {
         if (Sets.FirstOrDefault(s => s.Place == null && s.Pieces.All(p => Has(Things[p.Thing].After)) && s.Needs is { Length: > 0 } needs && needs.All(n => IsBuilt(Set(n))) && !IsBuilt(s) && !IsOpen(s)) is not { } set) return "";
-        var stands = Sets.Where(o => Excludes(o, set) && Stands(o)).Select(o => $"the {o.Title.ToLowerInvariant()}").Distinct().ToList();
+        var stands = Sets.Where(o => Excludes(o, set) && Stands(o)).Select(o => "the " + Plain(o)).Distinct().ToList();
         return stands.Count == 0 ? "" : $" There would be {set.Said} for {CostOf(set)} crowns, if {string.Join(" and ", stands)} did not stand in its place. Taking down gives back {(Level.Refund == 50 ? "half" : $"{Level.Refund} %")}.";
     }
 
