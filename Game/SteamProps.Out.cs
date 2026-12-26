@@ -115,12 +115,25 @@ public static partial class SteamProps
     }
 
     /// <summary>The sign of a customer alone, for a wall that faces +Z, about half a metre wide times <paramref name="size"/>.</summary>
-    public static SteamModel MarkSign(int mark, float size)
+    /// <param name="lamp">With a lamp over it that is lit in the evening.</param>
+    public static SteamModel MarkSign(int mark, float size, bool lamp = false)
     {
         var model = new SteamModel { Name = "MarkSign" }.Marked(default, size);
         var signs = new SteamSigns();
         signs["mark"] = mark;
         model.Show(signs, 0);
+        if (!lamp) return model;
+        // A lamp on a bent arm over it, white enough that blue and green shine as well as red.
+        float high = 0.20f * size;
+        var glass = new StandardMaterial3D { AlbedoColor = new(0.95f, 0.80f, 0.55f), Roughness = 0.4f, EmissionEnabled = true, Emission = new(1f, 0.80f, 0.50f), EmissionEnergyMultiplier = 1.6f };
+        model.With(Part("Lamp", b =>
+        {
+            b.Rod(Iron, new(0, high, 0), new(0, high + 0.52f, 0.08f), 0.022f, 8);
+            b.Rod(Iron, new(0, high + 0.52f, 0.08f), new(0, high + 0.54f, 0.44f), 0.022f, 8);
+            b.Add(ModelKit.Turned(Green, 20, 30, (0.05f, 0.14f), (0.22f, 0), (0.20f, 0), (0.04f, 0.11f)), new(0, high + 0.40f, 0.44f));
+            b.Add(SoftMesh.Ball(glass, 0.08f, 0.08f, 0.08f, 12), new(0, high + 0.39f, 0.44f));
+        }));
+        model.AddChild(Lamplight.Of(new OmniLight3D { LightColor = new(1f, 0.91f, 0.76f), OmniRange = 2.6f, LightEnergy = 1.8f, LightSpecular = 0.1f, Position = new(0, high + 0.12f, 0.75f) }, glass));
         return model;
     }
 

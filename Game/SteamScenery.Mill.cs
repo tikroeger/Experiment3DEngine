@@ -128,10 +128,10 @@ public static partial class SteamScenery
     private static Node3D Arches(float wide, float high)
     {
         var b = new ModelBuilder();
-        var brick = Stuff.Of(Laid.Brick, new(0.36f, 0.150f, 0.100f), Joint, 0.6f);
-        var deep = Stuff.Of(Laid.Brick, new(0.27f, 0.130f, 0.092f), Joint, 0.8f);
+        var brick = Stuff.Of(Laid.Brick, new(0.33f, 0.170f, 0.120f), Joint, 0.6f);
+        var deep = Stuff.Of(Laid.Brick, new(0.215f, 0.145f, 0.118f), Joint, 0.8f);
         var stone = Stuff.Of(Laid.Plaster, new(0.40f, 0.32f, 0.23f), Joint, 0.5f);
-        var wedge = Stuff.Of(Laid.Plaster, new(0.42f, 0.185f, 0.120f), Joint, 0.4f);
+        var wedge = Stuff.Of(Laid.Plaster, new(0.38f, 0.200f, 0.140f), Joint, 0.4f);
         float bay = Bay(wide), pier = 0.46f, open = bay - pier, band = 0.62f, spring = high - band - 0.26f - open * 0.36f;
         int bays = Mathf.RoundToInt(wide / bay);
         b.Add(Flat(deep, new(wide, high - band, 0.03f)), new(0, (high - band) / 2, 0.015f));
@@ -168,7 +168,7 @@ public static partial class SteamScenery
     private static Node3D Side(float wide, float high)
     {
         var b = new ModelBuilder();
-        var brick = Stuff.Of(Laid.Brick, new(0.33f, 0.140f, 0.095f), Joint, 0.7f);
+        var brick = Stuff.Of(Laid.Brick, new(0.30f, 0.160f, 0.115f), Joint, 0.7f);
         var stone = Stuff.Of(Laid.Plaster, new(0.40f, 0.32f, 0.23f), Joint, 0.5f);
         b.Add(Flat(brick, new(wide, high - 0.5f, 0.06f)), new(0, (high - 0.5f) / 2, 0.03f));
         b.Add(Flat(stone, new(wide, 0.50f, 0.10f)), new(0, high - 0.25f, 0.05f));
@@ -314,8 +314,8 @@ public static partial class SteamScenery
             }
             b.Add(Flat(stone, new(4.5f, 0.16f, 0.12f)), new(tower, 0.5f + k * storey, 0.63f));
             if (!works) continue;
-            Put(root, SteamProps.MarkSign(k + 1, 3.0f), middle + signed * bay, front + 0.2f, 0, ground + y);
-            Put(root, SteamProps.MarkSign(k + 1, 3.0f), middle + tower, front + 0.75f, 0, ground + y + 0.62f); // over the door
+            Put(root, SteamProps.MarkSign(k + 1, 3.0f, lamp: true), middle + signed * bay, front + 0.2f, 0, ground + y);
+            Put(root, SteamProps.MarkSign(k + 1, 3.0f, lamp: true), middle + tower, front + 0.75f, 0, ground + y + 0.62f); // over the door
         }
         // The door by which the hands come and go.
         b.Add(Flat(stone, new(1.9f, 2.42f, 0.14f)), new(tower, 1.21f, 0.62f));

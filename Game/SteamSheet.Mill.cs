@@ -28,6 +28,12 @@ public sealed partial class SteamSheet
         }
         bool breaks = OS.GetCmdlineUserArgs().Contains("--broke");
         var table = MaterialTable.CreateDefault();
+        // In the colours of the level itself.
+        foreach (string line in System.IO.File.ReadLines(System.IO.Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "Levels", "steam-mill.level")).Where(l => l.StartsWith("material ")))
+        {
+            string[] parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries), tone = parts[^1]["color=".Length..].Split(',');
+            if (!table.TryId(parts[1], out _)) table.Add(new MaterialDef(parts[1], MaterialKind.Solid, tone[0].ToFloat(), tone[1].ToFloat(), tone[2].ToFloat()));
+        }
         SteamHall.AddMaterials(table);
         var world = new World(table, EntityDefTable.CreateDefault());
         void Box(int z0, int z1, int y0, int y1, string of) => world.SetSolidBox(new(2, y0, z0), new(20, y1, z1), table.Id(of));
