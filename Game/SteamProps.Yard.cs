@@ -165,9 +165,16 @@ public static partial class SteamProps
         // Each time the door is opened a little smoke comes out over it, for thirty years now.
         model.With(new MeshInstance3D { Name = "Blackened", Mesh = new QuadMesh { Size = new(1.72f, 0.84f) }, MaterialOverride = Smoked, Position = new(0, 0.55f, 0.9345f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }, (_, _, _) => { });
         WorkLamp(model, new(-0.92f, 0.97f, 0.88f), new(-0.55f, 2.25f, 1.10f), 1.0f, 2.0f, 4.6f); // over boiler and fire
-        return model;
+        // An iron stack in the corner behind the boiler. It smokes as long as anything burns, so that one sees from the other end of the works when the fire is out.
+        model.With(Part("Stack", b =>
+        {
+            Stack(b, 0.98f, OldStack, 0.12f);
+            foreach (float y in new[] { 1.02f, 0.98f + OldStack }) b.Add(Hoop(Brass, 0.155f, 0.11f, 0.05f, 24), new(0, y, 0));
+        }, new(-0.82f, 0, -0.80f)));
+        return model.Smokes(new(-0.82f, 0.55f + OldStack, -0.80f), 0.27f); // from inside it: a puff has come some way before one sees it
     }
 
+    private const float OldStack = 2.6f;
     private static StandardMaterial3D? _smoked;
     /// <summary>Soot on a wall over a fire door: black above it, thinner to the sides and upwards.</summary>
     private static StandardMaterial3D Smoked => _smoked ??= new() { AlbedoTexture = Smoke(), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, RenderPriority = 1, Roughness = 0.95f };
@@ -493,7 +500,9 @@ public static partial class SteamProps
         model.With(Part("Wheel", b =>
         {
             b.Rod(Steel, new(0, -0.30f, 0), new(0, 0.02f, 0), 0.018f, 8);
-            Handwheel(b, default, default, 0.21f, Stuff.Enamel(new(0.72f, 0.075f, 0.045f), 0.30f)); // brighter than the others: the main valve is to be found through steam and at dawn
+            // Larger and brighter than the others, for the main valve is to be found through steam; and closed between the spokes, or one clicks through it on what is behind.
+            Handwheel(b, default, default, 0.31f, Stuff.Enamel(new(0.72f, 0.075f, 0.045f), 0.30f));
+            b.Add(ModelKit.Disc(Stuff.Enamel(new(0.42f, 0.045f, 0.030f), 0.45f), 0.30f, 0.016f, 0.004f, 32), new(0, -0.02f, 0));
         }), (n, s, _) => (n.Position, n.Rotation) = (new(0, 1.04f + 0.09f * s["opening"], 0), new(0, 3.25f * Mathf.Pi * s["opening"], 0)));
         return model.Joint("leaking_joint", new(0.24f, 0.67f, 0.06f), 0.26f);
     }

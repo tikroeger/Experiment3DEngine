@@ -155,6 +155,7 @@ public partial class SteamMain : Node3D
         _pointer = new Pointer(game.World, view) { People = _people, Things = _things };
 
         var puffs = SoftPuffs.Create(420);
+        puffs.Wind = SteamScenery.Wind;
         _stage.AddChild(puffs);
         _stage.AddChild(_pipes = PipeView.Create(_sim, view, puffs, SteamProps.Pipes));
         _stage.AddChild(_machines = MachineView.Create(_sim, _things, _pipes, puffs));
@@ -348,7 +349,10 @@ public partial class SteamMain : Node3D
         _journal.Write(_game, _game.Phase == SteamPhase.Lost ? "lost" : _game.Done ? "page, done" : "page",
             FormattableString.Invariant($"purse {_game.Purse.Crowns:0.00}; ") + string.Join("; ", _game.Page.Sold.Select(s => $"{s.Title} {s.Share / 10} %")) + "; mood " + string.Join("/", _game.Customers.Where(c => c.Signed).Select(c => c.Mood)));
         if (_game.Phase == SteamPhase.Lost) _hud.ShowLost(BeginDayAgain, () => BeginAnew());
-        else _hud.ShowPage(NextDay);
+        else _hud.ShowPage(NextDay, Works.SkipWhile(w => w.Level != _level).Skip(1).Select(w => ((string, Action)?)(w.Title, () =>
+        {
+            if (QuickSave()) Enter(w.Level);
+        })).FirstOrDefault());
     }
 
     // ---- saving ----

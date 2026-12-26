@@ -13,6 +13,7 @@ public sealed partial class SoftPuffs : Node3D
         render_mode skip_vertex_transform, shadows_disabled, depth_draw_never, specular_disabled, diffuse_lambert_wrap;
         uniform float now;
         uniform float ragged = 0.0;
+        uniform vec2 wind = vec2(0.0);
         uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nearest;
         varying float shown;
         varying vec2 disc;
@@ -25,6 +26,7 @@ public sealed partial class SoftPuffs : Node3D
             vec3 at = MODEL_MATRIX[3].xyz;
             at.y += INSTANCE_CUSTOM.z * (1.0 - (1.0 - life) * (1.0 - life));
             at.xz += 0.25 * life * vec2(sin(seed * 40.0 + life * 3.0), cos(seed * 57.0 + life * 2.6));
+            at.xz += wind * INSTANCE_CUSTOM.y * life * life; // straight up at first, then more and more with the wind
             shown = smoothstep(0.0, 0.12, life) * (1.0 - smoothstep(0.35, 1.0, life));
             disc = VERTEX.xy * 2.0;
             own = vec2(seed, life);
@@ -75,6 +77,9 @@ public sealed partial class SoftPuffs : Node3D
     public int Count => _puffs.Count;
     /// <summary>0: round, as at first. 1: with uneven edges and drawn out as they rise, for steam that is seen from near by.</summary>
     public float Ragged { set => _paint.SetShaderParameter("ragged", value); }
+
+    /// <summary>Metres a second along X and Z that the air carries them once they have lost their own way.</summary>
+    public Vector2 Wind { set => _paint.SetShaderParameter("wind", value); }
 
     /// <param name="radius">Metres, when it has spread.</param>
     /// <param name="rise">Metres it goes up in its time.</param>

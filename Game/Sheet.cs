@@ -37,20 +37,32 @@ public sealed partial class Sheet : Control
         _page?.Hide();
         _page?.QueueFree();
         _page = new PanelContainer { MouseFilter = MouseFilterEnum.Stop };
-        _page.AddThemeStyleboxOverride("panel", Ui.Box(Ui.Colours.Panel with { A = 0.97f }, 32, Ui.Colours.Accent, 2));
+        // As tall as what is in it, but never taller than the picture: then it scrolls, and the buttons stay in reach.
+        _scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        // The bar has its own room beside the body. If it took it from the text, that would grow by a line, lose the bar, shrink, and so on for ever.
+        // It stands in the right margin, so that everything else keeps to the middle whether there is a bar or not.
+        float bar = 8 + _scroll.GetVScrollBar().GetCombinedMinimumSize().X;
+        _scroll.CustomMinimumSize = new Vector2(width + bar, 0);
+        var frame = Ui.Box(Ui.Colours.Panel with { A = 0.97f }, 32, Ui.Colours.Accent, 2);
+        frame.ContentMarginRight -= bar;
+        _page.AddThemeStyleboxOverride("panel", frame);
         var column = new VBoxContainer { CustomMinimumSize = new Vector2(width, 0) };
         column.AddThemeConstantOverride("separation", 20);
         _page.AddChild(column);
-        if (title.Length > 0) column.AddChild(Ui.Heading(title));
-        // As tall as what is in it, but never taller than the picture: then it scrolls, and the buttons stay in reach.
-        _scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(width, 0) };
+        if (title.Length > 0)
+        {
+            var heading = Ui.Heading(title);
+            (heading.CustomMinimumSize, heading.SizeFlagsHorizontal) = (new Vector2(width, 0), SizeFlags.ShrinkBegin);
+            column.AddChild(heading);
+        }
         _body = body;
-        body.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        body.CustomMinimumSize = body.CustomMinimumSize with { X = width };
+        body.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         _scroll.AddChild(body);
         column.AddChild(_scroll);
         if (answers.Length > 0)
         {
-            var row = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+            var row = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, CustomMinimumSize = new Vector2(width, 0), SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
             row.AddThemeConstantOverride("separation", 12);
             foreach (var (label, icon, act) in answers)
             {

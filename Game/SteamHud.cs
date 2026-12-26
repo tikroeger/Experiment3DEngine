@@ -741,28 +741,51 @@ public sealed partial class SteamHud : Control
     }
 
     /// <summary>The page of the day.</summary>
-    public void ShowPage(Action next)
+    /// <param name="on">Leads on to the next works, once these are won; null if there are none.</param>
+    public void ShowPage(Action next, (string Name, Action Do)? on = null)
     {
         var page = _game.Page;
         long sum = page.Sold.Sum(s => s.Cents) + page.Spent.Sum(s => s.Cents);
         string Money(long cents) => Ui.Tint(cents < 0 ? C.Bad : C.Good, $"{cents / 100.0:+0.0;-0.0;0.0}");
-        string text = "[table=3]";
+        // First what became of the day and what is coming: on a full day the page is longer than the picture.
+        string text = "";
+        int good = _game.Customers.Count(c => c.GoodDay);
+        if (_game.Done) text += Strong(C.Good, _game.OrderIsKept ? $"The level is won! {_game.Level.Won}" : _game.Level.Order == null ? $"{good} customers were served well all day. The level is won!" : $"Served well all day: {good} of {_game.Level.Goal}.") + "\n\n";
+        else text += $"Served well all day: {good} of {_game.Level.Goal}.{(_game.Customers.Any(c => c.Signed && c.Late) ? " Whoever signed during the day counts from tomorrow." : "")}\n\n";
+        if (_game.Tidings() is { Length: > 0 } tidings) text += Strong(C.Accent, "What people say: ") + tidings + "\n\n";
+        text += "[table=3]";
         foreach (var (title, cents, share) in page.Sold)
             text += $"[cell]{title}        [/cell][cell][right]{Money(cents)}      [/right][/cell][cell]{Ui.Tint(share >= Customer.Enough ? C.Good : C.Warn, $"got {share / 10} % of {(page.Notes.Any(n => n.Contains($"{title}: you had promised")) ? "the usual, but not the rush" : "what they wanted")}")}{(_game.Customers.Any(c => c.Def.Title == title && c.Late) ? Ui.Tint(C.Dim, "; signed during the day, counts from tomorrow") : "")}[/cell]";
         foreach (var (what, cents) in page.Spent)
             text += $"[cell]{NameOf(what)}        [/cell][cell][right]{Money(cents)}      [/right][/cell][cell]{(what == Entry.Coal && _game.StoreSaved(cents) is > 0 and var saved ? Ui.Tint(C.Good, $"by the wagon; the store saved {saved / 100.0:0.0}") : " ")}[/cell]";
-        text += $"[cell][b]Total[/b][/cell][cell][right][b]{Money(sum)}[/b]      [/right][/cell][cell][b]{Crowns(_game.Purse.Cents)} crowns in the purse[/b][/cell][/table]\n\n";
-        text += Ui.Tint(C.Dim, "Where the heat of the coal went: " + string.Join(", ", page.Heat.Select((h, i) => $"{page.Percent(i)} % {h.Where}"))) + "\n";
+        text += $"[cell][b]Total[/b][/cell][cell][right][b]{Money(sum)}[/b]      [/right][/cell][cell][b]{Crowns(_game.Purse.Cents)} crowns in the purse[/b][/cell][/table]\n";
         if (_game.Helped && _game.Purse.Owed > 0) text += "\n" + Ui.Tint(C.Warn, $"The town has paid your debts, this once. It takes a third of what comes in until {Crowns(_game.Purse.Owed)} crowns are paid back.") + "\n";
         if (_game.Purse.Cents < 0) text += "\n" + Ui.Tint(C.Warn, $"You are in debt. Coal still comes, down to {_game.Purse.Limit / 100} crowns below nothing, but nothing can be bought.") + "\n";
-        int good = _game.Customers.Count(c => c.GoodDay);
-        if (_game.Done) text += "\n" + Strong(C.Good, _game.OrderIsKept ? $"The level is won! {_game.Level.Won}" : _game.Level.Order == null ? $"{good} customers were served well all day. The level is won!" : $"Served well all day: {good} of {_game.Level.Goal}.") + "\n";
-        else text += $"\nServed well all day: {good} of {_game.Level.Goal}.{(_game.Customers.Any(c => c.Signed && c.Late) ? " Whoever signed during the day counts from tomorrow." : "")}\n";
         text += "\n" + Strong(C.Accent, "For tomorrow: ") + _game.Question() + "\n";
-        if (_game.Tidings() is { Length: > 0 } tidings) text += "\n" + Strong(C.Accent, "What people say: ") + tidings + "\n";
-        // Last, for on a full day this is the longest: what counts is to be read without scrolling.
-        if (page.Notes.Count > 0) text += $"\n{Strong(C.Accent, "What happened")}\n" + string.Join("\n", page.Notes) + "\n";
-        Page(_game.OrderIsKept ? "The level is won" : _game.Done ? "The works are running" : $"Day {page.Day} is over", text, 760, (_game.Done ? "One more day" : "Next day", "play", next));
+        if (page.Notes.Count > 0) text += $"\n{Strong(C.Accent, "What happened")}\n" + string.Join("\n", Together(page.Notes)) + "\n";
+        text += "\n" + Ui.Tint(C.Dim, "Where the heat of the coal went: " + string.Join(", ", page.Heat.Select((h, i) => $"{page.Percent(i)} % {h.Where}"))) + "\n";
+        Page(_game.OrderIsKept ? "The level is won" : _game.Done ? "The works are running" : $"Day {page.Day} is over", text, 760, [(_game.Done ? "One more day" : "Next day", "play", next), .. _game.Done && on is { } more ? new[] { ($"Save, and on to {more.Name}", "chevrons-right", more.Do) } : []]);
+    }
+
+    /// <summary>What happened to several at the same minute, like the threads of every floor, is one line.</summary>
+    private static List<string> Together(IEnumerable<string> notes)
+    {
+        var lines = new List<string>();
+        (string Time, string Who, string What) last = default;
+        foreach (string note in notes)
+        {
+            int time = note.IndexOf("  ", StringComparison.Ordinal), colon = note.IndexOf(": ", StringComparison.Ordinal);
+            var now = time > 0 && colon > time ? (note[..time], note[(time + 2)..colon], note[colon..]) : (note, "", "");
+            if (now.Item2 != "" && now.Item1 == last.Time && now.Item3 == last.What && last.Who != "")
+            {
+                last.Who += ", " + now.Item2;
+                lines[^1] = $"{last.Time}  {last.Who}{last.What.Replace("crowns.", "crowns each.")}";
+                continue;
+            }
+            last = now;
+            lines.Add(note);
+        }
+        return lines;
     }
 
     private static string NameOf(Entry what) => what switch { Entry.Built => "Built and mended", Entry.Refunds => "Taken down", Entry.Town => "The town", Entry.Threads => "Broken threads", _ => what.ToString() };
