@@ -21,6 +21,8 @@ public sealed partial class SteamHud : Control
     public IReadOnlyList<GameAction> Paces { get; set; } = Array.Empty<GameAction>();
 
     public event Action? DoAsked, ShowAsked, HandAsked;
+    /// <summary>One of the answers of the card that shows, by its place.</summary>
+    public event Action<int>? ChoiceAsked;
     public event Action<Customer>? SignAsked, CustomerClicked;
     /// <summary>Yes or no to whoever asks for more.</summary>
     public event Action<Customer, bool>? RushAnswered;
@@ -32,7 +34,7 @@ public sealed partial class SteamHud : Control
     private Label _adviceHead = null!, _adviceTitle = null!, _goal = null!, _purse = null!, _due = null!, _clock = null!;
     private RichTextLabel _adviceHow = null!, _aboutText = null!, _hint = null!, _heard = null!;
     private Button _doIt = null!;
-    private Control _adviceButtons = null!;
+    private Control _adviceButtons = null!, _choices = null!;
     private VBoxContainer _shopRows = null!, _aboutRows = null!, _left = null!, _right = null!;
     private Toast _toast = null!;
     private Sheet _sheet = null!;
@@ -231,7 +233,7 @@ public sealed partial class SteamHud : Control
 
     public static Color ColourOf(Service service) => service switch
     {
-        Service.Well => C.Good, Service.Short => C.Warn, Service.Badly or Service.Away or Service.Ties => C.Bad, _ => C.Dim,
+        Service.Well => C.Good, Service.Short => C.Warn, Service.Badly or Service.Away or Service.Ties or Service.Bare => C.Bad, _ => C.Dim,
     };
 
     // ---- left: what to do next, and the customers ----
@@ -249,6 +251,14 @@ public sealed partial class SteamHud : Control
         column.AddChild(_adviceButtons = buttons);
         buttons.AddChild(LowButton("Show me", () => ShowAsked?.Invoke(), "eye"));
         buttons.AddChild(_doIt = LowButton("Do it for me (N)", () => DoAsked?.Invoke(), "wrench"));
+        column.AddChild(_choices = Row(6));
+        for (int i = 0; i < 3; i++)
+        {
+            int place = i;
+            var choice = LowButton("", () => ChoiceAsked?.Invoke(place));
+            Sheet.MakeMain(choice);
+            _choices.AddChild(choice);
+        }
         column.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore }); // the goal stays at the bottom, however much is said above it
         column.AddChild(_goal = Line(Ui.Small, C.Text.Lerp(C.Dim, 0.4f)));
         (_goal.AutowrapMode, _goal.CustomMinimumSize) = (TextServer.AutowrapMode.WordSmart, new(Inner, 0));
@@ -262,7 +272,14 @@ public sealed partial class SteamHud : Control
         if (_adviceTitle.Text != advice.Title) _adviceTitle.Text = advice.Title;
         if (_adviceHow.Text != advice.How) _adviceHow.Text = advice.How;
         _adviceHow.Visible = Explains;
-        _adviceButtons.Visible = advice.Where != null || advice.Do != null;
+        _adviceButtons.Visible = advice.Or == null && (advice.Where != null || advice.Do != null);
+        _choices.Visible = advice.Or != null;
+        for (int i = 0; i < _choices.GetChildCount(); i++)
+        {
+            var choice = _choices.GetChild<Button>(i);
+            choice.Visible = i < advice.Or?.Count;
+            if (choice.Visible && choice.Text != advice.Or![i].Label) choice.Text = advice.Or[i].Label;
+        }
         _doIt.Visible = advice.Do != null || advice.Buys != null;
         _doIt.Text = $"{advice.Act ?? "Do it for me"} (N)";
         _goal.Text = _game.Done ? "The level is done. Go on as long as you like." : "Goal: " + _game.Aim() + (_game.Level.Order == null ? $" Today so far: {good}." : "");
@@ -348,7 +365,7 @@ public sealed partial class SteamHud : Control
                 : Hud._game.ComingUp(c) is var (turns, needs) ? $"the shaft turns {turns}, needs {needs}" : c.Service switch
             {
                 _ when Hud._game.ThreadsStrain && c.Spins && c.Open => $"threads break in {Math.Max(1, c.HoldsFor)} s",
-                Service.Well => c.Spins ? "threads run" : "well served", Service.Short => $"gets {c.Share / 10} %", Service.Badly => $"gets {c.Share / 10} %: too little to pay", Service.CutOff => "cut off", Service.Away => "gone for today", Service.Ties => $"ties threads until {Hud._game.TiedAt(c)}",
+                Service.Well => c.Spins ? "threads run" : "well served", Service.Short => $"gets {c.Share / 10} %", Service.Badly => $"gets {c.Share / 10} %: too little to pay", Service.CutOff => "cut off", Service.Bare => $"no more {c.Def.Stuff}", Service.Away => "gone for today", Service.Ties => $"ties threads until {Hud._game.TiedAt(c)}",
                 _ => NextOpening(c),
             };
             if (IsLow)

@@ -487,6 +487,74 @@ public class SteamMillTests
         Assert.True(game.Pressure >= SteamGame.GoodNeedle, $"{game.Pressure}");
     }
 
+    private static SteamGame AtTheGreatOrder()
+    {
+        var game = new SteamGame(Mill);
+        var card = new AdviceBot();
+        while (game.Day < 6 || game.Clock.TimeOfDay < 14 * 3600 - 120)
+        {
+            Assert.True(game.Day <= 6 && game.Phase != SteamPhase.Lost);
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            card.Act(game);
+            game.Step();
+        }
+        return game;
+    }
+
+    /// <summary>
+    /// Who does without for the great order is the player's to say: the card names both small floors with what each brings, and neither answer lasts to the end. The spinners live
+    /// on the carders and the weavers on the spinners; whoever cuts one off and leaves it at that loses, whoever comes back to it wins, with either.
+    /// </summary>
+    [Theory]
+    [InlineData("Carding", false)] [InlineData("Carding", true)] [InlineData("Spinning", false)] [InlineData("Spinning", true)]
+    public void WhoDoesWithoutIsAQuestion(string first, bool stays)
+    {
+        var game = AtTheGreatOrder();
+        var card = new AdviceBot();
+        bool chosen = false;
+        while (game.Phase == SteamPhase.Day)
+        {
+            if (!chosen && game.Advise() is { Or: { } or } asks)
+            {
+                Assert.Equal(["Carding", "Spinning"], or.Select(o => o.Label).Order());
+                Assert.Contains("Spinning runs out of carded wool at", asks.How);
+                Assert.Contains("Weaving runs out of yarn at", asks.How);
+                Assert.True(or.Single(o => o.Label == first).Do().IsNone);
+                chosen = true;
+            }
+            else if (!chosen || stays) card.Act(game);
+            game.Step();
+        }
+        Assert.True(chosen);
+        Assert.Equal(stays, game.Done);
+        if (!stays && first == "Spinning") Assert.Contains(game.Page.Notes, n => n.Contains("they had no more yarn, for the spinning floor stood"));
+    }
+
+    /// <summary>What a floor has lying by, and that it stands for want of it, is in the save; it comes back when the floor before it runs again.</summary>
+    [Fact]
+    public void AFloorWithoutYarnWaitsAlsoAfterALoad()
+    {
+        var game = AtTheGreatOrder();
+        var (spinning, weaving) = (game.Customer("spinning"), game.Customer("weaving"));
+        game.CutOff(spinning, true);
+        for (int i = 0; i < 20 * 60; i++) game.Step();
+        int left = weaving.Left;
+        Assert.InRange(left, 1, weaving.Def.StockSeconds - 15);
+        while (!weaving.Bare) { Assert.True(game.Clock.TimeOfDay < 16 * 3600); game.Step(); }
+        using var file = new MemoryStream();
+        game.Save(file);
+        file.Position = 0;
+        var again = new SteamGame(Mill);
+        again.Load(file);
+        weaving = again.Customer("weaving");
+        Assert.True(weaving.Bare);
+        Assert.Equal(Service.Bare, weaving.Service);
+        again.CutOff(again.Customer("spinning"), false);
+        for (int i = 0; i < 5 * 60; i++) again.Step();
+        Assert.False(weaving.Bare);
+        Assert.True(weaving.Left > 0);
+    }
+
     /// <summary>After a missed order the page says what still fits into the house, and "nothing more" only when that is true: neither an engine nor a boiler is for sale then, and none can be put down by hand where one more would have its place.</summary>
     [Theory]
     [InlineData("boiler_mid", "tall")] [InlineData("boiler", "tall_up")]

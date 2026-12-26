@@ -7,7 +7,7 @@ public sealed partial class SteamGame
     private const string SaveKey = "steam";
 
     /// <summary>World, plant, people and clock are saved by whoever they belong to; here is what the game adds: money, customers, drawings.</summary>
-    private void SetUpSaving() => World.AttachState(SaveKey, 7, w =>
+    private void SetUpSaving() => World.AttachState(SaveKey, 8, w =>
     {
         w.Write(LevelName);
         w.Write(Level.Edition);

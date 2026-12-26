@@ -145,6 +145,10 @@ TABLE = {
 # Beats that come faster than one can tell apart: eight a second, for a loop that follows the speed from there on.
 ROLLS = {"engine_puff_roll": ("engine_puff", 0.17), "engine_knock_roll": ("engine_knock", 0.12)}
 ROLL_RATE = 8
+# A loop that comes to a stand or gets going, for whatever has a loop of its own while it runs: its beat becomes slower, as when a belt is thrown
+# off, and not only softer. name: (of which loop, what it is, seconds, pace at the beginning and at the end, start in the loop for each take)
+RUNS = {"looms_stop": ("looms", "Looms running down behind a wall", 4.5, (1, 0.22), (2.0, 9.0, 17.0)),
+        "looms_start": ("looms", "Looms getting going behind a wall", 3.5, (0.25, 1), (5.0, 13.0, 21.0))}
 
 def write(name, x):
     path = os.path.join(OUT, name + ".ogg")
@@ -178,6 +182,15 @@ def main():
             y[(k * step + np.arange(len(x))) % len(y)] += x * (1 - 0.12 * (k * 5 % 4) / 3)
         y, _ = finish(y, True); write(name, y)
         s = sounds[of]; sounds[name] = dict(about=s["about"] + ", eight a second", takes=[name + ".ogg"], loop=True, reach=s["reach"], band=s["band"], seconds=n / ROLL_RATE, rate=ROLL_RATE, origin=dict(maker="made from " + of))
+    for name, (of, about, length, (first, last), starts) in RUNS.items():
+        s, files = sounds[of], []; n = int(length * SR); t = np.linspace(0, 1, n); loop = made[of][0]
+        for i, start in enumerate(starts):
+            at = start * SR + np.cumsum(first + (last - first) * t)
+            x = band(np.interp(at % len(loop), np.arange(len(loop) + 1), np.append(loop, loop[0])), *s["band"])
+            # Slow, it falls below what is let through and what a small loudspeaker plays: so it keeps its strength until it nearly stands, and the loop takes over where it runs.
+            x *= np.minimum(1, (t if last > first else 1 - t) / 0.35) * np.minimum(1, (1 - t if last > first else t) / (0.3 if last > first else 0.02))
+            x, _ = finish(x, False); write(f"{name}_{i + 1}", x); files.append(f"{name}_{i + 1}.ogg")
+        sounds[name] = dict(about=about, takes=files, loop=False, reach=s["reach"], band=s["band"], seconds=length, origin=dict(maker="made from " + of))
     lines = [f'    {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}' for k, v in sounds.items()]
     with open(os.path.join(OUT, "bank.json"), "w", encoding="utf8") as f:
         f.write('{\n  "about": "Written by Game/Audio/tools/make_sounds.py. The files themselves are not in the repository: the terms they were made under do not allow it.",\n  "sounds": {\n' + ",\n".join(lines) + "\n  }\n}\n")
