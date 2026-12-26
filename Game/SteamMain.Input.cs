@@ -23,6 +23,17 @@ public partial class SteamMain
         _onMark = free && _marks.Meets(_pointer.From, _pointer.Along);
         _pointed = !free || _onMark ? null : _things.Pick(_pointer.From, _pointer.Along) is { } e && _sim.Machines.Of(e) != null ? e : null;
         if (free) _things.Highlight = _pointed?.Id;
+        _things.HighlightWidth = 3;
+        _tags.Framed = null;
+        if (_things.Highlight == null && _cursor.Tool == BuildTool.None && SpokenOf() is { } spoken)
+        {
+            // Its rim swells and fades slowly, so that it is found from afar without its name, and nobody takes it for what the mouse is on.
+            float swell = 0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * Mathf.Tau * 0.6f);
+            _things.Highlight = spoken;
+            _things.HighlightColor = new Color(1f, 0.70f, 0.20f).Lerp(new(1f, 0.93f, 0.62f), swell);
+            _things.HighlightWidth = Mathf.Lerp(2.5f, 5f, swell);
+            if (_sim.Entities.Get(spoken) is { } it) _tags.Framed = new(new(it.Cell.X, it.Cell.Y, it.Cell.Z), new(it.Size.X, it.Size.Y, it.Size.Z));
+        }
         _hud.Hint(idle ? "" : _cursor.Tool != BuildTool.None ? _cursor.Text : _onMark ? MarkHint() : HintOf(_pointed), _mouse);
         _tags.Lines.Clear();
         if (_cursor.Source is { } source && _pointer.Point is { } to) _tags.Lines.Add((Middle(source), to, Ui.Colours.Aim));

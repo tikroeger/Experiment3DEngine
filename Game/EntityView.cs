@@ -650,14 +650,21 @@ public partial class EntityView : Node3D
         set => _outline.SetShaderParameter("colour", value);
     }
 
+    /// <summary>How wide the outline is, in pixels.</summary>
+    public float HighlightWidth
+    {
+        set => _outline.SetShaderParameter("wide", value);
+    }
+
     private const string OutlineShader = """
         shader_type spatial;
         render_mode unshaded, fog_disabled, shadows_disabled, cull_front;
         uniform vec3 colour : source_color = vec3(1.0, 0.86, 0.35);
+        uniform float wide = 3.0;
         void vertex() {
-            // About three pixels wide at any zoom.
+            // As many pixels wide at any zoom.
             float pixel = 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
-            VERTEX += normalize(NORMAL) * 3.0 * pixel;
+            VERTEX += normalize(NORMAL) * wide * pixel;
         }
         void fragment() { ALBEDO = colour; }
         """;
