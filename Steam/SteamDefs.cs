@@ -84,6 +84,7 @@ public static class SteamDefs
         PlantMachines.AddTo(sim, build: d => price(d.Name) is { } cost ? d with { Cost = [new(Crowns, cost)], Refund = level.Refund } : null);
         if (price(NewEngine) is { } engine) sim.Building.Add(new BuildDef(NewEngine, BuildForm.Stands, NewEngine) { Cost = [new(Crowns, engine)], Refund = level.Refund, Keeps = [InstrumentKeys.Name] });
         if (price(Heater) is { } heater) sim.Building.Add(new BuildDef(Heater, BuildForm.Stands, Heater) { Cost = [new(Crowns, heater)], Refund = level.Refund, Floats = true, Keeps = [InstrumentKeys.Name] });
+        if (price(LargeMachines.Upright) is { } upright) LargeMachines.AddUprightTo(sim, d => d with { Cost = [new(Crowns, upright)], Refund = level.Refund }); // only where it is sold: every save names all types there are
         if (price(CoalStore) is { } store) sim.Building.Add(new BuildDef(CoalStore, BuildForm.Stands, CoalStore) { Cost = [new(Crowns, store)], Refund = level.Refund });
         PlantHands.AddTo(sim);
     }
@@ -110,9 +111,9 @@ public static class SteamDefs
                 FaultCause.Reading(NetworkQuantity.Pressure, port: 1, at: 50, full: 150, minutes: 12) with { From = 200 },
             ],
         });
-        sim.Machines.Faults.Add(PlantFaults.DryBearing with { On = [SmallEngine, NewEngine], Slows = 60, Drags = 1, Causes = [FaultCause.Running(20), FaultCause.Running(10) with { From = 200 }] });
+        sim.Machines.Faults.Add(PlantFaults.DryBearing with { On = sim.Machines.DefOf(LargeMachines.Upright) == null ? [SmallEngine, NewEngine] : [SmallEngine, NewEngine, LargeMachines.Upright], Slows = 60, Drags = 1, Causes = [FaultCause.Running(20), FaultCause.Running(10) with { From = 200 }] });
     }
 
     /// <summary>A name for people: "steam_valve" is a steam valve.</summary>
-    public static string Title(string name) => name switch { "wrapped_steam_pipe" => "wrapped pipe", "pump" => "shaft pump", SmallEngine => "old engine", CoalStore => "coal store", NewEngine => "new engine", _ => name.Replace('_', ' ') };
+    public static string Title(string name) => name switch { "wrapped_steam_pipe" => "wrapped pipe", "pump" => "shaft pump", SmallEngine => "old engine", CoalStore => "coal store", NewEngine => "new engine", LargeMachines.Upright => "tall engine", _ => name.Replace('_', ' ') };
 }

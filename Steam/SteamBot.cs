@@ -75,7 +75,7 @@ public sealed class SteamBot(SteamBot.Plan plan)
         foreach (var (thing, fault) in game.Ails().Where(a => a.Fault.Name == SteamGame.Bearing).ToList()) game.Care(thing, fault.Name);
         // A better engine does it all with less steam.
         foreach (var old in game.Of(SteamDefs.SmallEngine).ToList())
-            if (game.Of(SteamDefs.NewEngine).Any(m => !m.Broken && m.Node!.LastCycles > 0)) Turn(game, old.Entity!, 0);
+            if (game.Modern.Any(m => !m.Broken && m.Node!.LastCycles > 0)) Turn(game, old.Entity!, 0);
         if (game.Find("pump") is { } pump && game.HolderOf(game.Sim.Machines.Of(pump)!) == null) Turn(game, pump, Math.Clamp((680 - level) * 5, 50, 1000));
         if (game.Find("cock") is { } cock) Turn(game, cock, level < 350 && pressure < 100 ? 1000 : 0);
     }
