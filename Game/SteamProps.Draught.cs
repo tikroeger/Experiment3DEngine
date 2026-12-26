@@ -29,14 +29,14 @@ public static partial class SteamProps
         stand.Add(ModelKit.Box(Iron, new(0.20f, 0.04f, 0.42f), 0.01f), new(0, -0.48f, 0));
         foreach (int s in new[] { -1, 1 }) stand.Rod(Green, new(0, -0.47f, s * 0.16f), new(0, -0.06f, s * 0.045f), 0.030f, 8);
         stand.Add(ModelKit.Box(Green, new(0.06f, 0.035f, 0.20f), 0.008f), new(0, -0.27f, 0));
-        stand.Add(ModelKit.Disc(Brass, 0.092f, 0.12f, 0.012f, 20), default, AlongX);
+        stand.Add(ModelKit.Disc(Brass, 0.135f, 0.12f, 0.012f, 20), default, AlongX);
         var gears = new ModelBuilder();
         gears.Add(ModelKit.Box(Green, new(0.30f, 0.27f, 0.30f), 0.05f), default);
         gears.Add(ModelKit.Disc(Brass, 0.10f, 0.03f, 0.008f, 20), new(0, 0.145f, 0));
         foreach (int s in new[] { -1, 1 })
         {
-            gears.Add(ModelKit.Disc(Brass, 0.095f, 0.04f, 0.008f, 20), new(s * 0.155f, 0, 0), AlongX);
-            gears.Add(ModelKit.Disc(Brass, 0.095f, 0.04f, 0.008f, 20), new(0, 0, s * 0.155f), AlongZ);
+            gears.Add(ModelKit.Disc(Brass, 0.13f, 0.04f, 0.008f, 20), new(s * 0.155f, 0, 0), AlongX);
+            gears.Add(ModelKit.Disc(Brass, 0.13f, 0.04f, 0.008f, 20), new(0, 0, s * 0.155f), AlongZ);
         }
         return (MeshOf(stand), MeshOf(gears));
     }

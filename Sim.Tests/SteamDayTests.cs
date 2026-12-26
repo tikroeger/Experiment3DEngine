@@ -277,6 +277,74 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.True(told);
     }
 
+    /// <summary>Whoever reads every card for twelve seconds has a fire until the shaft turns, and is never told to shut the damper of one that is nearly out.</summary>
+    [Theory]
+    [InlineData("steam-yard", 4)] [InlineData("steam-yard", 12)] [InlineData("steam-mill", 4)] [InlineData("steam-mill", 12)]
+    public void ASlowReaderDoesNotLoseTheFirstFire(string level, int seconds)
+    {
+        var game = new SteamGame(level);
+        var card = new AdviceCard();
+        string shown = "";
+        long since = 0;
+        while (game.Clock.Paused)
+        {
+            Assert.True(game.Sim.Tick < 60 * 120, "the shaft does not turn");
+            var advice = card.Now(game);
+            if (advice.Title != shown) (shown, since) = (advice.Title, game.Sim.Tick);
+            Assert.NotEqual("The needle is high", advice.Title);
+            Assert.True(game.CoalOn(game.Find("fire")!) > 0, $"the fire is out after {game.Sim.Tick / 60} seconds");
+            if (advice is { Do: { } act, Buys: null } && game.Sim.Tick - since >= seconds * 60) { act(); card.Done(); shown = ""; }
+            game.Step();
+        }
+    }
+
+    /// <summary>Whoever does nothing once the works run, and takes on nobody: as long as the fire is out that is what the card says, whatever else could be had or goes wrong.</summary>
+    [Theory]
+    [InlineData("steam-yard")] [InlineData("steam-mill")]
+    public void AFireThatIsOutComesBeforeEveryOffer(string level)
+    {
+        var game = new SteamGame(level);
+        while (game.Clock.Paused) { if (game.Sim.Tick % 240 == 0 && game.Advise() is { Do: { } act }) act(); game.Step(); }
+        int cold = 0;
+        while (game.Phase == SteamPhase.Day && game.Clock.TimeOfDay < 10.5 * 3600)
+        {
+            if (game.Sim.Tick % 30 == 0 && game.CoalOn(game.Find("fire")!) == 0) { cold++; Assert.Equal("Coal on the fire", game.Advise().Title); }
+            game.Step();
+        }
+        Assert.True(cold > 0);
+        game.Stoke(game.Find("fire")!);
+        Assert.NotEqual("Coal on the fire", game.Advise().Title);
+    }
+
+    /// <summary>A long card stands until it can have been read, and gives way at once to what cannot wait.</summary>
+    [Fact]
+    public void ACardStandsAsLongAsItTakesToReadIt()
+    {
+        var game = new SteamGame("steam-mill");
+        var card = new AdviceCard();
+        Advice? shown = null;
+        long since = 0;
+        int read = 0;
+        while (game.Phase == SteamPhase.Day)
+        {
+            var now = card.Now(game);
+            if (shown != null && now.Title != shown.Title)
+            {
+                bool done = shown.Holds?.Invoke() == false;
+                if (!shown.Urgent && !now.Urgent && !done && shown.Where != now.Where && shown.How.Split(' ').Length >= 28)
+                {
+                    read++;
+                    Assert.True(game.Sim.Tick - since >= AdviceCard.Reads * 60, $"\"{shown.Title}\" stood {(game.Sim.Tick - since) / 60.0:0.0} s, then came \"{now.Title}\"");
+                }
+            }
+            if (now.Title != shown?.Title) since = game.Sim.Tick;
+            shown = now;
+            if (now is { Do: { } act, Buys: null } && game.Sim.Tick - since >= 10 * 60) { act(); card.Done(); shown = null; }
+            game.Step();
+        }
+        Assert.True(read > 0);
+    }
+
     /// <summary>The yard is won on the king's day, by one of his two orders, and by nobody before; also by somebody slow, and by somebody who has said no to all the others.</summary>
     [Theory]
     [InlineData(4, true)] [InlineData(15, true)] [InlineData(4, false)]
