@@ -200,7 +200,7 @@ public static partial class SteamScenery
     {
         Vector3 west = new(2.0f, 7.4f, 2.7f), middle = new(10.6f, 7.0f, 2.7f), east = new(19.0f, 6.4f, 2.7f), corner = new(19.0f, 5.4f, 14.6f), gate = new(2.0f, 5.6f, 15.6f);
         var feast = Feast.Create(won, new Feast.Line[] { new(west, middle, 0.9f), new(middle, east, 0.9f), new(east, corner, 0.9f), new(west, gate, 1.0f) }, new(new(0, 1, 1), new(21, 9, 17)), puffs, whistles);
-        foreach (var top in new[] { west, middle, east, corner, gate }) Put(feast, FlagPole(top.Y - 1 + 0.25f), top.X, top.Z, 0, 1);
+        foreach (var top in new[] { west, middle, east, corner, gate }) feast.Pole(FlagPole(top.Y - 1 + 0.25f), new(top.X, 1, top.Z));
         return feast;
     }
 
@@ -214,7 +214,7 @@ public static partial class SteamScenery
         lines.Add(new(new(2.2f, 14.1f, 1.4f), left, 1.4f));
         lines.Add(new(new(20.8f, 14.1f, 1.4f), right, 1.4f));
         var feast = Feast.Create(won, lines, new(new(-3, 1, 0), new(30, 16, 19)), puffs, whistles);
-        foreach (var top in new[] { left, right }) Put(feast, FlagPole(top.Y - 1 + 0.25f), top.X, top.Z, 0, 1);
+        foreach (var top in new[] { left, right }) feast.Pole(FlagPole(top.Y - 1 + 0.25f), new(top.X, 1, top.Z));
         return feast;
     }
 

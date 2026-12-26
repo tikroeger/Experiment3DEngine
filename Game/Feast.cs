@@ -19,6 +19,7 @@ public sealed partial class Feast : Node3D
     private static Shader? _cloth, _paper;
     private readonly List<ShaderMaterial> _lines = new();
     private readonly List<(MultiMeshInstance3D Node, ShaderMaterial Paint, float Until)> _showers = new();
+    private readonly List<Node3D> _poles = new();
     private readonly Random _luck = new(5);
     private Func<bool> _won = null!;
     private Func<IEnumerable<Vector3>> _whistles = null!;
@@ -34,6 +35,14 @@ public sealed partial class Feast : Node3D
         var feast = new Feast { Name = "Feast", _won = won, _over = over, _puffs = puffs, _whistles = whistles, _out = won() ? 1 : 0 };
         foreach (var line in lines) feast.Hang(line);
         return feast;
+    }
+
+    /// <summary>What holds the pennants, at its place: it goes up with them, and until then nothing stands about empty.</summary>
+    public void Pole(Node3D pole, Vector3 foot)
+    {
+        pole.Position = foot;
+        _poles.Add(pole);
+        AddChild(pole);
     }
 
     /// <summary>The moment itself.</summary>
@@ -53,7 +62,7 @@ public sealed partial class Feast : Node3D
         if (_out != _shown)
         {
             _shown = _out;
-            Visible = true;
+            foreach (var pole in _poles) (pole.Visible, pole.Scale) = (_out > 0, new(1, Mathf.Clamp(_out * 3, 0.01f, 1), 1)); // up first, then the pennants
             foreach (var line in _lines) line.SetShaderParameter("furled", 1 - _out);
         }
         foreach (var (_, paint, _) in _showers) paint.SetShaderParameter("now", _time);
