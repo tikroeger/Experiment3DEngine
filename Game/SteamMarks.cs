@@ -19,6 +19,8 @@ public sealed partial class SteamMarks : Node3D
 
     /// <summary>The set on show, or null.</summary>
     public SetDef? Shown { get; set; }
+    /// <summary>The set the mouse is on in the shop: its places are shown as long as it stays there, and cannot be clicked. Only while none is chosen.</summary>
+    public SetDef? Glimpse { get; set; }
 
     public static SteamMarks Create(SteamGame game)
     {
@@ -44,15 +46,16 @@ public sealed partial class SteamMarks : Node3D
         _time += delta;
         _next.AlbedoColor = Amber with { A = 0.88f + 0.12f * Mathf.Sin((float)_time * 4) };
         _fill.AlbedoColor = Amber with { A = 0.34f + 0.12f * Mathf.Sin((float)_time * 4) };
-        var key = Shown == null ? ("", 0) : (Shown.Name, Shown.Pieces.Sum(p => _game.Missing(p).Count));
+        var set = Shown ?? Glimpse;
+        var key = set == null ? ("", 0) : (set.Name, set.Pieces.Sum(p => _game.Missing(p).Count));
         if (key == _drawn) return;
         _drawn = key;
         foreach (var child in GetChildren()) child.QueueFree();
         _bodies.Clear();
         Top = null;
-        if (Shown == null) return;
+        if (set == null) return;
         bool next = true;
-        foreach (var piece in Shown.Pieces)
+        foreach (var piece in set.Pieces)
         {
             var items = _game.Missing(piece);
             if (items.Count == 0) continue;

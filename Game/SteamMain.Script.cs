@@ -126,12 +126,15 @@ public partial class SteamMain
         await Frames(3);
     }
 
-    private async Task ClickButton(string text)
+    private async Task ClickButton(string text) => await Click(await ButtonAt(text));
+
+    /// <summary>The middle of the button with this text.</summary>
+    private async Task<Vector2> ButtonAt(string text)
     {
         await Frames(3);
         var found = GetTree().Root.FindChildren("*", "Button", owned: false).Cast<Button>().Where(b => b.Text == text && b.IsVisibleInTree()).ToList();
         if (found.Count == 0) throw new InvalidOperationException($"There is no button '{text}'");
-        await Click(found[0].GetGlobalRect().GetCenter());
+        return found[0].GetGlobalRect().GetCenter();
     }
 
     private async Task Settle()
