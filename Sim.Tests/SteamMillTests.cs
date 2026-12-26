@@ -309,6 +309,57 @@ public class SteamMillTests
         Assert.NotEqual("Oil it", game.Advise().Act);
     }
 
+    /// <summary>Whoever has bought half of a boiler upstairs goes on in peace: nobody lights a fire under it before it has a pump. It once burst every morning, and the works went under with it.</summary>
+    [Fact]
+    public void NobodyLightsAFireUnderABoilerWithoutAPump()
+    {
+        var game = Play(["engine_low", "regulators"], g => g.IsBuilt(g.Set("engine_low")) && g.Purse.Free > 150 && g.Phase == SteamPhase.Day);
+        while (game.NextOf(game.Set("boiler_mid")) is { Thing: not "steam_pump" }) { Assert.True(game.Place(game.Set("boiler_mid")).IsNone); for (int i = 0; i < 120; i++) game.Step(); }
+        var fire = game.Of("firebox").Single(f => f.Entity!.Cell.Y >= 5).Entity!;
+        Assert.Equal(SteamGame.NoPump, game.Stoke(fire));
+        int day = game.Day;
+        var bot = new SteamBot(new("mill", Floors, []));
+        while (game.Day < day + 2)
+        {
+            Assert.NotEqual(SteamPhase.Lost, game.Phase);
+            Assert.Equal(0, game.CoalOn(fire));
+            Assert.False(game.Sim.Machines.Of(game.World.Entities.At(fire.Cell + Int3.Up).First(e => e.Def.Name == "boiler"))!.Broken);
+            bot.Act(game);
+            game.Step();
+        }
+        // With the pump it is a boiler like any other.
+        while (!game.IsBuilt(game.Set("boiler_mid"))) { if (game.Phase == SteamPhase.Day) game.Place(game.Set("boiler_mid")); bot.Act(game); game.Step(); Assert.True(game.Day < day + 4); }
+        for (int i = 0; i < 60 * 90 && game.CoalOn(fire) == 0; i++) { bot.Act(game); game.Step(); }
+        Assert.True(game.CoalOn(fire) > 0);
+    }
+
+    /// <summary>A quarter of a glass, no steam to pump with and every fire low: that stood for days, with a card that said to wait. Now there is a way out, and following the card is enough.</summary>
+    [Fact]
+    public void WaitingForWaterComesToAnEnd()
+    {
+        var game = Play(["boiler", "engine_top"], g => g.IsBuilt(g.Set("boiler")) && g.IsBuilt(g.Set("engine_top")) && g.Phase == SteamPhase.Day && g.Clock.TimeOfDay is > 8 * 3600 and < 9 * 3600);
+        var pump = game.Find("pump")!;
+        for (int i = 0; game.WaterLevel > 215; i++) { Assert.True(i < 60 * 600); if (i % 60 == 0) game.SetOpening(pump, 0); game.Step(); }
+        for (int i = 0; game.Pressure >= 80; i++)
+        {
+            Assert.True(i < 60 * 600, $"{game.Pressure}");
+            if (i % 60 == 0) { game.SetOpening(pump, 0); foreach (var fire in game.Of("firebox")) game.SetOpening(fire.Entity!, 100); }
+            game.Step();
+        }
+        game.SetOpening(pump, 1000);
+        Assert.InRange(game.WaterLevel, 120, 249);
+        var hand = new AdviceBot();
+        bool told = false;
+        for (int i = 0; game.WaterLevel < 280 || game.Pressure < 180; i++) // out of the red, and steam to work with
+        {
+            Assert.True(i < 60 * 240, $"{game.WaterLevel}, {game.Pressure}: {game.Advise().Title}");
+            told |= game.Advise().Title == "The pump has no steam";
+            hand.Act(game);
+            game.Step();
+        }
+        Assert.True(told);
+    }
+
     /// <summary>Once it has been taken down there are two ways back to the same machine. The shop names it once.</summary>
     [Fact]
     public void TheShopNamesEachThingOnce()
