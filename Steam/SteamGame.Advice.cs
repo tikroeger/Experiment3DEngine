@@ -307,7 +307,7 @@ public sealed partial class SteamGame
                 gives.Def.Cell, () => { CutOff(gives, true); return Reason.None; }, Act: "Cut them off", Holds: () => on.State == RushState.On && !gives.CutOff);
         }
         // Which of the two is it? A new engine for which one fire boils too little is helped by a boiler, not by another engine.
-        bool steam = Of(SteamDefs.NewEngine).Any(Runs) && FireBoils * Fires < SteamDefs.NewDrinks;
+        bool steam = Modern.Where(Runs).Sum(Drinks) is > 0 and var drink && FireBoils * Fires < drink;
         var helps = Shop.Where(s => s.Name.Split('_')[0] is "engine" or "boiler" or "heater").OrderByDescending(s => steam && s.Name.StartsWith("boiler", StringComparison.Ordinal)).ToList();
         if (steam) title = "Too little steam for everybody";
         string why = $"They want {wants} units of power, and the works make about {makes}. " + (steam ? "The new engine could do more, but one fire boils too little for it. " : "The shaft loses speed for all of them. ");
@@ -343,6 +343,10 @@ public sealed partial class SteamGame
 
     /// <summary>Fires with a boiler on them; one that is still being built boils nothing.</summary>
     private int Fires => Of("firebox").Count(m => !m.Broken && World.Entities.At(m.Entity!.Cell + Int3.Up).Any(e => e.Def.Name == "boiler"));
+    /// <summary>Units of steam that one of them takes in a step, at good pressure.</summary>
+    private static int Drinks(Machine engine) => engine.Entity!.Def.Name == LargeMachines.Upright ? 24 : SteamDefs.NewDrinks;
+    /// <summary>The engines that make five of power out of three of steam: the new one and the tall one.</summary>
+    public IEnumerable<Machine> Modern => Of(SteamDefs.NewEngine).Concat(Of(LargeMachines.Upright));
     /// <summary>Has it turned under steam? One without pipe or shaft is no help yet, and nobody is to be signed for its sake.</summary>
     private static bool Runs(Machine engine) => engine is { Broken: false, Node.TotalCycles: > 300 };
 
@@ -353,10 +357,10 @@ public sealed partial class SteamGame
         {
             int steam = FireBoils * Fires, power = 0;
             if (Of(SteamDefs.Heater).Any(m => !m.Broken) && Of(SteamDefs.SmallEngine).Any(m => m is { Broken: false, Node.Opening: > 0 })) steam = steam * 6 / 5;
-            if (Of(SteamDefs.NewEngine).Any(Runs))
+            foreach (var engine in Modern.Where(Runs))
             {
-                int drinks = Math.Min(steam, SteamDefs.NewDrinks);
-                (steam, power) = (steam - drinks, drinks * 5 / 3);
+                int drinks = Math.Min(steam, Drinks(engine));
+                (steam, power) = (steam - drinks, power + drinks * 5 / 3);
             }
             return power + (Of(SteamDefs.SmallEngine).Any(m => !m.Broken) ? Math.Min(steam, SteamDefs.OldDrinks) : 0);
         }
@@ -370,7 +374,7 @@ public sealed partial class SteamGame
     {
         get
         {
-            int engines = Of(SteamDefs.SmallEngine).Where(m => m is { Broken: false, Node.Opening: > 0 }).Sum(_ => SteamDefs.OldDrinks) + Of(SteamDefs.NewEngine).Where(m => m.Node!.Opening > 0 && Runs(m)).Sum(_ => SteamDefs.NewDrinks * 5 / 3);
+            int engines = Of(SteamDefs.SmallEngine).Where(m => m is { Broken: false, Node.Opening: > 0 }).Sum(_ => SteamDefs.OldDrinks) + Modern.Where(m => m.Node!.Opening > 0 && Runs(m)).Sum(m => Drinks(m) * 5 / 3);
             return Math.Min(Makes, engines * Math.Clamp(Pressure - 35, 0, 185) / 185);
         }
     }
@@ -390,7 +394,7 @@ public sealed partial class SteamGame
     }
 
     /// <summary>An old engine that only drinks steam, because a new one can do it all alone.</summary>
-    private Entity? Rests() => Of(SteamDefs.NewEngine).Any(Runs) && Peak() <= SteamDefs.NewDrinks * 5 / 3
+    private Entity? Rests() => Modern.Any(Runs) && Peak() <= SteamDefs.NewDrinks * 5 / 3
         ? Of(SteamDefs.SmallEngine).FirstOrDefault(m => !m.Broken && OpeningAsked(m.Entity!) > 0)?.Entity : null;
 
     /// <summary>The first time a fault is to be heard it is taught: what to listen for, and where. Whoever has cured one is only told its name.</summary>

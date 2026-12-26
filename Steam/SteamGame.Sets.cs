@@ -26,7 +26,9 @@ public sealed partial class SteamGame
     public IReadOnlyList<BuildItem> Missing(PieceDef piece)
     {
         var def = Sim.Building.DefOf(piece.Thing)!;
-        return ItemsOf(piece).Where(i => !Sim.Building.At(i.Cell).Any(t => t.Def == def ? t.Entity == null || t.Item.Cell == i.Cell : def.Form == BuildForm.Pipe && t.Def.Form == BuildForm.Pipe && Root(t.Def) == Root(def))).ToList();
+        return ItemsOf(piece).Where(i => !Sim.Building.At(Own(i)).Any(t => t.Def == def ? t.Entity == null || t.Item.Cell == i.Cell : def.Form == BuildForm.Pipe && t.Def.Form == BuildForm.Pipe && Root(t.Def) == Root(def))).ToList();
+        // The lowest corner of a machine with a shape of its own may be empty.
+        Int3 Own(BuildItem i) => World.EntityDefs.TryGet(def.Thing, out var type) && type.Shape is { } shape ? i.Cell + Turning.Cell(shape[0], type.Size, i.Rotation) : i.Cell;
         ushort Root(BuildDef d) => Sim.Networks.Catalog.RootOf(Sim.Networks.Catalog.KindId(d.Thing));
     }
 
@@ -46,7 +48,7 @@ public sealed partial class SteamGame
     {
         get
         {
-            bool rests = Of(SteamDefs.NewEngine).Any(m => !m.Broken) && Of(SteamDefs.SmallEngine).All(m => OpeningAsked(m.Entity!) == 0);
+            bool rests = Modern.Any(m => !m.Broken) && Of(SteamDefs.SmallEngine).All(m => OpeningAsked(m.Entity!) == 0);
             return Sets.Where(s => IsOpen(s) && !IsBuilt(s) && !(rests && s.Pieces.Any(p => p.Thing == SteamDefs.Heater)));
         }
     }

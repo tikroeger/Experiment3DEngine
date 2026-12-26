@@ -174,7 +174,7 @@ public partial class SteamMain : Node3D
         _stage.AddChild(_blasts = BlastView.Create(_sim, _camera));
         _sounds = SoundStage.AddTo(_stage, _camera);
         _voices = new PlantVoices(_sim, (voice, machine, at) => _sounds.Add(voice, machine, new Vector3(at.X + 0.5f, at.Y + 0.5f, at.Z + 0.5f)), _sounds.Hall.Remove) { Drawn = _machines.TurnOf };
-        _voices.VoiceOf[SteamDefs.SmallEngine] = _voices.VoiceOf[SteamDefs.NewEngine] = "steam_engine";
+        _voices.VoiceOf[LargeMachines.Upright] = _voices.VoiceOf[SteamDefs.SmallEngine] = _voices.VoiceOf[SteamDefs.NewEngine] = "steam_engine";
         _floors = new MillFloors(game, (voice, source, at) => _sounds.Add(voice, source, new Vector3(at.X, at.Y, at.Z)));
         _stage.AddChild(FlightView.Create(_sim, _things));
         _stage.AddChild(FireView.Create(_sim, view));
@@ -492,7 +492,7 @@ public partial class SteamMain : Node3D
                 _machineTags.Add(UnderPanel(name, lines: 2) ? name with { At = feet + Vector3.Down * 0.2f } : name);
             }
             var turns = new HashSet<int>(); // engines on one shaft turn alike: the number is written once
-            foreach (string name in new[] { SteamDefs.NewEngine, SteamDefs.SmallEngine })
+            foreach (string name in new[] { LargeMachines.Upright, SteamDefs.NewEngine, SteamDefs.SmallEngine })
                 foreach (var engine in _game.Of(name))
                     if (!engine.Broken && engine.Node != null && (turns.Add(_sim.Networks.Reading(engine.Node, 1)) || IsNear(Middle(engine.Entity!)))) _machineTags.Add(new(Middle(engine.Entity!) + Vector3.Up * 1.1f, $"{SteamDefs.Title(name)}: {_sim.Networks.Reading(engine.Node, 1)} turns", Ui.Colours.Text, 1));
             foreach (var c in _game.Customers)

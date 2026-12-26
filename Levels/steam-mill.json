@@ -88,6 +88,27 @@
       "extra": 13,
       "pays": 3,
       "why": "the exhibition opens tomorrow, and our stand is empty. More than double from 14:00 to 17:00, for three times the pay?"
+    },
+    {
+      "day": 6,
+      "customer": "finishing",
+      "asks": "06:05",
+      "from": "14:00",
+      "to": "16:30",
+      "extra": 13,
+      "pays": 3,
+      "why": "the exhibition has sold our stand empty, and Paris wants the same again. More than double from 14:00 to 16:30, for three times the pay?",
+      "eve": "The exhibition was a triumph, and tomorrow Paris orders."
+    },
+    {
+      "day": 6,
+      "customer": "weaving",
+      "asks": "06:20",
+      "from": "14:30",
+      "to": "16:30",
+      "extra": 9,
+      "pays": 3,
+      "why": "no cloth, no Paris: the looms have to keep up with the finishers. More than double from 14:30 to 16:30, for three times the pay?"
     }
   ],
   "refund": 50,
@@ -326,7 +347,9 @@
         "engine_mid",
         "engine_top",
         "boiler",
-        "store"
+        "store",
+        "tall",
+        "tall_up"
       ],
       "pieces": [
         {
@@ -424,7 +447,9 @@
       "about": "Coal by the wagon costs half, from tonight's bill on: 8 crowns a day with one fire, 16 with two. Good for the purse in the long run, not for a quick first good day.",
       "instead": [
         "boiler",
-        "engine_low"
+        "engine_low",
+        "tall",
+        "tall_up"
       ],
       "pieces": [
         {
@@ -433,6 +458,141 @@
         }
       ],
       "place": " But it takes the free place in the cellar: a second boiler then has to go upstairs, for 85 crowns instead of 46, and needs Emil to feed it."
+    },
+    {
+      "name": "tall",
+      "title": "Tall engine, third boiler",
+      "called": "a tall engine with a third boiler",
+      "about": "Taller than a floor: it stands in the cellar and is oiled from the engine floor. With a fire of its own it works beside the other engines, and the house makes half as much again. It takes the free place in the cellar.",
+      "needs": [
+        "boiler_mid"
+      ],
+      "instead": [
+        "engine_low",
+        "store"
+      ],
+      "pieces": [
+        {
+          "thing": "upright_engine",
+          "at": "4,1,10",
+          "name": "engine_3"
+        },
+        {
+          "thing": "steam_pipe",
+          "at": "7,2,11 7,4,11 7,4,12 12,4,12"
+        },
+        {
+          "thing": "shaft",
+          "at": "5,6,10 5,11,10 5,11,3"
+        },
+        {
+          "thing": "firebox",
+          "at": "8,1,12",
+          "turn": 2,
+          "name": "fire_3"
+        },
+        {
+          "thing": "boiler",
+          "at": "8,2,12"
+        },
+        {
+          "thing": "ash_pan",
+          "at": "9,1,14"
+        },
+        {
+          "thing": "safety_valve",
+          "at": "8,3,13"
+        },
+        {
+          "thing": "regulator",
+          "at": "18,1,10",
+          "gauge": "boiler",
+          "sets": "fire_3",
+          "target": 300,
+          "band": 60
+        }
+      ]
+    },
+    {
+      "name": "tall_up",
+      "title": "Tall engine, third boiler",
+      "called": "a tall engine with a third boiler",
+      "about": "Taller than a floor: it stands in the cellar and is oiled from the engine floor. With a fire of its own it works beside the other engines, and the house makes half as much again. It takes the free place in the cellar, and its boiler goes up to the engine floor.",
+      "needs": [
+        "boiler"
+      ],
+      "instead": [
+        "engine_low",
+        "store"
+      ],
+      "pieces": [
+        {
+          "thing": "upright_engine",
+          "at": "4,1,10",
+          "name": "engine_3"
+        },
+        {
+          "thing": "steam_pipe",
+          "at": "7,2,11 7,4,11 7,4,12 12,4,12"
+        },
+        {
+          "thing": "shaft",
+          "at": "5,6,10 5,11,10 5,11,3"
+        },
+        {
+          "thing": "firebox",
+          "at": "5,5,7",
+          "turn": 2,
+          "name": "fire_3"
+        },
+        {
+          "thing": "boiler",
+          "at": "5,6,7",
+          "water": 900
+        },
+        {
+          "thing": "safety_valve",
+          "at": "5,7,8"
+        },
+        {
+          "thing": "ash_pan",
+          "at": "6,5,9"
+        },
+        {
+          "thing": "steam_pipe",
+          "at": "8,6,7 8,7,7 12,7,7"
+        },
+        {
+          "thing": "steam_valve",
+          "at": "7,6,7",
+          "name": "main_2"
+        },
+        {
+          "thing": "water_pipe",
+          "at": "10,6,5 9,6,5 9,6,8 8,6,8"
+        },
+        {
+          "thing": "steam_pump",
+          "at": "7,6,8",
+          "turn": 2,
+          "name": "pump_2",
+          "open": 500
+        },
+        {
+          "thing": "water_glass",
+          "at": "4,6,8",
+          "turn": 1,
+          "name": "glass_2"
+        },
+        {
+          "thing": "regulator",
+          "at": "4,5,8",
+          "gauge": "glass_2",
+          "sets": "pump_2",
+          "target": 600,
+          "band": 100
+        }
+      ]
     }
   ],
   "catalogue": [
@@ -444,6 +604,13 @@
           "cost": 62,
           "after": {
             "carding": 200
+          }
+        },
+        {
+          "name": "upright_engine",
+          "cost": 95,
+          "after": {
+            "finishing": 60
           }
         },
         {
