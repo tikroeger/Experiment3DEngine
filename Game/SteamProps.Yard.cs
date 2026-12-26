@@ -260,45 +260,59 @@ public static partial class SteamProps
 
     /// <summary>
     /// A small worn engine on the two cells by one that the engine of the sandbox has. There is room for a short stroke only, so its cylinder stands
-    /// upright over the shaft, as such engines did in workshops.
+    /// upright on four legs over the shaft, as such engines did in workshops. The wheel is 1.52 m high and dips into a pit a quarter of a metre deep.
     /// </summary>
     public static SteamModel OldEngine()
     {
-        const float throwOf = 0.12f, rod = 0.42f, wheel = 0.46f, x = -0.42f, foot = 0.5f, head = 1.22f;
+        const float throwOf = 0.12f, rod = 0.42f, wheel = 0.76f, wheelX = 0.40f, wide = 0.20f, x = -0.42f, foot = 0.5f, head = 1.22f;
         var model = new SteamModel { Name = "OldEngine" };
         model.With(Part("Body", b =>
         {
-            Steps(b, Stone, default, new(1.94f, 0.14f, 0.92f), 2, 0.03f);
+            // Two blocks of stone, and between them the pit in which the wheel runs: it is higher than the shaft stands over the ground.
+            Steps(b, Stone, new(-0.36f, 0, 0), new(1.22f, 0.14f, 0.96f), 2, 0.03f);
+            Steps(b, Stone, new(0.77f, 0, 0), new(0.42f, 0.14f, 0.96f), 2, 0.03f);
+            b.Add(ModelKit.Box(b.Paint(new(0.006f, 0.005f, 0.005f), 1), new(wide + 0.06f, 0.012f, 1.22f), 0.004f), new(wheelX, 0.010f, 0));
             foreach (int s in new[] { -1, 1 })
             {
-                // Two legs that lean together under the cylinder.
-                b.Add(ModelKit.Box(Rust, new(0.12f, 0.98f, 0.08f), 0.02f), new(x, 0.60f, s * 0.24f), new(s * -9, 0, 0));
+                b.Add(ModelKit.Box(Brass, new(0.022f, 0.05f, 1.26f), 0.008f), new(wheelX + s * (wide / 2 + 0.035f), 0.025f, 0));
+                b.Add(ModelKit.Box(Brass, new(wide + 0.09f, 0.05f, 0.022f), 0.008f), new(wheelX, 0.025f, s * 0.62f));
+            }
+            foreach (int s in new[] { -1, 1 })
+            {
+                // Four stout legs that lean together under the cylinder, with a heavy plate on them.
+                foreach (int e in new[] { -1, 1 })
+                {
+                    b.Add(ModelKit.Box(Green, new(0.11f, 0.94f, 0.12f), 0.02f), new(x + e * 0.20f, 0.60f, s * 0.31f), new(s * -7, 0, 0));
+                    b.Add(ModelKit.Box(Brass, new(0.15f, 0.05f, 0.17f), 0.012f), new(x + e * 0.20f, 0.17f, s * 0.36f));
+                }
+                b.Add(ModelKit.Box(Green, new(0.36f, 0.07f, 0.06f), 0.012f), new(x, 0.52f, s * 0.325f));
                 b.Add(ModelKit.Box(Steel, new(0.09f, 0.40f, 0.025f), 0.006f), new(x, 0.88f, s * 0.085f));
             }
-            foreach (float bx in new[] { x - 0.20f, x + 0.20f, 0.86f })
+            foreach (float bx in new[] { x - 0.20f, x + 0.20f, 0.78f })
             {
-                b.Add(ModelKit.Box(Rust, new(0.11f, 0.42f, 0.24f), 0.02f, taper: 0.7f), new(bx, 0.33f, 0));
+                b.Add(ModelKit.Box(Green, new(0.13f, 0.42f, 0.28f), 0.02f, taper: 0.7f), new(bx, 0.33f, 0));
                 b.Add(ModelKit.Disc(Brass, 0.085f, 0.12f, 0.01f, 18), new(bx, foot, 0), AlongX);
                 Oiler(b, new(bx, foot + 0.11f, 0));
             }
-            Turned(b, Rust, new(x, head - 0.14f, 0), default, 32, (0.24f, 0), (0.24f, 0.05f), (0.17f, 0.06f));
-            b.Add(ModelKit.Box(Rust, new(0.14f, 0.28f, 0.22f), 0.015f), new(x - 0.25f, head + 0.09f, 0));
+            b.Add(ModelKit.Box(Green, new(0.62f, 0.09f, 0.74f), 0.02f), new(x, head - 0.17f, 0));
+            b.Add(ModelKit.Box(Brass, new(0.635f, 0.018f, 0.755f), 0.006f), new(x, head - 0.17f, 0));
+            b.Add(ModelKit.Box(Green, new(0.14f, 0.28f, 0.26f), 0.015f), new(x - 0.32f, head + 0.09f, 0));
             Turned(b, Brass, new(x, head - 0.19f, 0), default, 16, (0.04f, 0), (0.055f, 0.01f), (0.055f, 0.05f));
             Pipe(b, Copper, 0.050f, new(-0.5f, head + 0.06f, -0.12f), new(-0.5f, head + 0.06f, -0.32f), new(-0.5f, 1.92f, -0.32f)); // the exhaust
-            Pipe(b, Copper, 0.045f, new(x - 0.27f, head, 0.08f), new(x - 0.46f, head, 0.08f), new(x - 0.46f, 0.5f, 0.08f), new(-1f, 0.5f, 0.08f));
+            Pipe(b, Copper, 0.045f, new(x - 0.34f, head, 0.08f), new(x - 0.46f, head, 0.08f), new(x - 0.46f, 0.5f, 0.08f), new(-1f, 0.5f, 0.08f));
         }));
         model.With(Part("Cylinder", b =>
         {
-            Turned(b, Wood, new(x, head - 0.08f, 0), default, 32, (0.19f, 0), (0.19f, 0.34f));
-            foreach (float dy in new[] { 0f, 0.15f, 0.30f }) b.Add(Hoop(Brass, 0.198f, 0.15f, 0.03f, 32), new(x, head - 0.06f + dy, 0));
-            Turned(b, Steel, new(x, head + 0.26f, 0), default, 32, (0.23f, 0), (0.23f, 0.05f), (0.15f, 0.07f), (0.05f, 0.11f), (0, 0.11f));
-            Studs(b, Brass, new(x, head + 0.32f, 0), Vector3.Up, 0.195f, 10, 0.014f);
+            Turned(b, Wood, new(x, head - 0.08f, 0), default, 32, (0.26f, 0), (0.26f, 0.34f));
+            foreach (float dy in new[] { 0f, 0.15f, 0.30f }) b.Add(Hoop(Brass, 0.270f, 0.22f, 0.034f, 36), new(x, head - 0.06f + dy, 0));
+            Turned(b, Steel, new(x, head + 0.26f, 0), default, 32, (0.31f, 0), (0.31f, 0.05f), (0.20f, 0.08f), (0.06f, 0.12f), (0, 0.12f));
+            Studs(b, Brass, new(x, head + 0.32f, 0), Vector3.Up, 0.265f, 12, 0.017f);
         }), (n, s, _) => n.Position = new(0, 0.6f * s.Tremble, 0));
         model.With(Part("Wheel", b =>
         {
-            Flywheel(b, 0.38f, wheel, 0.14f, 6);
-            b.Rod(Steel, new(x - 0.28f, 0, 0), new(x - 0.07f, 0, 0), 0.045f, 14);
-            b.Rod(Steel, new(x + 0.07f, 0, 0), new(1f, 0, 0), 0.045f, 14);
+            Flywheel(b, wheelX, wheel, wide, 6);
+            b.Rod(Steel, new(x - 0.28f, 0, 0), new(x - 0.07f, 0, 0), 0.055f, 16);
+            b.Rod(Steel, new(x + 0.07f, 0, 0), new(1f, 0, 0), 0.055f, 16);
             foreach (int s in new[] { -1, 1 }) b.Add(ModelKit.Box(Steel, new(0.045f, 0.11f, 0.26f), 0.015f), new(x + s * 0.07f, 0, throwOf / 2));
             b.Rod(Steel, new(x - 0.08f, 0, throwOf), new(x + 0.08f, 0, throwOf), 0.035f, 12);
         }, new(0, foot, 0)), (n, s, _) => n.Rotation = new(s.Turn, 0, 0));
@@ -317,7 +331,7 @@ public static partial class SteamProps
             b.Add(ModelKit.Box(Brass, new(0.11f, 0.09f, 0.14f), 0.012f), default);
             b.Rod(Steel, default, new(0, 0.30f, 0), 0.020f, 10);
         }), (n, s, _) => n.Position = new(x, foot + Crank(s.Turn + Mathf.Pi / 2, throwOf, rod).Reach + 0.012f * s.Knock * Jerk(s.Turn), 0));
-        WorkLamp(model, new(0.88f, 0.14f, -0.36f), new(0.42f, 2.10f, 0.05f), 1.0f, 2.4f, 4.6f);
+        WorkLamp(model, new(0.90f, 0.14f, -0.38f), new(0.42f, 2.10f, 0.05f), 1.0f, 2.4f, 4.6f);
         return model.Gland(new(x, head - 0.16f, 0.05f)).Bearing(new(x + 0.20f, foot, 0), 0.085f, 0.12f).Chuffs(new(-0.5f, 1.98f, -0.32f));
     }
 
