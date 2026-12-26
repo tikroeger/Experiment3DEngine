@@ -61,7 +61,8 @@ public sealed partial class TagLayer : Control
             float wide = font.GetStringSize(tag.Text, fontSize: size).X;
             var box = new Rect2((camera.UnprojectPosition(tag.At) - new Vector2(wide / 2 + 7, 22)).Round(), new Vector2(wide + 14, 21));
             if (!room.Intersects(box) || box.Position.X < Left) continue;
-            if (Framed != null && IsPlain(tag) && clear.Intersects(box)) continue;
+            // Nor is its name told a second time right under the first.
+            if (Framed is { } shown && IsPlain(tag) && (clear.Intersects(box) || tag.Text.StartsWith(shown.Name) && clear.Grow(60).Intersects(box))) continue;
             // One above the other where they would cover each other.
             for (int n = 0; n < 6; n++)
                 if (taken.FindIndex(t => t.Intersects(box)) is >= 0 and var i) box.Position = new(box.Position.X, taken[i].Position.Y - 22);

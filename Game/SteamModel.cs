@@ -170,11 +170,11 @@ public sealed partial class SteamModel : Node3D
         var light = new OmniLight3D { LightColor = new(1f, 0.24f, 0.06f), OmniRange = 1.5f + 5 * radius, LightSpecular = 0.3f };
         ring.AddChild(light);
         // Dark and dense right over the brass, where it hangs, and greyer and wider as it climbs over the machine: in one light blue it was taken for a gleam or for mist.
-        _joints.Add(new("dry_bearing", at + Vector3.Up * 1.5f * radius, new(0.050f, 0.044f, 0.046f), 0.24f + radius, 0.45f, 1.5f, 0.045f));
-        _joints.Add(new("dry_bearing", at + Vector3.Up * radius, new(0.17f, 0.165f, 0.175f), 0.40f + radius, 1.5f, 2.8f, 0.055f));
+        _joints.Add(new("dry_bearing", at + Vector3.Up * 1.5f * radius, new(0.050f, 0.044f, 0.046f), 0.30f + radius, 0.55f, 1.6f, 0.045f));
+        _joints.Add(new("dry_bearing", at + Vector3.Up * radius, new(0.13f, 0.125f, 0.135f), 0.46f + radius, 1.6f, 2.8f, 0.055f));
         return With(ring, (n, s, t) =>
         {
-            float hot = Mathf.Clamp((s.Seen("dry_bearing") - 0.15f) / 0.60f, 0, 1);
+            float hot = Mathf.Clamp((s.Seen("dry_bearing") - 0.05f) / 0.55f, 0, 1);
             n.Visible = hot > 0;
             paint.EmissionEnergyMultiplier = 3.5f * hot * Flicker(t);
             light.LightEnergy = 3.2f * hot * Flicker(t);
@@ -318,6 +318,7 @@ public sealed partial class SteamModel : Node3D
         {
             float seen = signs.Seen(j.Fault);
             if (seen <= 0 || _time < j.Next) continue;
+            if (j.Fault == "dry_bearing") seen = Mathf.Sqrt(seen); // by the time the ear has it and the card speaks of it, one sees where it is
             j.Next = _time + j.Every * (2.2f - 1.2f * seen);
             puffs.Add(GlobalTransform * j.At, new Color(j.Tone, 0.20f + 0.60f * seen), j.Radius * (0.6f + 1.4f * seen), j.Rise * (0.4f + 1.4f * seen), j.Seconds * (0.7f + 0.5f * seen));
         }
