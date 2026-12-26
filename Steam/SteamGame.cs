@@ -19,7 +19,11 @@ public enum SteamPhase
 /// <param name="Bad">Trouble, not success.</param>
 /// <param name="Great">The great order of the level has been kept: the moment it is won.</param>
 /// <param name="Calls">Somebody waits for the player: an offer, a question, a sound that should not be there.</param>
-public sealed record SteamNews(string Text, Int3? Where = null, bool Bad = false, bool Calls = false, bool Great = false);
+public sealed record SteamNews(string Text, Int3? Where = null, bool Bad = false, bool Calls = false, bool Great = false)
+{
+    /// <summary>It is a blow of iron, and is to be heard as one.</summary>
+    public bool Knocks { get; init; }
+}
 
 /// <summary>
 /// A works that lives by what it delivers: customers pay for steam and power by amount and only if it is good enough, good service brings offers of more,

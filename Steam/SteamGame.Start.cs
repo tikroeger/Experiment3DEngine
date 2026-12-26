@@ -15,7 +15,7 @@ public sealed partial class SteamGame
     /// <summary>Hundredths of a bar in its pipe, from which on there is steam enough to warm it, or to throw the water about.</summary>
     private const int SteamThere = 50;
     /// <summary>So dry is its bearing after the blow, in thousandths: it chirps, and wants oil.</summary>
-    private const int Shaken = 450;
+    private const int Shaken = 300;
 
     /// <summary>Seconds for which it still has to be warmed; 0 for whatever is warm, or never had to be.</summary>
     public static int ColdFor(Entity engine) => (int)engine.Get(StillCold).AsNumber;
@@ -49,7 +49,9 @@ public sealed partial class SteamGame
                 node.Opening = 0;
                 e.Set(StillCold, WarmsFor);
                 Sim.Machines.Faults.Set(e, Bearing, Math.Max(Shaken, Sim.Machines.Faults.Value(e, Bearing)));
-                Record("A blow like a hammer! Water stood in the cold cylinder of the tall engine. The throttle is shut again, and the bearing wants oil.", e.Cell, true);
+                const string blow = "A blow like a hammer! Water stood in the cold cylinder of the tall engine. The throttle is shut again, and the bearing wants oil.";
+                if (_notes.Count < MostNotes) _notes.Add($"{Clock.TimeText}  {blow}");
+                News?.Invoke(new(blow, e.Cell, Bad: true) { Knocks = true });
             }
             else
             {
