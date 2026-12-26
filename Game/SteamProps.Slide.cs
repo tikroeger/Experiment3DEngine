@@ -14,8 +14,9 @@ public static partial class SteamProps
         var model = new SteamModel { Name = "SlideEngine" };
         var inner = Slide();
         inner.RotationDegrees = new(0, -90, 0);
-        WorkLamp(model, new(1.40f, 0.10f, -0.36f), new(0.85f, 2.20f, -0.05f), 1.1f, 2.4f, 5.0f);
-        return model.Also(inner);
+        // At the end with the cylinder, away from what the shaft drives, so that no pole stands before another engine; and in the middle, as the engine is seen from either side.
+        WorkLamp(model, new(-1.36f, 0.10f, 0.42f), new(-0.42f, 2.20f, 0.05f), 0, 2.4f, 5.0f);
+        return model.Also(inner).Chuffs(new(-1f, 2.10f, 0));
     }
 
     private static SteamModel Slide()
@@ -52,7 +53,9 @@ public static partial class SteamProps
             b.Rod(Brass, new(0, axis, 1.50f), new(0, axis, 1.47f), 0.185f, 24);
             Pipe(b, Copper, 0.06f, new(0.05f, axis, 1.45f), new(gear + 0.02f, axis, 1.40f), new(gear + 0.02f, axis, 1.24f));
             b.Rod(Copper, new(0, axis + 0.10f, 1f), new(0, 2f, 1f), 0.10f, 20);
-            foreach (float y in new[] { 0.76f, 1.38f, 1.96f }) b.Rod(Brass, new(0, y, 1f), new(0, y + 0.04f, 1f), y > 1.9f ? 0.18f : 0.125f, 24);
+            foreach (float y in new[] { 0.76f, 1.38f }) b.Rod(Brass, new(0, y, 1f), new(0, y + 0.04f, 1f), 0.125f, 24);
+            Turned(b, Brass, new(0, 1.90f, 1f), default, 24, (0.105f, 0), (0.12f, 0.05f), (0.165f, 0.13f), (0.165f, 0.15f), (0.13f, 0.15f)); // an open mouth, not a lid
+            b.Add(ModelKit.Disc(b.Paint(new(0.006f, 0.005f, 0.005f), 1), 0.132f, 0.01f, 0.002f, 24), new(0, 2.046f, 1f));
             // The chest with its lid, studs and stop valve.
             b.Add(ModelKit.Box(Green, new(0.15f, 0.27f, 0.36f), 0.02f), new(gear + 0.03f, axis, middle));
             b.Add(ModelKit.Box(Steel, new(0.03f, 0.23f, 0.32f), 0.01f), new(gear + 0.115f, axis, middle));

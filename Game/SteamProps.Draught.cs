@@ -41,6 +41,21 @@ public static partial class SteamProps
         return (MeshOf(stand), MeshOf(gears));
     }
 
+    /// <summary>A post beside an overhead pipe along X, which hangs in a strap from its arm. The origin is on the floor under the pipe, the post stands at +Z.</summary>
+    /// <param name="high">From the floor to the middle of the pipe.</param>
+    public static Node3D PipePost(float high, float beside)
+    {
+        const float over = 0.34f;
+        var b = new ModelBuilder();
+        Turned(b, Iron, new(0, 0, beside), default, 20, (0.14f, 0), (0.14f, 0.03f), (0.075f, 0.07f), (0.045f, 0.22f), (0.036f, high + over + 0.06f), (0, high + over + 0.10f));
+        foreach (float y in new[] { 0.24f, high - 0.45f }) b.Add(ModelKit.Disc(Brass, 0.056f, 0.035f, 0.008f, 18), new(0, y, beside));
+        b.Rod(Iron, new(0, high + over, beside), new(0, high + over, -0.10f), 0.028f, 10);
+        b.Rod(Iron, new(0, high - 0.40f, beside), new(0, high + over - 0.02f, beside * 0.36f), 0.018f, 8);
+        b.Rod(Iron, new(0, high + over, 0), new(0, high + 0.12f, 0), 0.018f, 8);
+        b.Add(ModelKit.Disc(Iron, 0.152f, 0.07f, 0.008f, 24), new(0, high, 0), AlongX);
+        return b.Build("PipePost");
+    }
+
     private static Mesh MeshOf(ModelBuilder b)
     {
         var node = b.Build("Piece");
