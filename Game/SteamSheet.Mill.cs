@@ -14,7 +14,18 @@ public sealed partial class SteamSheet
         _stage!.AddChild(Daylight.Create(_look, () => (long)(hour * 3600)));
         // How the floors of the mill are served, for pictures `--served=1/0.7/0.3/0`.
         float[] served = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--served="))?[9..].Split('/').Select(a => a.ToFloat()).ToArray() ?? Array.Empty<float>();
+        // `--rush`: after three seconds the shaft slows down from 299 turns to 195, and later it comes back; `--rush=4` as at four times the speed. To be filmed.
+        float hurry = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--rush")) is { } rush ? Mathf.Max(1, rush.TrimPrefix("--rush").TrimPrefix("=").ToFloat()) : 0;
         float turns = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--turns="))?[8..].ToFloat() ?? 230; // what the great dial shows
+        if (hurry > 0)
+        {
+            turns = 299;
+            var slower = CreateTween();
+            slower.TweenInterval(3);
+            slower.TweenMethod(Callable.From<float>(v => turns = v), 299f, 195f, 8 / hurry);
+            slower.TweenInterval(4);
+            slower.TweenMethod(Callable.From<float>(v => turns = v), 195f, 299f, 6 / hurry);
+        }
         bool breaks = OS.GetCmdlineUserArgs().Contains("--broke");
         var table = MaterialTable.CreateDefault();
         SteamHall.AddMaterials(table);
