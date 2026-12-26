@@ -552,9 +552,12 @@ public sealed partial class SteamHud : Control
         private double _since, _longSince;
         private int _trend, _creeps;
         private float _early;
+        private bool _looked;
 
         public override void _Process(double delta)
         {
+            // A game that is loaded has its pressure already: that is no news.
+            if (!_looked) (_looked, _pressure, _before, _early) = (true, Game.Pressure, Game.Pressure, Game.Pressure);
             _pressure = Mathf.Lerp(_pressure, Game.Pressure, 1 - Mathf.Exp(-6 * (float)delta));
             // The glass has not been read before the first step, and it does not fill up when it is.
             _level = _level <= 0 ? Game.WaterLevel : Mathf.Lerp(_level, Game.WaterLevel, 1 - Mathf.Exp(-6 * (float)delta));
@@ -679,6 +682,8 @@ public sealed partial class SteamHud : Control
     public void CloseSheet() => _sheet.Close();
     /// <summary>Away from the sheet without choosing anything of it: closes it, unless it has a way of its own to go back.</summary>
     public void StepBack() => (_stepBack ?? CloseSheet)();
+    /// <summary>The sheet has a way of its own to go back, so that it is not simply closed.</summary>
+    public bool LeadsAway => _stepBack != null;
     /// <summary>What the first button of the sheet does.</summary>
     public void Answer() => _answer?.Invoke();
 
