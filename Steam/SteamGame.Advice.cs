@@ -225,7 +225,7 @@ public sealed partial class SteamGame
         if (Sets.FirstOrDefault(s => IsOpen(s) && IsBegun(s)) is { } begun)
             return Purse.Free >= CostOf(NextOf(begun)!)
                 ? new($"{begun.Title}: go on building", $"Next is the {SteamDefs.Title(NextOf(begun)!.Thing)}, chalked on the ground.{Drags(NextOf(begun)!)}", NextOf(begun)!.Corners[0], () => Place(begun), Act: "Show the place", Buys: begun, Holds: () => !IsBuilt(begun))
-                : new($"{begun.Title}: save up", $"The next piece costs {CostOf(NextOf(begun)!)} crowns.", NextOf(begun)!.Corners[0]);
+                : new($"{begun.Title}: save up", $"The next piece costs {CrownsOf(CostOf(NextOf(begun)!))}{(Purse.Cents < 0 ? $", and you owe {CrownsOf((int)((99 - Purse.Cents) / 100))}: first that has to be earned" : "")}.", NextOf(begun)!.Corners[0]);
         if (_customers.FirstOrDefault(c => ComingUp(c) != null) is { } turns && ComingUp(turns) is var (runs, needs))
             return new("The engine comes up to speed", $"{runs} turns a minute, and the {turns.Def.Title.ToLowerInvariant()} wants {needs}. The wheel is heavy: give it half a minute, and good pressure.", turns.Def.Cell);
         // Before the needle and those who go short: an engine that drinks and does not help is often the reason why it is low.
@@ -310,8 +310,9 @@ public sealed partial class SteamGame
         for (long t = Clock.TimeOfDay; t < c.Def.Hours[^1].To; t += ClockRate)
             if (c.Def.OpenAt(t) && --left <= 0)
             {
-                var brings = waits.Where(w => w.Lacks[0].Key == whom && w.Lacks[0].Value == enough).Select(w => KindOf(w.Set) switch { "boiler" => "a second boiler", "engine" => "a new engine", "store" => "a coal store", _ => w.Set.Said }).Distinct();
-                return $"From about {ScenarioTime((t + 899) / 900 * 900)} on there will be {Words(brings).Replace(" or ", " and ")} to buy, if the {c.Def.Title.ToLowerInvariant()} is served well until then. The purse has {Purse.Free} crowns.";
+                var brings = waits.Where(w => w.Lacks[0].Key == whom && w.Lacks[0].Value == enough).Select(w => (Said: KindOf(w.Set) switch { "boiler" => "a second boiler", "engine" => "a new engine", "store" => "a coal store", _ => w.Set.Said }, Cost: CostOf(w.Set)))
+                    .GroupBy(b => b.Said).Select(b => $"{b.Key} ({(b.Min(x => x.Cost) < b.Max(x => x.Cost) ? "from " : "")}{b.Min(x => x.Cost)})").ToList();
+                return $"From about {ScenarioTime((t + 899) / 900 * 900)} on there will be {Words(brings).Replace(" or ", " and ")} to buy, if the {c.Def.Title.ToLowerInvariant()} is served well until then. The purse has {CrownsOf((int)Purse.Free)}.";
             }
         return "";
     }
@@ -428,10 +429,28 @@ public sealed partial class SteamGame
     {
         int all = PeakWith(wish), carried = Carries(wish);
         var (rush, usual) = Brings(wish);
-        return $"{wish.Def.From} to {wish.Def.To}: {wish.Def.Extra} units more, for about {rush:0} crowns instead of {usual:0}, if nine tenths of it come.\nAll together want {all} then, and the works make {CouldMake}: "
-            + (all > CouldMake ? carried == 0 ? $"somebody has to do without{(Shop.Any(GivesPower) ? ", or you buy something first" : "")}." : carried >= (wish.Def.EndsAt - wish.Def.BeginsAt) / 60 ? "full boilers carry the rest."
-                : $"full boilers carry that for about {Span(carried)}, then somebody has to do without." : all * 10 > CouldMake * 9 ? "only just, with a fast shaft and no dry bearing." : "that can be done.");
+        return $"{wish.Def.From} to {wish.Def.To}: {wish.Def.Extra} units more, for about {rush:0} crowns instead of {usual:0}, if nine tenths of the power arrive.\nAll together want {all} then, and the works make {CouldMake}: "
+            + (all > CouldMake ? carried == 0 ? $"somebody has to do without{(OrBuy(wish, all) is { Length: > 0 } buy ? buy : Shop.Any(GivesPower) ? ", or you buy something first" : "")}." : carried >= (wish.Def.EndsAt - wish.Def.BeginsAt) / 60 ? "full boilers carry the rest."
+                : $"full boilers carry that for about {Span(carried)}, then somebody has to do without{OrBuy(wish, all)}." : all * 10 > CouldMake * 9 ? "only just, with a fast shaft and no dry bearing." : "that can be done.")
+            + SameHours(wish);
     }
+
+    /// <summary>What would change it, if there is still an hour for it to be built and to get warm: by name, if the purse can pay for it.</summary>
+    private string OrBuy(Wish wish, int all)
+    {
+        var enough = Shop.Where(s => GivesPower(s) && CostOf(s) <= Purse.Free && WouldMake(s) >= all).MinBy(CostOf);
+        return enough != null && Clock.TimeOfDay < wish.Def.BeginsAt - 3600 ? $"; or you buy {enough.Said} at once, for {CrownsOf(CostOf(enough))}: that would be enough" : "";
+    }
+
+    /// <summary>Two promises for the same hours are more than two promises: said by name, for the numbers alone do not tell it.</summary>
+    private string SameHours(Wish wish)
+    {
+        var others = _wishes.Where(w => w != wish && w.State is RushState.Agreed or RushState.On && w.Def.BeginsAt < wish.Def.EndsAt && w.Def.EndsAt > wish.Def.BeginsAt).Select(w => "the " + Customer(w.Def.Customer).Def.Title.ToLowerInvariant()).ToList();
+        return others.Count == 0 ? "" : $" And you have promised {Words(others).Replace(" or ", " and ")} the same hours.";
+    }
+
+    /// <summary>"1 crown", "2 crowns".</summary>
+    private static string CrownsOf(int crowns) => crowns == 1 ? "1 crown" : $"{crowns} crowns";
 
     /// <summary>What a wish is worth if it is kept, and what they would pay in that time anyway, in crowns.</summary>
     public (double Rush, double Usual) Brings(Wish wish)

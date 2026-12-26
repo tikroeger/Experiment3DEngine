@@ -44,7 +44,7 @@ public partial class SteamMain
     private static Vector3 Middle(Entity e) => new(e.Cell.X + e.Size.X / 2f, e.Cell.Y + e.Size.Y * 0.6f, e.Cell.Z + e.Size.Z / 2f);
 
     private string MarkHint() => _marks.Shown is { } set && _game.NextOf(set) is { } piece
-        ? $"[b]{Capital(SteamDefs.Title(piece.Thing))}[/b]  {_game.CostOf(piece)} crowns\n" + (_game.IsWaiting(set) ? Ui.Tint(Ui.Colours.Dim, "somebody steps aside first") : Ui.Tint(Ui.Colours.Accent, "Click to build it here")) : "";
+        ? $"[b]{Capital(SteamDefs.Title(piece.Thing))}[/b]  {_game.CostOf(piece)} {(_game.CostOf(piece) == 1 ? "crown" : "crowns")}\n" + (_game.IsWaiting(set) ? Ui.Tint(Ui.Colours.Dim, "somebody steps aside first") : Ui.Tint(Ui.Colours.Accent, "Click to build it here")) : "";
 
     /// <summary>What a regulator goes by and sets.</summary>
     private void LinksOf(Entity? of)

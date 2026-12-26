@@ -520,6 +520,8 @@ public sealed partial class SteamHud : Control
         foreach (var (label, price) in _shopPrices)
         {
             var (text, tone) = price();
+            // A long name and a long price would be written over each other: then what is missing is left out, and the grey says it.
+            if (text.IndexOf(" (", StringComparison.Ordinal) is > 0 and var extra && label.GetParent() is Button named && WidthOf(named, named.Text) + WidthOf(label, text) > Inner - 34) text = text[..extra];
             if (label.Text != text) label.Text = text;
             if (label.GetThemeColor("font_color") != tone) label.AddThemeColorOverride("font_color", tone);
         }
@@ -534,6 +536,8 @@ public sealed partial class SteamHud : Control
         _shop.ResetSize();
         _right.ResetSize();
     }
+
+    private static float WidthOf(Control on, string text) => on.GetThemeFont("font").GetStringSize(text, fontSize: on.GetThemeFontSize("font_size")).X;
 
     /// <summary>What there is to buy: whole sets with their places, or single pieces.</summary>
     /// <param name="chosen">The set whose places are on show.</param>
@@ -609,7 +613,7 @@ public sealed partial class SteamHud : Control
         // Green for what one can pay, orange for what one pays with the money that is owed tonight.
         Color ToneOf(SetDef set) => _game.BringsDebt(set) ? C.Warn : _game.Purse.Free >= _game.CostOf(set) ? C.Good : C.Dim;
 
-        string PriceOf(SetDef set) => _game.CostOf(set) is var cost && _game.Purse.Free >= cost ? $"{cost}" : $"{cost} ({cost - Math.Max(0, Math.Floor(_game.Purse.Crowns)):0} short)";
+        string PriceOf(SetDef set) => _game.CostOf(set) is var cost && _game.Purse.Free >= cost ? $"{cost}" : $"{cost} ({cost - Math.Floor(_game.Purse.Crowns):0} short)";
 
         static Label Head(string text)
         {

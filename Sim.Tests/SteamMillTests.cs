@@ -1182,7 +1182,7 @@ public class SteamMillTests
             game.Step();
             if (said == "" && game.Phase == SteamPhase.Day && game.Clock.TimeOfDay > 9 * 3600 && game.Advise().How is var how && how.StartsWith("From about ")) said = how;
         }
-        Assert.Contains("a second boiler, a new engine and a coal store", said);
+        Assert.Matches(@"a second boiler \((from )?\d+\), a new engine \((from )?\d+\) and a coal store \(\d+\)", said);
         var at = said["From about ".Length..].Split(' ')[0].Split(':').Select(int.Parse).ToArray();
         Assert.InRange(game.Clock.TimeOfDay - (at[0] * 3600 + at[1] * 60), -1200, 1200);
     }
@@ -1288,6 +1288,29 @@ public class SteamMillTests
         var other = new SteamGame("steam-yard");
         other.Load(file);
         Assert.Equal(wish.Since, other.WishOf(other.Customer(late.Name))!.Since);
+    }
+
+    /// <summary>An offer for hours that somebody else has been promised says so by name, and only then.</summary>
+    [Fact]
+    public void AnOfferNamesWhoWasPromisedTheSameHours()
+    {
+        var game = new SteamGame(Mill);
+        var bot = new AdviceBot(8);
+        int same = 0, free = 0;
+        while (game.Day < 5)
+        {
+            if (game.Asked is { } wish)
+            {
+                bool clashes = game.Wishes.Any(w => w != wish && w.State is RushState.Agreed or RushState.On && w.Def.BeginsAt < wish.Def.EndsAt && wish.Def.BeginsAt < w.Def.EndsAt);
+                Assert.Equal(clashes, game.SumOf(wish).Contains("And you have promised the "));
+                if (clashes) same++;
+                else free++;
+                game.Answer(game.Customer(wish.Def.Customer), true);
+            }
+            bot.Act(game);
+            game.Step();
+        }
+        Assert.True(same > 0 && free > 0);
     }
 
     /// <summary>The threads have begun to strain in this second, and not a while ago with another needle.</summary>
