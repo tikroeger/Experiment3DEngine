@@ -179,19 +179,28 @@ public static class SteamHall
         return lamp;
     }
 
-    /// <summary>A plain closed bowl of opal glass with a brass band on a stepped brass foot, on a wall that faces +Z: large and simple, as it is seen from afar.</summary>
+    /// <summary>A lantern of amber glass between brass ribs, with an iron cap and a stepped foot, on a wall that faces +Z: large and simple, as it is seen from afar. As a plain pale bowl it was taken for a mushroom by day.</summary>
     public static Node3D Sconce(float energy = 1.1f, float reach = 4.5f)
     {
         var b = new ModelBuilder();
         var glass = b.Paint(new Color(1f, 0.76f, 0.44f), 0.5f, 1.6f);
         const float off = 0.10f; // the wall cuts off the back of the bowl
-        b.Add(ModelKit.Turned(glass, 32, 40, (0.07f, 0), (0.16f, 0.05f), (0.235f, 0.14f), (0.27f, 0.26f), (0.25f, 0.33f), (0.17f, 0.39f), (0, 0.42f)), new(0, 0.10f, off));
-        b.Add(ModelKit.Turned(Brass, 32, 35, (0.255f, 0), (0.285f, 0), (0.285f, 0.03f), (0.255f, 0.03f)), new(0, 0.355f, off));
+        b.Add(ModelKit.Turned(glass, 32, 40, (0.10f, 0), (0.13f, 0.02f), (0.24f, 0.40f), (0, 0.40f)), new(0, 0.10f, off));
+        for (int i = 0; i <= 6; i++)
+        {
+            var way = Vector3.Right.Rotated(Vector3.Up, -i * Mathf.Pi / 6);
+            b.Rod(Brass, way * 0.135f + new Vector3(0, 0.11f, off), way * 0.245f + new Vector3(0, 0.50f, off), 0.013f, 6);
+        }
+        b.Add(ModelKit.Turned(Brass, 32, 35, (0, 0), (0.272f, 0), (0.272f, 0.03f), (0, 0.03f)), new(0, 0.49f, off));
+        b.Add(ModelKit.Turned(Iron, 32, 35, (0.265f, 0), (0.20f, 0.05f), (0.19f, 0.08f), (0.10f, 0.115f), (0.045f, 0.125f), (0, 0.125f)), new(0, 0.52f, off));
+        b.Add(ModelKit.Turned(Brass, 16, 35, (0, 0), (0.035f, 0.02f), (0.025f, 0.06f), (0, 0.09f)), new(0, 0.64f, off));
         b.Add(ModelKit.Turned(Brass, 24, 35, (0, 0), (0.03f, 0.02f), (0.05f, 0.10f), (0.09f, 0.11f), (0.09f, 0.16f), (0.13f, 0.17f), (0.13f, 0.235f), (0, 0.235f)), new(0, -0.12f, off));
         b.Add(ModelKit.Box(Brass, new(0.16f, 0.34f, 0.03f), 0.01f), new(0, 0.02f, 0.015f));
         var lamp = b.Build("Sconce");
         lamp.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-        lamp.AddChild(Lamplight.Of(Shine(new(0, 0.55f, 0.45f), reach, energy, false), glass));
+        var light = Lamplight.Of(Shine(new(0, 0.55f, 0.45f), reach, energy, false), glass);
+        light.Unlit = new(0.30f, 0.21f, 0.11f);
+        lamp.AddChild(light);
         return lamp;
     }
 
