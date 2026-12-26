@@ -61,6 +61,8 @@ public sealed partial class SteamGame
     public const int GoodNeedle = 180;
     /// <summary>From here on a line shaft has speed enough to take on one more: threads want much to spare, others only a little over their full speed.</summary>
     private static int WellUp(Customer c) => c.Def.Thread > 0 ? 260 : c.Def.From * 4 / 3 + 20;
+    /// <summary>The governors let the shaft make 299 turns and no more.</summary>
+    private const int FullSpeed = 290;
     /// <summary>So far below zero, in cents, the advice would let an evening end.</summary>
     private const int Overdraft = 1000;
     /// <summary>For how long a scuttle lasts by the clock, about.</summary>
@@ -239,10 +241,10 @@ public sealed partial class SteamGame
         // Before the needle and those who go short: an engine that drinks and does not help is often the reason why it is low.
         if (LetRest() is { } rest) return rest;
         if (GoShort is { Count: > 0 } less) return Short(less);
+        if (FirstStart() is { } warms) return warms; // and before a needle about which there is nothing to press either
         if (open && pressure < SinkingNeedle && !AllContent) return Asked is { } waits ? Asks(waits) : LowNeedle();
         if (Find("main_2") is { } shut && OpeningAsked(shut) == 0 && !UpperIsReady && Pressure >= 120)
             return new("The upper boiler gets up steam", $"It has {UpperPressure / 100.0:0.0} bar so far, and the one in the cellar {Pressure / 100.0:0.0}. Leave its valve shut until it has about as much as the other: a cold boiler would swallow all the steam in the house.", shut.Cell);
-        if (FirstStart() is { } warms) return warms;
         var shop = Shop.ToList();
         long due = DueTonight, spare = (Purse.Cents - due + Overdraft) / 100;
         var pays = shop.Where(s => CostOf(s) <= Math.Min(Purse.Free, spare)).OrderBy(s => TakesTheLastPlaceOf(s) != "").ToList(); // first what leaves room for the rest
@@ -574,8 +576,8 @@ public sealed partial class SteamGame
         return started ? null : new("The pipe warms", "The first steam is on its way to the engine. Its wheel is heavy: it takes a moment to turn.", main.Cell);
     }
 
-    /// <summary>Everybody who works has all they want, and no promise is near. A needle that is enough for that is not worth a word, however low; before a promise it has to be higher.</summary>
-    private bool AllContent => !RushIsNear && Pressure >= 120 && _customers.Where(c => c.Signed && c.Open && !c.Away).All(c => c.Service == Service.Well);
+    /// <summary>Everybody who works has all they want, and no promise is near. A needle that is enough for that is not worth a word, however low; before a promise it has to be higher, unless the shaft makes all its turns: that is where the steam is, then.</summary>
+    private bool AllContent => (!RushIsNear || ShaftTurns >= FullSpeed) && Pressure >= 120 && _customers.Where(c => c.Signed && c.Open && !c.Away).All(c => c.Service == Service.Well);
 
     /// <summary>Everything is open and still the needle is low. There is not always something to click: then at least why, and what not to do.</summary>
     private Advice LowNeedle()

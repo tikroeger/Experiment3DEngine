@@ -42,7 +42,7 @@ public sealed partial class SteamGame
             {
                 if (node.Opening <= Crack || Sim.Networks.Reading(node, 1) < 200) continue;
                 e.Set(Unproved, false);
-                Record($"The tall engine runs! The works make {CouldMake} units now.", e.Cell); // "great" is only what the level is won with
+                Record($"The tall engine runs! The works make {CouldMake} units now.{(Pressure < GoodNeedle ? " It drinks: the needle will stand low for a while. Watch the shaft instead: its turns are what counts." : "")}", e.Cell); // "great" is only what the level is won with
             }
             else if (node.Opening > Crack)
             {

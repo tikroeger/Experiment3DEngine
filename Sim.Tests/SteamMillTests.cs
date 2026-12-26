@@ -1421,7 +1421,16 @@ public class SteamMillTests
         Assert.True(game.SetOpening(tall.Entity!, SteamGame.Crack).IsNone);
         while (tall.Node.Opening == 0) game.Step(); // somebody has to go there
         long from = game.Clock.TimeOfDay;
-        for (int i = 0; i < 60 * 60 && SteamGame.ColdFor(tall.Entity!) > 0; i++) game.Step();
+        int said = 0;
+        var instead = new Dictionary<string, int>();
+        for (int i = 0; i < 60 * 60 && SteamGame.ColdFor(tall.Entity!) > 0; i++)
+        {
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), false); // an offer goes first
+            if (game.Advise().Title == "The tall engine warms up") said++; // the boiler upstairs is cold as well, but this is what one waits for
+            else instead[game.Advise().Title] = instead.GetValueOrDefault(game.Advise().Title) + 1;
+            game.Step();
+        }
+        Assert.True(said > 60 * 10, $"the card spoke of it for {said / 60} seconds, instead of it {string.Join(", ", instead)}");
         Assert.InRange((game.Clock.TimeOfDay - from) / 60, 28, 34); // half an hour of the day, however fast the day goes by
         Assert.Equal(without, game.CouldMake);
 
@@ -1468,6 +1477,29 @@ public class SteamMillTests
         Assert.Equal(0, tall.Node!.Opening);
         Assert.Equal(SteamGame.WarmsFor, SteamGame.ColdFor(tall.Entity!));
         Assert.Contains(game.Ails(), a => a.Thing == tall.Entity && a.Fault.Name == SteamGame.Bearing);
+    }
+
+    /// <summary>With an engine that drinks the needle stands low while the shaft makes all its turns. That is no reason to ring in the middle of a promise.</summary>
+    [Theory] [InlineData(4)] [InlineData(8)]
+    public void NobodyRingsForTheNeedleWhileTheShaftIsWellUp(int every)
+    {
+        var game = new SteamGame(Mill);
+        var bot = new AdviceBot(every);
+        int rung = 0, spared = 0;
+        game.News += n =>
+        {
+            if (!n.Text.StartsWith("The needle is down", StringComparison.Ordinal)) return;
+            rung++;
+            Assert.True(game.ShaftTurns < 260, $"day {game.Day} {game.Clock.TimeText}: {game.ShaftTurns} turns");
+        };
+        while (game.Day < 5)
+        {
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            if (game.Pressure < SteamGame.GoodNeedle && game.ShaftTurns >= 290 && game.Wishes.Any(w => w.State == RushState.On)) spared++;
+            bot.Act(game);
+            game.Step();
+        }
+        Assert.True(rung > 0 && spared > 0, $"rung {rung}, spared {spared}");
     }
 
     /// <summary>Bought at noon it stood there without a word until the evening, for the needle was low; and then the card wanted somebody cut off for want of power.</summary>
