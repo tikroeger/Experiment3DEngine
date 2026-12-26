@@ -643,6 +643,39 @@ public class SteamDayTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>A regulator looks at the needle and not at the glass. The card takes the damper from it while the boiler fills up, and gives it back.</summary>
+    [Fact]
+    public void ADamperOnItsRegulatorIsTakenFromItWhileTheBoilerFillsUp()
+    {
+        var game = Busy();
+        var (pump, fire) = (game.Find("pump")!, game.Find("fire")!);
+        Machine? Holder(Entity e) => game.HolderOf(game.Sim.Machines.Of(e)!);
+        if (Holder(pump) is { } feeds) game.Sim.Machines.Switch(feeds.Entity!, false);
+        var regulator = Holder(fire)!.Entity!;
+        for (int i = 0; game.WaterLevel >= 100 || game.OpeningAsked(fire) <= 100; i++) { Assert.True(i < 60 * 600); game.SetOpening(pump, 0); game.Step(); }
+        var card = game.Advise();
+        Assert.Equal("The boiler runs dry!", card.Title);
+        Assert.Contains("regulator is switched off", card.How);
+        Assert.True(card.Do!().IsNone);
+        for (int i = 0; i < 60; i++) game.Step();
+        Assert.Null(Holder(fire));
+        Assert.Equal((1000, 100), (game.OpeningAsked(pump), game.OpeningAsked(fire)));
+        for (int i = 0; game.Advise() is var now && now.Title != "Switch the regulator on"; i++)
+        {
+            Assert.True(i < 60 * 600, $"{game.WaterLevel}, {now.Title}");
+            Assert.NotEqual("Open the damper", now.Title);
+            game.Step();
+        }
+        Assert.True(game.WaterLevel >= 250);
+        Assert.True(game.Advise().Do!().IsNone);
+        for (int i = 0; i < 60; i++) game.Step();
+        Assert.Equal(regulator, Holder(fire)?.Entity);
+        // One that the player has switched off is their own affair.
+        game.Sim.Machines.Switch(regulator, false);
+        game.SetOpening(fire, 500);
+        for (int i = 0; i < 60; i++) { game.Step(); Assert.NotEqual("Switch the regulator on", game.Advise().Title); }
+    }
+
     [Fact]
     public void WithTwoTheYardIsTheSecondOnesAndThePlatformTheFirstOnes()
     {
