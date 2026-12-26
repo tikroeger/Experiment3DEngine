@@ -1083,8 +1083,7 @@ public class SteamMillTests
                     seen++;
                     Assert.True(game.CostOf(set) <= game.Purse.Free && 100L * game.CostOf(set) > game.Purse.Cents - game.DueTonight);
                     Assert.Contains("in debt", game.AboutOf(set));
-                    string what = set.Title.Split(": ")[0].ToLowerInvariant(); // "new engine"
-                    Assert.Contains(what, card.How);
+                    Assert.True(card.How.Contains("orange") || card.How.Contains(set.Title.Split(": ")[0].ToLowerInvariant()), card.How); // or another place for the same is named
                 }
             bot.Act(game);
             game.Step();
@@ -1140,6 +1139,30 @@ public class SteamMillTests
         Assert.Contains(game.Page.Notes, n => n.Contains("A fire has burnt down: Ada was on another errand"));
         Assert.DoesNotContain("oil can", game.Question());
         Assert.Contains("another errand", game.Question());
+    }
+
+    /// <summary>On day 2 the shaft loses a turn a second at the best of needles. Whoever reads the card hears of it well before the threads strain, whatever else there is to buy or to sign.</summary>
+    [Theory]
+    [InlineData(4)]
+    [InlineData(9)]
+    [InlineData(16)]
+    public void ThereIsAWordBeforeTheThreadsStrain(int every)
+    {
+        var game = new SteamGame("steam-mill");
+        var bot = new AdviceBot(every);
+        int warned = -1, strained = 0;
+        for (int i = 0; i < 60 * 60 * 12 && game.Day < 3; i++)
+        {
+            bot.Act(game);
+            game.Step();
+            if (i % 60 != 0 || game.Phase != SteamPhase.Day || game.Day != 2) continue;
+            if (warned >= 0) warned++;
+            if (game.Advise().Title == "The shaft slows down") warned = Math.Max(warned, 0);
+            if (!game.ThreadsStrain || strained > 0) continue;
+            strained = i;
+            Assert.True(warned >= 15, $"{game.Clock.TimeText}: {warned}");
+        }
+        Assert.True(strained > 0);
     }
 
     /// <summary>The threads have begun to strain in this second, and not a while ago with another needle.</summary>

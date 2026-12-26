@@ -204,6 +204,7 @@ public sealed partial class SteamGame
         // Before anything that can be bought or signed: a promise that runs does not wait until a piece is built.
         if (WakeIt(fires) is { } wake) return wake;
         if ((StockRunsOut() ?? PromiseInDanger()) is { } danger) return danger;
+        if (Sagging() is { } sags) return sags;
 
         // ---- what earns more ----
         // What is wished for later today stands on their card all the time; here only when it is new, and once more when it is time to say something.
@@ -246,13 +247,13 @@ public sealed partial class SteamGame
             // Both ways are good ones, so what is a little too dear is named as well.
             var dear = shop.Where(s => CostOf(s) > Purse.Free).OrderByDescending(s => CouldMake < OrderWants && GivesPower(s)).FirstOrDefault();
             string now = $"You can pay for {Words(pays.Select(s => s.Said))}{(pays.Any(a => pays.Any(b => b != a && Excludes(a, b))) ? ": one or the other, for they need the same place" : pays.Sum(CostOf) > Math.Min(Purse.Free, spare) ? ", one at a time" : "")}.";
-            // The shop offers whatever the purse can pay for; the card names only what tonight's bill leaves room for, and says so.
-            if (shop.FirstOrDefault(s => CostOf(s) <= Purse.Free && !pays.Contains(s) && !pays.Any(p => KindOf(p) == KindOf(s))) is { } owed)
+            // The shop offers whatever the purse can pay for; the card names only what tonight's bill leaves room for. What is orange there is explained there, one by one.
+            if (shop.Any(s => CostOf(s) <= Purse.Free && !pays.Contains(s) && !pays.Any(p => KindOf(p) == KindOf(s))))
             {
                 dear = null; // one thing to weigh is enough
-                now += $" There is money for {owed.Said} as well, but {due / 100} crowns are owed tonight, and you would begin tomorrow in debt.";
+                now += " What is orange in the shop would be paid with the money that is owed tonight.";
             }
-            return new("What to buy first?", now + (dear == null ? "" : $" {Capital(dear.Said)} needs {CostOf(dear) - Purse.Free} crowns more: is it worth waiting for?") + " On the right you can read what each is good for. A click there only shows its place: you pay when you build.",
+            return new("What to buy first?", now + (dear == null ? "" : $" {Capital(dear.Said)} needs {CostOf(dear) - Purse.Free} crowns more: is it worth waiting for?") + " On the right you read what each is good for; a click there only shows its place.",
                 pays[0].Pieces[0].Corners[0], () => Place(pays[0]), Act: "Show the places", Buys: pays[0]);
         }
         if (_customers.FirstOrDefault(IsOffered) is { } eager)
@@ -262,6 +263,22 @@ public sealed partial class SteamGame
             return new("Keep it steady", $"There is money for {hasty.Said}, but {due / 100.0:0} crowns of it are owed tonight.");
         if (shop.Count > 0) return new("Keep it steady", $"Next thing to save for: {shop[0].Title.ToLowerInvariant()}, {CostOf(shop[0])} crowns.");
         return new("Keep it steady", Done ? Level.Won + InTheWay() : Level.Order != null ? Aim() + (CouldMake < OrderWants && !RushIsNear ? InTheWay() + RoomForMore() : InTheWay()) : $"Serve {(Level.Goal == _customers.Count ? $"all {Level.Goal}" : $"any {Level.Goal}")} customers well for one whole day.");
+    }
+
+    /// <summary>
+    /// A shaft from which as much is wanted as it is given loses a turn a second, at the best of needles, and for a minute nothing else tells of it. Said while there is still time to choose
+    /// who goes without, and not only when the threads strain.
+    /// </summary>
+    private Advice? Sagging()
+    {
+        var takes = _customers.Where(c => c.Signed && c.Open && !c.Away && !c.Idles).ToList();
+        if (takes.Where(c => c.Spins && c.Breaks > 0).MaxBy(c => c.Breaks) is not { } first || !Sags()) return null;
+        int wants = takes.Sum(WantsNow);
+        long shuts = takes.SelectMany(c => c.Def.Hours).Select(h => (long)h.To).Where(t => t > Clock.TimeOfDay).DefaultIfEmpty(0).Min();
+        return new("The shaft slows down", $"{ShaftTurns} turns, and under {first.Breaks} the threads begin to strain. They want {wants} units of power, and at {Pressure / 100.0:0.0} bar the works make about {MakesNow}. "
+            + (shuts > 0 && shuts - Clock.TimeOfDay < 3600 ? $"At {ScenarioTime(shuts)} somebody shuts: it may hold until then. If not, cut one of them off." : "Cut one of them off for a while, before it is too late for all of them."), first.Def.Cell, Holds: Sags);
+
+        bool Sags() => ShaftTurns >= first.Breaks && ShaftTurns < first.Breaks + 35 && _customers.Where(c => c.Signed && c.Open && !c.Away && !c.Idles).Sum(WantsNow) * 20 >= MakesNow * 19;
     }
 
     /// <summary>
