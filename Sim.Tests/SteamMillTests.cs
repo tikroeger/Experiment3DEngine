@@ -1168,6 +1168,25 @@ public class SteamMillTests
         Assert.True(strained > 0);
     }
 
+    /// <summary>With an empty shop the card says when the dealer comes and with what, and it has to be true to the quarter of an hour, or it is worse than nothing.</summary>
+    [Fact]
+    public void TheDealerComesWhenTheCardSaid()
+    {
+        var game = new SteamGame("steam-mill");
+        var bot = new AdviceBot(8);
+        string said = "";
+        while (game.Day == 1 && !game.Shop.Any(s => s.Name == "boiler"))
+        {
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            bot.Act(game);
+            game.Step();
+            if (said == "" && game.Phase == SteamPhase.Day && game.Clock.TimeOfDay > 9 * 3600 && game.Advise().How is var how && how.StartsWith("From about ")) said = how;
+        }
+        Assert.Contains("a second boiler, a new engine and a coal store", said);
+        var at = said["From about ".Length..].Split(' ')[0].Split(':').Select(int.Parse).ToArray();
+        Assert.InRange(game.Clock.TimeOfDay - (at[0] * 3600 + at[1] * 60), -1200, 1200);
+    }
+
     /// <summary>The threads have begun to strain in this second, and not a while ago with another needle.</summary>
     private static bool JustStrains(SteamGame game) => game.ThreadsStrain && game.Customers.Where(c => c.Spins).Min(c => c.HoldsFor) >= 19;
 

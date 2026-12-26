@@ -59,6 +59,8 @@ public sealed partial class SteamGame
     private static int WellUp(Customer c) => c.Def.Thread > 0 ? 260 : c.Def.From * 4 / 3 + 20;
     /// <summary>So far below zero, in cents, the advice would let an evening end.</summary>
     private const int Overdraft = 1000;
+    /// <summary>For how long a scuttle lasts by the clock, about.</summary>
+    private const int BurnsFor = 1500;
     /// <summary>And so far for a machine that somebody waits for. The bank allows 60 crowns.</summary>
     private const int Debt = 3500;
 
@@ -261,9 +263,52 @@ public sealed partial class SteamGame
             return new($"{eager.Def.Title}: too much for now", $"They would like {eager.Def.Wants} units of power. That makes {Peak(eager)} at the busiest hour, and the works make about {Makes}. {(NoPlace() is { Length: > 0 } full ? full : "Buy something first, or sign and see who goes short.")}", eager.Def.Cell);
         if (open && pressure < GoodNeedle && !AllContent) return LowNeedle();
         if (shop.FirstOrDefault(s => CostOf(s) <= Purse.Free) is { } hasty)
-            return new("Keep it steady", $"There is money for {hasty.Said}, but {due / 100.0:0} crowns of it are owed tonight.");
-        if (shop.Count > 0) return new("Keep it steady", $"Next thing to save for: {shop[0].Title.ToLowerInvariant()}, {CostOf(shop[0])} crowns.");
+            return new("Keep it steady", $"There is money for {hasty.Said}, but {due / 100.0:0} crowns of it are owed tonight.{Affords(hasty)}");
+        if (shop.Count > 0) return new("Keep it steady", $"Next thing to save for: {shop[0].Title.ToLowerInvariant()}, {CostOf(shop[0])} crowns.{Affords(shop[0])}");
+        if (!Done && Coming() is { Length: > 0 } later) return new("Keep it steady", later);
         return new("Keep it steady", Done ? Level.Won + InTheWay() : Level.Order != null ? Aim() + (CouldMake < OrderWants && !RushIsNear ? InTheWay() + RoomForMore() : InTheWay()) : $"Serve {(Level.Goal == _customers.Count ? $"all {Level.Goal}" : $"any {Level.Goal}")} customers well for one whole day.");
+    }
+
+    /// <summary>When there will be money for it beside tonight's bill, if everybody goes on getting what they have got so far today and the fires go on burning: something to look forward to while nobody asks. To the full hour, and looked at anew once an hour, for the purse trembles.</summary>
+    private string Affords(SetDef set)
+    {
+        var now = (set.Name, CostOf(set), Day, Clock.TimeOfDay / 3600);
+        if (_affords.When != now) _affords = (now, WhenItIsEnough(set));
+        return _affords.Said;
+    }
+    private ((string Set, int Cost, int Day, long Hour) When, string Said) _affords;
+
+    private string WhenItIsEnough(SetDef set)
+    {
+        const int Step = 300;
+        var pay = _customers.Where(c => c.Signed && !c.Away && !c.CutOff).ToList();
+        if (Phase != SteamPhase.Day || pay.Count == 0) return "";
+        double coal = Fires * 3600.0 / BurnsFor * ScuttleCosts, lacks = CostOf(set) - (Purse.Cents - DueTonight + Overdraft) / 100.0;
+        for (long t = Clock.TimeOfDay; t < pay.Max(c => c.Def.Hours[^1].To); t += Step)
+        {
+            if (lacks <= 0) return $" At this pace there is enough at about {ScenarioTime((t + 1800) / 3600 * 3600)}.";
+            lacks -= (pay.Where(c => c.Def.OpenAt(t)).Sum(c => c.CrownsAnHour * (c.WantedToday > 0 ? (double)c.GotToday / c.WantedToday : 1)) - coal) * Step / 3600;
+        }
+        return " At this pace that will not be today.";
+    }
+
+    /// <summary>With nothing to buy today: what the dealer brings next, and when. It comes once somebody has been served well for long enough, and that can be reckoned to the quarter of an hour. "" if nothing more comes today.</summary>
+    private string Coming()
+    {
+        if (Phase != SteamPhase.Day) return "";
+        var waits = Sets.Where(s => !IsBuilt(s) && !IsOpen(s) && (s.Needs ?? []).Length == 0 && !Sets.Any(o => o != s && Excludes(o, s) && Stands(o)))
+            .Select(s => (Set: s, Lacks: s.Pieces.SelectMany(p => Things[p.Thing].After ?? []).Where(a => Customer(a.Key).Served < a.Value).Distinct().ToList())).Where(s => s.Lacks.Count == 1 && Customer(s.Lacks[0].Key).Signed).ToList();
+        if (waits.Count == 0) return "";
+        var (whom, enough) = waits.Select(w => w.Lacks[0]).MinBy(l => l.Value - Customer(l.Key).Served);
+        var c = Customer(whom);
+        int left = enough - c.Served;
+        for (long t = Clock.TimeOfDay; t < c.Def.Hours[^1].To; t += ClockRate)
+            if (c.Def.OpenAt(t) && --left <= 0)
+            {
+                var brings = waits.Where(w => w.Lacks[0].Key == whom && w.Lacks[0].Value == enough).Select(w => KindOf(w.Set) switch { "boiler" => "a second boiler", "engine" => "a new engine", "store" => "a coal store", _ => w.Set.Said }).Distinct();
+                return $"From about {ScenarioTime((t + 899) / 900 * 900)} on there will be {Words(brings).Replace(" or ", " and ")} to buy, if the {c.Def.Title.ToLowerInvariant()} is served well until then. The purse has {Purse.Free} crowns.";
+            }
+        return "";
     }
 
     /// <summary>
