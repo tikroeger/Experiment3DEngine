@@ -119,7 +119,9 @@
     "heralded": 3,
     "herald": "A buyer from Paris went through the house today and felt the cloth between two fingers. If the exhibition goes well, Paris orders in three days.",
     "again": "Tomorrow Paris asks once more.",
-    "who": "Paris"
+    "who": "Paris",
+    "room": "There is room for one more boiler in the cellar, left of the two; firebox, boiler, safety valve and ash pan are under Pieces, {price} crowns together.",
+    "roomAt": "7,1,14"
   },
   "refund": 50,
   "storey": 5,

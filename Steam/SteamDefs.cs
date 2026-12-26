@@ -17,7 +17,7 @@ public static class SteamDefs
 
     public const string SmallEngine = "small_engine", NewEngine = "slide_engine", TownMain = "town_main", SteamPump = "steam_pump", OldValve = "old_safety_valve", Heater = "exhaust_heater", CoalStore = "coal_store", Cock = "filling_cock";
     /// <summary>The most an engine drinks in a step, in units of steam; the old one makes as much power of it, the new one five of three.</summary>
-    public const int OldDrinks = 14, NewDrinks = 18;
+    public const int OldDrinks = 14, NewDrinks = 18, TallDrinks = 24;
     /// <summary>What the heater wins for the water out of each unit of exhaust: about a fifth more steam, from an engine that is busy.</summary>
     public const int HeaterGives = 10;
     private const string Exhaust = "exhaust";

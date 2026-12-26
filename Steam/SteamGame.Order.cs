@@ -1,12 +1,15 @@
+using Sim;
+
 namespace Steam;
 
 /// <summary>What a level is won with: the great order of one day. It is known from the first morning, and comes again every second day until it has been kept.</summary>
 /// <param name="Keep">So many of the wishes that are marked <see cref="RushDef.Wins"/> have to be kept, all on one day.</param>
 /// <param name="Aim">In a sentence, for the card and the page: "Keep both orders from Paris."</param>
 /// <param name="Heralded">On the evening of this day the page speaks of it for the first time, with <paramref name="Herald"/>; 0: only on the evening before.</param>
+/// <param name="Room">Where a further boiler would fit that the shop does not sell as a whole, said when steam is what is missing; and RoomAt, the cell of its fire: once something stands there it is not said any more.</param>
 /// <param name="Who">Who orders: "Paris".</param>
 /// <param name="Again">What is said on the evening before it comes a second time, and every time after that.</param>
-public sealed record OrderDef(int Keep, string Aim, int Heralded = 0, string Herald = "", string Again = "", string Who = "They");
+public sealed record OrderDef(int Keep, string Aim, int Heralded = 0, string Herald = "", string Again = "", string Who = "They", string Room = "", string RoomAt = "");
 
 public sealed partial class SteamGame
 {
@@ -66,7 +69,7 @@ public sealed partial class SteamGame
         if (Done) return Level.Won;
         if (OrderIsKept) return "The great order is kept. Tonight the level is won!";
         string when = DaysToOrder switch { 0 => "Today", 1 => "Tomorrow", var days => $"In {days} days" };
-        return $"{order.Aim} {when}: {OrderWants} units, and you make {Makes}.";
+        return $"{order.Aim} {when}: {OrderWants} units, and you make {CouldMake}.";
     }
 
     /// <summary>Each part of the great order, and what became of it: whoever has all four content reads here what was missing all the same.</summary>
@@ -86,8 +89,16 @@ public sealed partial class SteamGame
     {
         int drink = Modern.Where(Runs).Sum(Drinks) + Of(SteamDefs.SmallEngine).Count(m => !m.Broken) * SteamDefs.OldDrinks, boils = FireBoils * Fires;
         if (Level.SecondIsUp) return ""; // a narrow house: what fits stands in the shop, or InTheWay names it
-        if (drink > boils) return $" The engines could do more, but {(Fires == 1 ? "one fire boils" : $"{Fires switch { 2 => "two", 3 => "three", _ => $"{Fires}" }} fires boil")} too little for them.";
+        if (drink > boils) return $" The engines could do more, but {(Fires == 1 ? "one fire boils" : $"{Fires switch { 2 => "two", 3 => "three", _ => $"{Fires}" }} fires boil")} too little for them." + RoomForMore();
         return boils > drink ? " The fires could give more, but the engines cannot use it." : "";
+    }
+
+    /// <summary>The place for one more boiler, with the price of all that belongs to it. Not a finished parcel in the shop: whoever puts it there has found it.</summary>
+    public string RoomForMore()
+    {
+        if (Level.Order is not { Room.Length: > 0 } order || Shop.Any(GivesPower) || Modern.Where(Runs).Sum(Drinks) + SteamDefs.OldDrinks <= FireBoils * Fires || !Modern.Any(Runs) 
+            || Sim.Building.Check("firebox", SteamLevel.CellOf(order.RoomAt)) is { Ok: false } no && no.First != BuildReason.AgentInTheWay) return "";
+        return $" {order.Room.Replace("{price}", $"{new[] { "firebox", "boiler", "safety_valve", "ash_pan" }.Sum(t => Things[t].Cost)}")}";
     }
 
     /// <summary>What the evening page says of the great order: when it is first heard of, on the evening before, and when it has been missed.</summary>
@@ -95,7 +106,7 @@ public sealed partial class SteamGame
     {
         if (Level.Order is not { } order || Phase != SteamPhase.Night) return "";
         var ones = Level.Rushes.Where(r => r.Wins).ToList();
-        string sum = $"From {ones.MinBy(r => r.BeginsAt)!.From} to {ones.MaxBy(r => r.EndsAt)!.To} all together will want up to {OrderWants} units of power, and the works make about {Makes}.";
+        string sum = $"From {ones.MinBy(r => r.BeginsAt)!.From} to {ones.MaxBy(r => r.EndsAt)!.To} all together will want up to {OrderWants} units of power, and the works make about {CouldMake}.";
         // Also for whoever has won and goes on: it comes round again, and is worth as much.
         var strangers = ones.Select(r => Customer(r.Customer)).Where(c => !c.Signed).Select(c => "the " + c.Def.Title.ToLowerInvariant()).Distinct().ToList();
         if (strangers.Count > 0 && !Done && DaysToOrder <= 2) sum += $" {Capital(Words(strangers).Replace(" or ", " and "))} {(strangers.Count == 1 ? "has" : "have")} not signed yet, and without them it cannot be kept.";

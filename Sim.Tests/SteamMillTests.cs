@@ -487,6 +487,37 @@ public class SteamMillTests
         Assert.True(game.Pressure >= SteamGame.GoodNeedle, $"{game.Pressure}");
     }
 
+    /// <summary>After a missed order the page says what still fits into the house, and "nothing more" only when that is true: neither an engine nor a boiler is for sale then, and none can be put down by hand where one more would have its place.</summary>
+    [Theory]
+    [InlineData("boiler_mid", "tall")] [InlineData("boiler", "tall_up")]
+    public void ThePageSaysWhatStillFits(string boiler, string tall)
+    {
+        var game = new SteamGame(Mill);
+        var bot = new SteamBot(new("mill", ["carding", "spinning", "weaving", "finishing"], [boiler, "engine_top", "regulators", tall]));
+        while (game.Day < 6 || game.Phase != SteamPhase.Night)
+        {
+            Assert.True(game.Day <= 6 && game.Phase != SteamPhase.Lost);
+            if (game.CanHireAnother) game.Hire();
+            bot.Act(game);
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), false);
+            game.Step();
+        }
+        Assert.False(game.Done);
+        Assert.DoesNotContain(game.Shop, s => s.Name.Split('_')[0] is "engine" or "boiler" or "tall");
+        Assert.DoesNotContain("does not fit", game.Question());
+        Assert.Contains("There is room for one more boiler in the cellar", game.Question() + game.RoomForMore());
+        int made = game.CouldMake;
+        game.NextMorning();
+        foreach (var (thing, cell) in new[] { ("firebox", new Int3(7, 1, 14)), ("boiler", new Int3(7, 2, 14)) })
+        {
+            var order = new BuildOrder([new(thing, cell, 0)]);
+            for (int i = 0; i < 60 * 60 && game.Sim.Building.Check(order).First == BuildReason.AgentInTheWay; i++) game.Step(); // somebody walks by
+            Assert.True(game.Sim.Building.Build(order).Ok, thing);
+        }
+        Assert.Equal("", game.RoomForMore());
+        Assert.True(game.CouldMake > made, $"{made} -> {game.CouldMake}");
+    }
+
     /// <summary>With a boiler on two floors the pipe has steam from both sides. Whoever follows the card gets a leaking joint tight all the same, and both valves are open again afterwards.</summary>
     [Fact]
     public void AJointIsTightenedWithTwoBoilersOnThePipe()

@@ -66,8 +66,22 @@ public sealed partial class SteamGame
     }
     /// <summary>What there would be no place left for with this set, in the game's words: "second boiler". "" if it leaves room for everything.</summary>
     public string TakesTheLastPlaceOf(SetDef set) => Crowded() == "" ? Crowded(set) : "";
+    /// <summary>An engine or a boiler, or both in one.</summary>
+    private static bool GivesPower(SetDef set) => KindOf(set) is "engine" or "boiler" or "tall";
+
+    /// <summary>What the works would make with it: said before one pays, for a boiler alone gives next to nothing as long as the old engine can use no more.</summary>
+    private string Gives(SetDef set)
+    {
+        if (KindOf(set) is not ("engine" or "boiler" or "tall" or "heater") || Stands(set) || WouldMake(set) is var with && with <= 0) return "";
+        int now = CouldMake, drink = Modern.Where(Runs).Sum(Drinks);
+        // Are all the engines together too few for the steam there would be? Then it is an engine that is missing next.
+        bool full = KindOf(set) is "boiler" or "heater" && with >= drink * 5 / 3 + SteamDefs.OldDrinks;
+        if (with <= now) return $" The works would still make about {now} units: {(KindOf(set) == "engine" ? "there is no more steam for it" : "the engines can use no more")}.";
+        return $" The works would make about {with} units instead of {now}{(!full ? "" : drink == 0 ? ": the old engine can use no more" : ": the engines can use no more")}.";
+    }
+
     /// <summary>What it is good for; and what it stands in the way of, as long as that is still to be built.</summary>
-    public string AboutOf(SetDef set) => set.About + (set.Place != null && !Sets.Any(o => KindOf(o) == set.Instead![0].Split('_')[0] && Stands(o)) ? set.Place : "");
+    public string AboutOf(SetDef set) => set.About + Gives(set) + (set.Place != null && !Sets.Any(o => KindOf(o) == set.Instead![0].Split('_')[0] && Stands(o)) ? set.Place : "");
     /// <summary>One sentence for whoever has built the house so full that the machine they need finds no place, and the way out.</summary>
     private string NoPlace()
     {

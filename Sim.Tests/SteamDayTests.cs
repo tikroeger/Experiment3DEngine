@@ -172,7 +172,7 @@ public class SteamDayTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The fair of day 4 is a little more than the finished yard can do: whoever only says yes breaks the promise, whoever lets somebody else do without keeps it.
+    /// The fair of day 4 is a little more than the finished yard can do: whoever only says yes breaks the promise, whoever wakes the old engine for it keeps it.
     /// The card says so while there is still time, and what was missing at the end. In the evening nobody stays cut off.
     /// </summary>
     [Theory]
@@ -195,7 +195,7 @@ public class SteamDayTests(ITestOutputHelper output)
             {
                 game.Answer(game.Customer(wish.Def.Customer), true);
             }
-            if (game.Advise() is { Title: "Fairground: your promise" } way)
+            if (game.Advise() is { Title: "Wake the old engine" } way)
             {
                 asked = true;
                 if (gives) way.Do!();
@@ -210,7 +210,7 @@ public class SteamDayTests(ITestOutputHelper output)
         }
         Assert.True(asked);
         Assert.Contains(game.Page.Notes, n => n.Contains(gives ? "Fairground: well done!" : "the needle was good, but the shaft sagged to"));
-        Assert.Equal(gives, game.Customers.Any(c => c.Signed && !c.GoodDay));
+        Assert.All(game.Customers.Where(c => c.Signed), c => Assert.True(c.GoodDay)); // with both engines nobody has to do without for it
         while (game.Day < 5)
         {
             bot.Act(game);
@@ -276,7 +276,7 @@ public class SteamDayTests(ITestOutputHelper output)
             if (game.Day != 4 || game.Sim.Tick % 60 != 0 || game.WishOf(game.Customer("fair")) is not { State: RushState.On } || game.Customers.All(c => !c.Open || c.Share >= Customer.Enough)) continue;
             var card = game.Advise(game.Set("third_regulator"));
             Assert.DoesNotContain("build it", card.Title);
-            told |= card.Title == "Fairground: your promise";
+            told |= card.Title is "Fairground: your promise" or "Wake the old engine";
         }
         Assert.True(told);
     }
@@ -373,7 +373,8 @@ public class SteamDayTests(ITestOutputHelper output)
     /// </summary>
     [Theory]
     [InlineData("steam-yard", 4)] [InlineData("steam-yard", 12)] [InlineData("steam-mill", 4)] [InlineData("steam-mill", 12)]
-    public void TheGreatOrderWantsAHand(string level, int every)
+    [InlineData("steam-yard", 4, true)] [InlineData("steam-yard", 12, true)]
+    public void TheGreatOrderWantsAHand(string level, int every, bool runs = false)
     {
         var game = new SteamGame(level);
         var orders = game.Level.Rushes.Where(r => r.Wins).ToList();
@@ -382,7 +383,8 @@ public class SteamDayTests(ITestOutputHelper output)
         {
             Assert.True(game.Phase != SteamPhase.Lost && !game.Done);
             if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
-            hand.Act(game);
+            // Whoever never lets the old engine rest has more engines, and less water.
+            if (!runs || game.Phase != SteamPhase.Day || game.Advise().Title != "Let the old engine rest") hand.Act(game);
             game.Step();
         }
         using var file = new MemoryStream();
@@ -405,6 +407,7 @@ public class SteamDayTests(ITestOutputHelper output)
         var idle = Evening(0);
         Assert.False(idle.Done, string.Join("; ", idle.Page.Notes));
         Assert.Contains(" went short: ", idle.Tidings());
+        if (runs) return; // the glass is half empty when the king comes: that may be too late for any hand
         foreach (int acts in new[] { 4, 15 }) Assert.True(Evening(acts) is { Done: true } won, $"every {acts} seconds");
     }
 
