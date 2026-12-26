@@ -158,7 +158,8 @@ public sealed partial class SteamGame
         // One pair of hands cannot feed two fires on two floors, and nothing else that could be said helps as long as that is so: not even oil.
         if (CanHireAnother && FireUpstairs is { } high)
             return new($"Take on {Helper}", $"A fire burns upstairs now, and {Stoker} cannot feed two on two floors: one goes out while the other is fed. {Helper} takes the upper one and oils what stands there, for {Level.Wage:0.#} crowns a day.", high.Cell, () => Hire(), Act: $"Take on {Helper}", Holds: () => CanHireAnother);
-        if (AboutFaults() is { } care) return care;
+        // Somebody at work on it is nothing to do for the player, and does not cover a glass that is sinking.
+        if (AboutFaults() is { } care && (care.Do != null || level >= 300)) return care;
 
         // ---- fire, water, steam ----
         // A damper that was shut because the needle stood high is to be opened again in time: before a promise, and when more is wanted than the fires boil as they stand.
@@ -243,7 +244,7 @@ public sealed partial class SteamGame
             return new("The threads strain", $"Cut off: now the shaft needs a moment. It makes {ShaftTurns} turns, and has to come back to {takes.Max(c => c.Breaks)}.", takes[0].Def.Cell, Urgent: true);
         if (ThreadsStrain)
         {
-            // A shaft that has sagged climbs only if something is left over: so all that can stay on stays, but not more than the engines make at this pressure, less a quarter.
+            // A shaft that has sagged climbs only if something is left over: so all that can stay on stays, but not more than the works make at this pressure, less a quarter.
             // And it has to be back in time: for each of power that is left over it gains some three turns in ten seconds.
             int left = Math.Max(1, takes.Where(c => c.Spins).Min(c => c.HoldsFor) - 2), lacks = takes.Max(c => c.Breaks) - ShaftTurns;
             int bears = Math.Min(MakesNow * 3 / 4, MakesNow - lacks * 10 / (3 * left));
