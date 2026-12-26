@@ -5,7 +5,7 @@ namespace Steam;
 /// <summary>What the player can do beside building, for which <see cref="Simulation.Building"/> is there.</summary>
 public sealed partial class SteamGame
 {
-    public static readonly Reason NoCoal = new("there is no coal in the box"), GrateFull = new("there is coal enough on it"), NotNow = new("not now"),
+    public static readonly Reason NoPump = new("its boiler has no pump yet"), NoCoal = new("there is no coal in the box"), GrateFull = new("there is coal enough on it"), NotNow = new("not now"),
         NotOffered = new("nobody has offered that"), NoMoney = new("there is not enough money"), WaterEnough = new("there is water enough in the boiler; the pump does the rest");
 
     private readonly List<(int Agent, int Since)> _workers = new();
@@ -17,14 +17,18 @@ public sealed partial class SteamGame
 
     /// <summary>Scuttles that go on at once by hand: forty seconds of a full fire, so that three times is enough until somebody comes who does it.</summary>
     public const int ByHand = 4;
+    /// <summary>And as long as the clock still waits for the first steam: whoever reads every word on the first morning is not to come back to a fire that is out.</summary>
+    public const int FirstByHand = 8;
 
     /// <summary>Coal into a firebox, by hand.</summary>
     public Reason Stoke(Entity fire)
     {
         if (Phase != SteamPhase.Day) return NotNow;
+        if (IsUnfed(fire)) return NoPump;
         var coal = World.EntityDefs["coal"];
         if (Sim.Machines.RoomFor(fire, coal) < ByHand || CoalOn(fire) > ByHand) return GrateFull;
-        int taken = Find("coal") is { } box ? Sim.Machines.Take(box, coal, ByHand) : 0;
+        int some = Math.Min(Sim.Machines.RoomFor(fire, coal), Clock.Paused ? FirstByHand : ByHand);
+        int taken = Find("coal") is { } box ? Sim.Machines.Take(box, coal, some) : 0;
         if (taken < 1) return NoCoal;
         Sim.Machines.Put(fire, coal, taken);
         return Reason.None;
@@ -94,7 +98,7 @@ public sealed partial class SteamGame
         var (coal, ash) = (World.EntityDefs["coal"], World.EntityDefs["ash"]);
         if (Find("coal") is { } box)
             foreach (var fire in Of("firebox").ToList())
-                if (CoalOn(fire.Entity!) <= LowFor(fire.Entity!, box) && !Sim.Crew.Hauls.Any(h => h.Good == coal.Name && h.To.EntityId == fire.Id)) Sim.Crew.Add(coal, FreshCoal, box, fire.Entity!, 2, IsSeconds(fire.Entity!) ? YardCrew : 0);
+                if (!IsUnfed(fire.Entity!) && CoalOn(fire.Entity!) <= LowFor(fire.Entity!, box) && !Sim.Crew.Hauls.Any(h => h.Good == coal.Name && h.To.EntityId == fire.Id)) Sim.Crew.Add(coal, FreshCoal, box, fire.Entity!, 2, IsSeconds(fire.Entity!) ? YardCrew : 0);
         if (Find("ashes") is { } heap)
             foreach (var pan in Of("ash_pan").ToList())
                 if (Sim.Machines.CountOf(pan.Entity!, ash) is >= AshTrip and var lies && !Sim.Crew.Hauls.Any(h => h.Good == ash.Name && h.From.EntityId == pan.Id)) Sim.Crew.Add(ash, lies, pan.Entity!, heap, 1, IsSeconds(pan.Entity!) ? YardCrew : 0);

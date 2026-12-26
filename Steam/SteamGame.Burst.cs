@@ -21,6 +21,9 @@ public sealed partial class SteamGame
     public static int TornPipes(Entity thing) => TornBy(thing).Count(c => c == ';');
 
     private bool IsUp(Int3 cell) => Level.SecondIsUp && cell.Y >= Level.Storey;
+
+    /// <summary>Under a boiler upstairs that has no pump yet: it is still being built. A fire there would boil it dry and burst it, and everybody would wait for its coal; so nobody lights it.</summary>
+    private bool IsUnfed(Entity fire) => IsUp(fire.Cell) && Find("pump_2") == null;
     /// <summary>"boiler" as long as there is only one, or both stand side by side.</summary>
     private string BoilerName(Int3 cell) => Of("boiler").Select(b => IsUp(b.Entity!.Cell)).Distinct().Count() < 2 ? "boiler" : IsUp(cell) ? "boiler upstairs" : "boiler in the cellar";
 
@@ -124,6 +127,9 @@ public sealed partial class SteamGame
         // One of them, and not the other as well: two at a half are no more than a single fire.
         if (level < 250 && pressure >= 150 && fires.Count > 1 && OpeningOf(pump) >= 1000 && fires.Sum(OpeningAsked) > (level < 180 && pressure >= 220 ? 1000 : 1500) && fires.Where(f => OpeningAsked(f) > 500).MaxBy(OpeningAsked) is { } wide)
             return new("The pump cannot keep up", $"The glass shows {level / 10} %, and the pump gives all it has: {fires.Count} fires boil away more than it brings. Shut the damper of one to a half until it shows 40 %.{(IsHeldAt(wide) ? " Its regulator is switched off as long." : "")}", wide.Cell, () => Shut(wide, 500), Act: "Shut it to a half");
+        // The pump is driven by the steam it is to make possible. Under this it only just holds the glass, and whoever waits then waits for ever.
+        if (level is >= Dry and < 250 && pressure is >= 25 and < 80 && OpeningOf(pump) >= 1000 && fires.All(f => OpeningAsked(f) <= Embers) && fires.FirstOrDefault(f => CoalOn(f) > 0) is { } low)
+            return new("The pump has no steam", $"The glass{(alone ? "" : $" of the {which}")} shows {level / 10} %, and at {pressure / 100.0:0.0} bar the pump cannot bring more. A little more fire: open the damper to a half, and watch the glass.", low.Cell, () => Shut(low, 500), Act: "Open it to a half");
         if (level < 250 && pressure >= 25 && fires.All(f => OpeningAsked(f) <= Embers))
             return new("Wait for water", $"The glass{(alone ? "" : $" of the {which}")} shows {level / 10} %. The pump gives all it has: leave the fire low until a quarter is there again.", Find(glass)?.Cell);
         return null;

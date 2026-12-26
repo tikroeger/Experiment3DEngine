@@ -205,7 +205,7 @@ public sealed partial class SteamGame
             {
                 _burnt.Remove(fire.Id);
                 // With a stoker it is no task for the player, but what it costs to have sent the stoker elsewhere.
-                if (_workers.Count == 0) Record("The last coal has burnt, and the boiler lives on what heat it still holds. Put coal on, and open the damper.", fire.Entity!.Cell, true);
+                if (_workers.Count == 0) Record("The last coal has burnt, and the boiler lives on what heat it still holds. Put coal on.", fire.Entity!.Cell, true);
                 else Record($"A fire has burnt down: nobody was there to stoke. {Stoker} puts coal on as soon as there is time.", fire.Entity!.Cell);
             }
         }
