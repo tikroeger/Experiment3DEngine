@@ -365,8 +365,9 @@ public sealed partial class SteamHud : Control
     private sealed partial class Card : Control
     {
         private const float Tall = 56, Low = 34;
-        /// <summary>From four cards on the column reaches far down: whoever has nothing to say but how the day goes says it in one line.</summary>
-        private bool IsLow => Customer.Signed && !Asks && Hud._cards.Count(v => v.Visible) > 3;
+        /// <summary>From four cards on the column reaches far down: whoever has nothing to say but how the day goes says it in one line.
+        /// Also whoever asks: a row that grew then would push those under it away from the mouse.</summary>
+        private bool IsLow => Customer.Signed && Hud._cards.Count(v => v.Visible) > 3;
         public required SteamHud Hud;
         public required Customer Customer;
         private Button _sign = null!, _yes = null!, _no = null!;
@@ -385,6 +386,9 @@ public sealed partial class SteamHud : Control
             AddChild(_yes = LowButton("Yes", () => Hud.RushAnswered?.Invoke(Customer, true), size: Ui.Body));
             AddChild(_no = LowButton("No", () => Hud.RushAnswered?.Invoke(Customer, false), size: Ui.Body));
             Sheet.MakeMain(_yes);
+            foreach (var button in new[] { _yes, _no }) // they have to fit into a low row as well
+                foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed" })
+                    if (button.GetThemeStylebox(state) is StyleBoxFlat box) box.ContentMarginTop = box.ContentMarginBottom = 1;
             (_yes.Position, _yes.Size, _no.Position, _no.Size) = (new(Wide - 122, 11), new(56, 34), new(Wide - 62, 11), new(50, 34));
         }
 
@@ -403,7 +407,12 @@ public sealed partial class SteamHud : Control
             // Of those one does not know yet, one card is enough.
             Visible = Known(Customer) || Hud._game.Customers.First(c => !Known(c)) == Customer;
             float tall = IsLow ? Low : Tall;
-            if (CustomMinimumSize.Y != tall) CustomMinimumSize = new(Wide, tall);
+            if (CustomMinimumSize.Y != tall)
+            {
+                CustomMinimumSize = new(Wide, tall);
+                float top = IsLow ? 4 : 11, high = IsLow ? 26 : 34;
+                (_yes.Position, _yes.Size, _no.Position, _no.Size) = (new(Wide - 122, top), new(56, high), new(Wide - 62, top), new(50, high));
+            }
             QueueRedraw();
         }
 
@@ -424,6 +433,7 @@ public sealed partial class SteamHud : Control
             string pays = $"{c.CrownsAnHour:0.0} crowns/h";
             if (offered) { Ui.Write(this, new(16, 46), $"wants to sign, pays {pays}", Ui.Small, C.Accent); return; }
             var (rush, state) = Hud._game.WishOf(c) is { } wish ? (wish.Def, wish.State) : (null, RushState.None);
+            if (Asks && IsLow) return; // when, and what for, stands on the card, and beside the mouse
             if (Asks) { Ui.Write(this, new(16, 46), $"{rush!.From}-{rush.To}, {(rush.Pays == 2 ? "double" : $"{rush.Pays:0.#} times")} pay?", Ui.Small, C.Accent); return; }
             if (!IsLow) Ui.WriteRight(this, new(Wide - 12, 24), pays, Ui.Small, C.Dim);
             int today = !Hud._game.TodaySaysMuch(c) ? -1 : (int)(c.GotToday * 100 / c.WantedToday);
@@ -634,6 +644,8 @@ public sealed partial class SteamHud : Control
         private float _pressure, _level, _before, _turns;
         private double _since, _longSince;
         private int _trend, _creeps;
+        /// <summary>The glass of a boiler upstairs, in thousandths; under 0 for none.</summary>
+        private float _upper = -1;
         private float _early;
         private bool _looked;
 
@@ -644,6 +656,7 @@ public sealed partial class SteamHud : Control
             _pressure = Mathf.Lerp(_pressure, Game.Pressure, 1 - Mathf.Exp(-6 * (float)delta));
             // The glass has not been read before the first step, and it does not fill up when it is.
             _level = _level <= 0 ? Game.WaterLevel : Mathf.Lerp(_level, Game.WaterLevel, 1 - Mathf.Exp(-6 * (float)delta));
+            _upper = Game.UpperWater is not { } there ? -1 : _upper < 0 ? there : Mathf.Lerp(_upper, there, 1 - Mathf.Exp(-6 * (float)delta));
             _turns = Mathf.Lerp(_turns, Game.ShaftTurns, 1 - Mathf.Exp(-6 * (float)delta));
             if ((_since += delta) > 1.5)
             {
@@ -693,14 +706,25 @@ public sealed partial class SteamHud : Control
 
             Ui.Write(this, new(248, 30), "Water", Ui.Small, C.Dim);
             if (Game.Sim.Tick == 0) Ui.Write(this, new(248, 56), "...", Ui.Large, C.Dim, bold: true);
-            else Ui.Write(this, new(248, 56), $"{_level / 10:0} %", Ui.Large, _level < 250 ? C.Bad : _level is < 400 or > 850 ? C.Warn : C.Good, bold: true);
-            bool under = _level < 250 && Game.Sim.Tick > 0;
-            Ui.Write(this, new(248, 74), under ? "under the line" : "red line: 25 %", Ui.Small, under ? C.Bad : C.Dim);
+            // With a boiler on each floor the number is that of the lower glass, and a word says whose it is: one that runs dry must not hide behind the other.
+            float level = _upper >= 0 ? Math.Min(_level, _upper) : _level;
+            if (Game.Sim.Tick > 0) Ui.Write(this, new(248, 56), $"{level / 10:0} %", Ui.Large, level < 250 ? C.Bad : level is < 400 or > 850 ? C.Warn : C.Good, bold: true);
+            bool under = level < 250 && Game.Sim.Tick > 0;
+            Ui.Write(this, new(248, 74), _upper >= 0 ? _upper < _level ? "upstairs" : "in the cellar" : under ? "under the line" : "red line: 25 %", Ui.Small, under ? C.Bad : C.Dim);
             var glass = new Rect2(346, 14, 26, 104);
             DrawRect(glass.Grow(4), C.Accent.Darkened(0.45f));
             DrawRect(glass, new Color(0.10f, 0.09f, 0.09f));
-            float high = glass.Size.Y * Mathf.Clamp(_level / 1000, 0, 1);
-            DrawRect(new Rect2(glass.Position.X, glass.End.Y - high, glass.Size.X, high), new Color(0.38f, 0.66f, 0.86f));
+            void Fill(float x, float wide, float to)
+            {
+                float high = glass.Size.Y * Mathf.Clamp(to / 1000, 0, 1);
+                DrawRect(new Rect2(x, glass.End.Y - high, wide, high), new Color(0.38f, 0.66f, 0.86f));
+            }
+            Fill(glass.Position.X, _upper >= 0 ? 11 : glass.Size.X, _level);
+            if (_upper >= 0) // two glasses side by side: the cellar at the left, upstairs at the right
+            {
+                Fill(glass.Position.X + 15, 11, _upper);
+                DrawRect(new Rect2(glass.Position.X + 11, glass.Position.Y, 4, glass.Size.Y), C.Accent.Darkened(0.45f));
+            }
             float low = glass.End.Y - glass.Size.Y * 0.25f;
             DrawLine(new(glass.Position.X - 4, low), new(glass.End.X + 4, low), C.Bad, 2);
             if (Size.X > Wide) DrawShaft(new(458, 60));

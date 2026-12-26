@@ -84,6 +84,9 @@ public sealed partial class SteamGame
     /// <summary>Can the upper boiler be joined to the others? A cold one swallows all the steam there is, and every floor stands still; it should have nearly as much as they, or plenty.</summary>
     public bool UpperIsReady => Find("main_2") != null && UpperPressure >= 100 && (UpperPressure >= Pressure - 50 || UpperPressure >= 200);
 
+    /// <summary>What the glass of a boiler upstairs shows, in thousandths; null without one, or as long as it has neither water nor fire.</summary>
+    public int? UpperWater => Of("firebox").FirstOrDefault(f => IsUp(f.Entity!.Cell) && !IsUnfed(f.Entity!)) is { Entity: { } fire } && Sim.Networks.FindGauge("glass_2") is { } glass && (glass.Value > 0 || CoalOn(fire) > 0) ? glass.Value : null;
+
     private string ValveName(Entity valve) => valve == Find("main_2") ? "upper main valve" : "main valve";
 
     /// <summary>What the pipe or shaft reads that a fault leaks into.</summary>
