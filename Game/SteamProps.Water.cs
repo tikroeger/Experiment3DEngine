@@ -7,8 +7,8 @@ public static partial class SteamProps
     private const float RedLine = 0.25f;
 
     /// <summary>
-    /// The water glass of a boiler, with the red line on its plate and above the drum a signal as at a railway. While the water is fine its arm hangs down. Under the red line
-    /// the arm swings out, and column and lamp glow red; the lamp swells and fades slowly, the lower the water the brighter.
+    /// The water glass of a boiler, with the red line on its plate and above the drum a signal as at the first railways: a disc that stands edge-on while the water is fine.
+    /// Under the red line it turns its face, and column and lamp glow red; the lamp swells and fades slowly, the lower the water the brighter.
     /// </summary>
     private static Node3D WaterGauge()
     {
@@ -23,18 +23,22 @@ public static partial class SteamProps
         b.Add(ModelKit.Box(red, new(0.34f, high * RedLine, 0.012f), 0.003f), new(0, foot + high * RedLine / 2, 0.024f));
         foreach (float y in new[] { 0.13f, 0.91f }) b.Add(ModelKit.Disc(Brass, 0.10f, 0.09f, 0.02f), new(0, y, 0.10f));
         for (int i = 2; i <= 5; i++) b.Add(ModelKit.Box(black, new(0.07f, 0.018f, 0.01f), 0.002f), new(0.12f, foot + i * high / 5, 0.03f));
-        // The mast, so high that nobody who stands before the boiler hides the arm; the lamp in its ring looks to the front.
+        // The mast, so high that nobody who stands before the boiler hides the disc; the lamp in its ring looks to the front.
         const float mast = 2.05f;
-        b.Rod(Stuff.Enamel(Black, 0.4f), new(0, 0.94f, 0.05f), new(0, mast, 0.05f), 0.032f, 10);
+        b.Rod(Stuff.Enamel(Black, 0.4f), new(0, 0.94f, 0.05f), new(0, mast + 1.30f, 0.05f), 0.028f, 10);
         b.Add(ModelKit.Disc(Brass, 0.05f, 0.05f, 0.015f, 14), new(0, 0.97f, 0.05f));
         b.Add(ModelKit.Disc(Brass, 0.135f, 0.08f, 0.02f, 28), new(0, mast + 0.10f, 0.05f), new(90, 0, 0));
         b.Add(SoftMesh.Ball(Brass, 0.04f, 0.05f, 0.04f, 10), new(0, mast + 0.27f, 0.05f));
-        var arm = new ModelBuilder();
-        arm.Add(ModelKit.Box(red, new(0.86f, 0.21f, 0.03f), 0.01f), new(-0.46f, 0, 0));
-        arm.Add(ModelKit.Box(cream, new(0.10f, 0.214f, 0.034f), 0.004f), new(-0.72f, 0, 0));
-        arm.Add(ModelKit.Disc(Brass, 0.06f, 0.06f, 0.015f, 16), default, new(90, 0, 0));
-        var signal = arm.Build("Arm");
-        signal.Position = new(0, mast - 0.14f, 0.11f);
+        // The disc: pale, so that it stands out before brick and iron, with a red bar across.
+        var disc = new ModelBuilder();
+        var pale = new StandardMaterial3D { AlbedoColor = new(0.95f, 0.92f, 0.82f), Roughness = 0.5f, EmissionEnabled = true, Emission = new(1f, 0.93f, 0.78f), EmissionEnergyMultiplier = 0 };
+        var bar = new StandardMaterial3D { AlbedoColor = new(0.78f, 0.05f, 0.03f), Roughness = 0.5f, EmissionEnabled = true, Emission = new(1f, 0.08f, 0.03f), EmissionEnergyMultiplier = 0 };
+        disc.Add(ModelKit.Disc(Brass, 0.62f, 0.060f, 0.008f, 48), default, new(90, 0, 0));
+        disc.Add(ModelKit.Disc(pale, 0.56f, 0.066f, 0.008f, 48), default, new(90, 0, 0));
+        disc.Add(ModelKit.Box(bar, new(1.00f, 0.27f, 0.074f), 0.01f), default);
+        disc.Add(ModelKit.Text(disc.Paint(new Color(0.97f, 0.94f, 0.86f), 0.5f), "WATER", 0.19f), new(0, 0, 0.040f));
+        var signal = disc.Build("Disc");
+        signal.Position = new(0, mast + 0.72f, 0.05f);
 
         var water = new StandardMaterial3D { AlbedoColor = new(0.25f, 0.60f, 1f), Roughness = 0.15f, EmissionEnabled = true, Emission = new(0.25f, 0.60f, 1f), EmissionEnergyMultiplier = 0.35f };
         var column = new Node3D { Name = "Level", Position = new(0, foot, 0.10f) };
@@ -43,25 +47,25 @@ public static partial class SteamProps
         var eye = new MeshInstance3D { Name = "Eye", Mesh = SoftMesh.Ball(lens, 0.110f, 0.110f, 0.060f, 18), Position = new(0, mast + 0.10f, 0.090f) };
         var light = new OmniLight3D { Name = "Warning", LightColor = new(1f, 0.16f, 0.07f), OmniRange = 2.0f, LightSpecular = 0.1f, Position = new(-0.25f, mast, 0.45f), Visible = false };
         var glass = PropKit.Root("Glass", b.Build("Body"), column, eye, signal, light);
-        glass.AddChild(new LowWater(column, high, water, lens, light, signal) { Name = "LowWater" });
+        glass.AddChild(new LowWater(column, high, water, lens, light, signal, pale, bar) { Name = "LowWater" });
         return glass;
     }
 
     /// <summary>Looks at how high the column of a glass stands and lights the warning.</summary>
     private sealed partial class LowWater : Node
     {
-        private readonly Node3D _column = null!, _arm = null!;
+        private readonly Node3D _column = null!, _disc = null!;
         private readonly float _high;
-        private readonly StandardMaterial3D _water = null!, _lens = null!;
+        private readonly StandardMaterial3D _water = null!, _lens = null!, _pale = null!, _bar = null!;
         private readonly OmniLight3D _light = null!;
         private float _low, _time;
 
         public LowWater() { }
-        public LowWater(Node3D column, float high, StandardMaterial3D water, StandardMaterial3D lens, OmniLight3D light, Node3D arm) =>
-            (_column, _high, _water, _lens, _light, _arm) = (column, high, water, lens, light, arm);
+        public LowWater(Node3D column, float high, StandardMaterial3D water, StandardMaterial3D lens, OmniLight3D light, Node3D disc, StandardMaterial3D pale, StandardMaterial3D bar) =>
+            (_column, _high, _water, _lens, _light, _disc, _pale, _bar) = (column, high, water, lens, light, disc, pale, bar);
 
-        private const float Hangs = 1.35f;
-        public override void _Ready() => _arm.Rotation = new(0, 0, Hangs);
+        private const float Aside = 1.92f; // edge-on as the camera stands
+        public override void _Ready() => _disc.Rotation = new(0, Aside, 0);
 
         public override void _Process(double delta)
         {
@@ -73,7 +77,10 @@ public static partial class SteamProps
             float swell = _low * (0.72f + 0.28f * Mathf.Sin(_time * Mathf.Pi));
             var colour = new Color(0.25f, 0.60f, 1f).Lerp(new(1f, 0.13f, 0.05f), Mathf.Min(1, _low * 2.2f));
             (_water.AlbedoColor, _water.Emission, _water.EmissionEnergyMultiplier) = (colour, colour, 0.35f + 1.6f * swell);
-            _arm.Rotation = new(0, 0, Hangs * (1 - Mathf.SmoothStep(0, 0.45f, _low)));
+            float shown = Mathf.SmoothStep(0, 0.45f, _low);
+            _disc.Rotation = new(0, Mathf.Lerp(Aside, 0.35f, shown), 0);
+            // It has its own light, or it would be grey at dusk.
+            (_pale.EmissionEnergyMultiplier, _bar.EmissionEnergyMultiplier) = (shown * (0.18f + 0.22f * swell), shown * (0.25f + 0.35f * swell));
             _lens.EmissionEnergyMultiplier = 6 * swell;
             (_light.Visible, _light.LightEnergy) = (_low > 0, 1.1f * swell);
         }
