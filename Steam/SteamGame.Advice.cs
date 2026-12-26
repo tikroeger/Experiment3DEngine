@@ -146,6 +146,7 @@ public sealed partial class SteamGame
         if (hungry != null && CoalOn(hungry) == 0) return Coal();
         // Seconds count here, and N must not mean something else every other moment: it stands above everything that can wait, and until the strain is over.
         if (Straining() is { } strain) return strain;
+        if (FirstStart() is { Urgent: true } tooFar) return tooFar;
         // A needle that hangs while a boiler full of steam stands behind a shut valve: no waiting, no coal and no damper helps as much as that valve.
         if (started && pressure < GoodNeedle && UpperPressure > pressure + 20 && OpenUpper(true) is { } joins) return joins with { Urgent = true };
         bool near = RushIsNear;
@@ -165,6 +166,8 @@ public sealed partial class SteamGame
         foreach (var (glass, pump) in new[] { ("glass", "pump"), ("glass_2", "pump_2") })
             if (Sim.Networks.FindGauge(glass)?.Value > (decides ? 900 : 750) && OpeningOf(pump) > 500 && !IsHeld(pump))
                 return new("Less water", "The glass fills up, and every bucket of cold water costs heat. Shut the pump to a half.", At(pump), Opens(pump, 500));
+        // One press, and it gives the power that every offer asks about.
+        if (FirstStart() is { Title: "The tall engine is warm" } warm) return warm;
         // And before anything that is only care: the question the level is won with.
         if (!Done && _wishes.FirstOrDefault(w => w.State == RushState.Asked && w.Def.Wins) is { } great) return Asks(great);
         // What has only just been wished for goes before all care that can wait: Yes and No stand in the row already, and here is what it brings.
@@ -208,7 +211,7 @@ public sealed partial class SteamGame
 
         // A promise made in the morning and a shaft that has sagged since: said while there is still time to bring it up. After all that has a cure of its own, for a dry bearing or a narrow damper may be the reason.
         if (_wishes.FirstOrDefault(w => w.State == RushState.Agreed && Clock.TimeOfDay > w.Def.BeginsAt - 2700) is { } soon && open && ShaftTurns < WellUp(Customer(soon.Def.Customer)))
-            return new($"Not fast enough for {soon.Def.From}", $"You have promised the {Customer(soon.Def.Customer).Def.Title.ToLowerInvariant()} more from {soon.Def.From} on, and the shaft makes only {ShaftTurns} turns. It should have {WellUp(Customer(soon.Def.Customer))} by then: less load until it has, or more steam.", Customer(soon.Def.Customer).Def.Cell, Choose: true);
+            return new($"Not fast enough for {soon.Def.From}", $"You have promised the {Customer(soon.Def.Customer).Def.Title.ToLowerInvariant()} more from {soon.Def.From} on, and the shaft makes only {ShaftTurns} turns. It should have {WellUp(Customer(soon.Def.Customer))} by then: less load until it has, or more steam.{TallIsCold}", Customer(soon.Def.Customer).Def.Cell, Choose: true);
 
         // Before anything that can be bought or signed: a promise that runs does not wait until a piece is built.
         if (WakeIt(fires) is { } wake) return wake;
@@ -334,7 +337,7 @@ public sealed partial class SteamGame
         int wants = takes.Sum(WantsNow);
         long shuts = takes.SelectMany(c => c.Def.Hours).Select(h => (long)h.To).Where(t => t > Clock.TimeOfDay).DefaultIfEmpty(0).Min();
         return new("The shaft slows down", $"{ShaftTurns} turns, and under {first.Breaks} threads strain. All together want {wants} units, and at {Pressure / 100.0:0.0} bar the works make about {MakesNow}{(wants <= MakesNow ? ": nothing is left for the shaft" : "")}. "
-            + (shuts > 0 && shuts - Clock.TimeOfDay < 3600 ? $"At {ScenarioTime(shuts)} somebody shuts: it may hold until then. If not, click on somebody's row and cut them off." : "Click on somebody's row and cut them off for a while.")
+            + (shuts > 0 && shuts - Clock.TimeOfDay < 3600 ? $"At {ScenarioTime(shuts)} somebody shuts: it may hold until then. If not, click on somebody's row and cut them off." : "Click on somebody's row and cut them off for a while.") + TallIsCold
             // An open question beside it must not look like something else: a yes comes on top of this.
             + (Asked is { } asks && PeakWith(asks) > MakesNow ? $" The {Customer(asks.Def.Customer).Def.Title.ToLowerInvariant()} still asks: a yes makes it {PeakWith(asks)} units from {asks.Def.From} on." : ""), first.Def.Cell, Holds: Sags, Choose: true);
 

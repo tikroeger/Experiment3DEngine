@@ -189,7 +189,7 @@ public sealed partial class SteamGame
         if (piece.Open is { } open && built != null && Sim.Machines.Of(built)?.Node is { } node) node.Opening = open;
         if (piece.Water > 0) Sim.Networks.Put(piece.Corners[0], Sim.Networks.Catalog.KindId(piece.Thing), PlantKit.Water, piece.Water, Cold);
         if (piece.Thing == SteamDefs.SmallEngine && Of(piece.Thing).LastOrDefault() is { Entity: { } engine }) Sim.Machines.Faults.Set(engine, Bearing, DryAtFirst);
-        if (IsBuilt(set)) Record($"{set.Title}: ready for work.", piece.Corners[0]);
+        if (IsBuilt(set)) Record(set.Pieces.Any(p => p.Thing == LargeMachines.Upright) ? $"{set.Title}: all of it stands. The tall engine is cold, and waits for you to start it." : $"{set.Title}: ready for work.", piece.Corners[0]);
         return Reason.None;
     }
 

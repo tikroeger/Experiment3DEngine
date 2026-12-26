@@ -1428,7 +1428,7 @@ public class SteamMillTests
         Assert.True(game.SetOpening(tall.Entity!, 1000).IsNone);
         for (int i = 0; i < 60 * 40 && SteamGame.IsUnproved(tall.Entity!); i++) game.Step();
         Assert.Contains("The tall engine runs!", news);
-        Assert.DoesNotContain("hammer", news);
+        Assert.DoesNotContain("heavy thud", news);
         Assert.True(game.CouldMake >= without + 8, $"{without} and then {game.CouldMake}"); // its boiler alone already gives the old engine work
     }
 
@@ -1440,12 +1440,44 @@ public class SteamMillTests
         string news = "";
         game.News += n => news += n.Text;
         Assert.True(game.SetOpening(tall.Entity!, 1000).IsNone);
-        for (int i = 0; i < 60 * 60 && !news.Contains("hammer"); i++) game.Step();
-        Assert.Contains("A blow like a hammer!", news);
+        // While somebody is on the way there it is not too late.
+        var card = game.Advise();
+        Assert.Equal(("Too far: the tall engine is cold", true), (card.Title, card.Urgent));
+        Assert.True(card.Do!().IsNone);
+        for (int i = 0; i < 60 * 30 && tall.Node!.Opening == 0; i++) game.Step();
+        Assert.Equal(SteamGame.Crack, tall.Node!.Opening);
+        Assert.True(game.SetOpening(tall.Entity!, 0).IsNone);
+        for (int i = 0; i < 60 * 10 && tall.Node.Opening > 0; i++) game.Step();
+        Assert.DoesNotContain("heavy thud", news);
+        Assert.True(SteamGame.ColdFor(tall.Entity!) > 0, "warm before it could knock");
+
+        Assert.True(game.SetOpening(tall.Entity!, 1000).IsNone);
+        for (int i = 0; i < 60 * 60 && !news.Contains("heavy thud"); i++) game.Step();
+        Assert.Contains("A heavy thud!", news);
         Assert.False(tall.Broken);
         Assert.Equal(0, tall.Node!.Opening);
         Assert.Equal(SteamGame.WarmsFor, SteamGame.ColdFor(tall.Entity!));
         Assert.Contains(game.Ails(), a => a.Thing == tall.Entity && a.Fault.Name == SteamGame.Bearing);
+    }
+
+    /// <summary>Bought at noon it stood there without a word until the evening, for the needle was low; and then the card wanted somebody cut off for want of power.</summary>
+    [Fact]
+    public void ALowNeedleDoesNotHideTheColdEngine()
+    {
+        var (game, tall) = WithATallEngine();
+        foreach (var w in game.Wishes.Where(w => w.State == RushState.Asked).ToList()) game.Answer(game.Customer(w.Def.Customer), false);
+        var bot = new AdviceBot(4);
+        bool asked = false;
+        for (int i = 0; i < 60 * 60 * 8 && !asked; i++)
+        {
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), false);
+            foreach (var fire in game.Of("firebox")) fire.Node!.Opening = Math.Min(fire.Node.Opening, game.Pressure > 160 ? 0 : 1000);
+            asked = game.Advise() is { Title: "Start the tall engine?" } && game.Pressure < SteamGame.GoodNeedle;
+            if (game.Advise().Title != "Start the tall engine?") bot.Act(game);
+            game.Step();
+        }
+        Assert.True(asked, "never asked below the good needle");
+        Assert.Equal(0, tall.Node!.TotalCycles);
     }
 
     /// <summary>The card asks when somebody could do it, and whoever says "Ask me at noon" or "tomorrow" is asked then.</summary>
