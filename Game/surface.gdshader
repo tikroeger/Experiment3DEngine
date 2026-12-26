@@ -88,7 +88,8 @@ void fragment() {
 	float foot = clamp((0.9 - COLOR.a) / 0.3, 0.0, 1.0); // 1 where an upright face meets the ground, 0 a metre above
 	float upright = 1.0 - smoothstep(0.3, 0.7, abs(up.y));
 	for (int i = 0; i < (cut ? 0 : grains); i++) {
-		if (distance(tone, grain_colour[i]) > 0.012) continue;
+		// The mesh keeps colours in 256 steps and rounds down: the darker a tone, the further off its hue may be.
+		if (distance(tone, grain_colour[i]) > max(0.012, 0.0068 / max(most, 0.1))) continue;
 		vec4 shape = grain_shape[i];
 		float pixel = 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
 		if (grain_laid[i] != 0) {

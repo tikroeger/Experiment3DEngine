@@ -10,10 +10,11 @@ ambient 12
 // What the height does: coal lies in the cellar, and the power leaves the house two storeys above it. Whatever stands high wants its coal, water or oil carried up;
 // whatever stands low wants its power brought up, by pipe or by shaft. On each floor one place is free, in the west.
 material cobble kind=solid color=0.36,0.33,0.31
-material yard_brick kind=solid color=0.44,0.17,0.11
-material hall_tile kind=solid color=0.27,0.095,0.070
-material hall_boards kind=solid color=0.34,0.21,0.12
-material stokehold kind=solid color=0.30,0.20,0.165
+material yard_brick kind=solid color=0.36,0.185,0.130
+// Stone, grey brick and scrubbed boards underfoot, so that copper, brass and red iron stand out against them.
+material hall_tile kind=solid color=0.200,0.235,0.205
+material hall_boards kind=solid color=0.35,0.285,0.205
+material stokehold kind=solid color=0.180,0.200,0.240
 
 legend
 c = solid cobble
