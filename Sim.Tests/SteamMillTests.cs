@@ -1373,7 +1373,7 @@ public class SteamMillTests
         while (tall.Node.Opening == 0) game.Step(); // somebody has to go there
         long from = game.Clock.TimeOfDay;
         for (int i = 0; i < 60 * 60 && SteamGame.ColdFor(tall.Entity!) > 0; i++) game.Step();
-        Assert.InRange((game.Clock.TimeOfDay - from) / 60, 25, 45); // half an hour of the day, however fast the day goes by
+        Assert.InRange((game.Clock.TimeOfDay - from) / 60, 28, 34); // half an hour of the day, however fast the day goes by
         Assert.Equal(without, game.CouldMake);
 
         // Half warm it is half warm in a save as well.
@@ -1390,7 +1390,7 @@ public class SteamMillTests
         for (int i = 0; i < 60 * 40 && SteamGame.IsUnproved(tall.Entity!); i++) game.Step();
         Assert.Contains("The tall engine runs!", news);
         Assert.DoesNotContain("hammer", news);
-        Assert.True(game.CouldMake > without + 10, $"{without} and then {game.CouldMake}");
+        Assert.True(game.CouldMake >= without + 8, $"{without} and then {game.CouldMake}"); // its boiler alone already gives the old engine work
     }
 
     /// <summary>Opened all the way while it is cold it knocks: nothing breaks, but the throttle is shut again and the bearing wants oil.</summary>

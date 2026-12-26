@@ -30,7 +30,7 @@ public sealed partial class SteamGame
         if (Sim.Machines.Of(e)?.Node is { } node) node.Opening = 0;
     }
 
-    /// <summary>Every second.</summary>
+    /// <summary>At the end of every second, and once in each: what is called at its beginning is called in each of its first six ticks.</summary>
     private void WarmUp()
     {
         foreach (var m in Of(LargeMachines.Upright).Where(m => !m.Broken && IsUnproved(m.Entity!)).ToList())

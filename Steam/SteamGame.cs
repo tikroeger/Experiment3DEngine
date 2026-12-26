@@ -166,6 +166,7 @@ public sealed partial class SteamGame
                     Reckon(c);
                 }
                 MindStock();
+                WarmUp();
             }
         }
         if (_waiting != null && Sim.Tick % 6 == 0) PlaceWaiting();
@@ -205,7 +206,6 @@ public sealed partial class SteamGame
         opened.RemoveAll(c => c.Def.Hours.All(h => Clock.TimeOfDay - h.From > ClockRate * 2));
         if (opened.Count > 0 && !Clock.Paused) Say($"{Names(opened)} open{(opened.Count == 1 ? "s" : "")}.", opened[0].Def.Cell);
         TendFires();
-        WarmUp();
         Watch();
         foreach (var fire in Of("firebox"))
         {
