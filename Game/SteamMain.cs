@@ -494,7 +494,7 @@ public partial class SteamMain : Node3D
             var turns = new HashSet<int>(); // engines on one shaft turn alike: the number is written once
             foreach (string name in new[] { LargeMachines.Upright, SteamDefs.NewEngine, SteamDefs.SmallEngine })
                 foreach (var engine in _game.Of(name))
-                    if (!engine.Broken && engine.Node != null && (turns.Add(_sim.Networks.Reading(engine.Node, 1)) || IsNear(Middle(engine.Entity!)))) _machineTags.Add(new(Middle(engine.Entity!) + Vector3.Up * 1.1f, $"{SteamDefs.Title(name)}: {_sim.Networks.Reading(engine.Node, 1)} turns", Ui.Colours.Text, 1));
+                    if (!engine.Broken && engine.Node != null && (turns.Add(_sim.Networks.Reading(engine.Node, 1)) || IsNear(Middle(engine.Entity!)))) _machineTags.Add(new(Middle(engine.Entity!) + Vector3.Down * (engine.Entity!.Def.Size.Y / 2f + 1.9f), $"{SteamDefs.Title(name)}: {_sim.Networks.Reading(engine.Node, 1)} turns", Ui.Colours.Text, 1));
             foreach (var c in _game.Customers)
                 if (SignOf(c) is { Text.Length: > 0 } sign) _machineTags.Add(sign);
             _machineTags.RemoveAll(t => UnderPanel(t));
