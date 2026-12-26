@@ -123,6 +123,27 @@ public static partial class SteamProps
         return model;
     }
 
+    /// <summary>
+    /// A lamp by which a machine is tended after dark: a brass stem that bends over, an enamelled shade and an opal globe in it. Its light falls from above and before, on the side one looks at.
+    /// </summary>
+    /// <param name="foot">Where the stem stands.</param>
+    /// <param name="over">The middle of the shade.</param>
+    /// <param name="before">How far before the shade the light is, towards +Z.</param>
+    private static void WorkLamp(SteamModel model, Vector3 foot, Vector3 over, float before, float energy, float reach)
+    {
+        var opal = new StandardMaterial3D { AlbedoColor = new(1f, 0.80f, 0.50f), Roughness = 0.4f, EmissionEnabled = true, Emission = new(1f, 0.72f, 0.38f), EmissionEnergyMultiplier = 1.8f };
+        model.With(Part("WorkLamp", b =>
+        {
+            Vector3 bend = new(foot.X, over.Y + 0.16f, foot.Z), end = over + new Vector3(0, 0.16f, 0);
+            Turned(b, Brass, foot, default, 16, (0.05f, 0), (0.05f, 0.02f), (0.02f, 0.05f));
+            Pipe(b, Brass, 0.016f, foot, bend, end, over + new Vector3(0, 0.08f, 0));
+            Turned(b, Green, over, default, 28, (0.20f, 0), (0.20f, 0.012f), (0.10f, 0.075f), (0.04f, 0.10f), (0, 0.10f));
+            b.Add(Hoop(Brass, 0.204f, 0.19f, 0.014f, 28), over);
+            b.Add(SoftMesh.Ball(opal, 0.09f, 0.085f, 0.09f, 18), over - new Vector3(0, 0.05f, 0));
+        }));
+        model.AddChild(Lamplight.Of(new OmniLight3D { LightColor = new(1f, 0.80f, 0.54f), OmniRange = reach, LightEnergy = energy, LightSpecular = 0.4f, Position = over + new Vector3(0, 0.25f, before) }, opal));
+    }
+
     /// <summary>The brick hearth under an <see cref="OldBoiler"/>, on two by two cells and one high. Smoke leaves at the back of its first cell.</summary>
     public static SteamModel OldFirebox()
     {
@@ -143,6 +164,7 @@ public static partial class SteamProps
         Hearth(model, new(0, 0.60f, 0.95f), 0.32f);
         // Each time the door is opened a little smoke comes out over it, for thirty years now.
         model.With(new MeshInstance3D { Name = "Blackened", Mesh = new QuadMesh { Size = new(1.72f, 0.84f) }, MaterialOverride = Smoked, Position = new(0, 0.55f, 0.9345f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }, (_, _, _) => { });
+        WorkLamp(model, new(-0.92f, 0.97f, 0.88f), new(-0.55f, 2.25f, 1.10f), 1.0f, 2.0f, 4.6f); // over boiler and fire
         // An iron stack in the corner behind the boiler. It smokes as long as anything burns, so that one sees from the other end of the works when the fire is out.
         model.With(Part("Stack", b =>
         {
@@ -295,6 +317,7 @@ public static partial class SteamProps
             b.Add(ModelKit.Box(Brass, new(0.11f, 0.09f, 0.14f), 0.012f), default);
             b.Rod(Steel, default, new(0, 0.30f, 0), 0.020f, 10);
         }), (n, s, _) => n.Position = new(x, foot + Crank(s.Turn + Mathf.Pi / 2, throwOf, rod).Reach + 0.012f * s.Knock * Jerk(s.Turn), 0));
+        WorkLamp(model, new(0.88f, 0.14f, -0.36f), new(0.42f, 2.10f, 0.05f), 1.0f, 2.4f, 4.6f);
         return model.Gland(new(x, head - 0.16f, 0.05f)).Bearing(new(x + 0.20f, foot, 0), 0.085f, 0.12f).Chuffs(new(-0.5f, 1.98f, -0.32f));
     }
 

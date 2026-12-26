@@ -17,8 +17,8 @@ public sealed record Advice(string Title, string How, Int3? Where = null, Func<R
 /// </summary>
 public sealed class AdviceCard
 {
-    /// <summary>Seconds of play for which an advice stands at least.</summary>
-    public const int Stands = 4;
+    /// <summary>Seconds of play for which an advice stands at least, and those a long one stands before it gives way to one about something else.</summary>
+    public const int Stands = 4, Reads = 8;
     private Advice? _shown;
     private long _since;
     private string _chosen = "";
@@ -27,11 +27,15 @@ public sealed class AdviceCard
     {
         var next = game.Advise(chosen);
         bool other = _shown == null || next.Title != _shown.Title;
-        if (other && _shown is { Urgent: false } && _shown.Holds?.Invoke() != false && !next.Urgent && _chosen == (chosen?.Name ?? "") && game.Phase == SteamPhase.Day && game.Sim.Tick - _since is >= 0 and < Stands * 60) return _shown;
+        if (other && _shown is { Urgent: false } && _shown.Holds?.Invoke() != false && !next.Urgent && _chosen == (chosen?.Name ?? "") && game.Phase == SteamPhase.Day && game.Sim.Tick - _since is >= 0 and var stood && stood < 60 * SecondsFor(_shown, next)) return _shown;
         if (other) _since = game.Sim.Tick;
         _chosen = chosen?.Name ?? "";
         return _shown = next;
     }
+
+    /// <summary>As long as it takes to read: three words and a half a second. But what is to be done now with the same thing takes the place of what is no longer true.</summary>
+    private static int SecondsFor(Advice shown, Advice next) =>
+        shown.Where == next.Where ? Stands : Math.Clamp((int)(shown.How.Split(' ').Length / 3.5), Stands, Reads);
 
     /// <summary>The player has done something: whatever comes next may be shown at once.</summary>
     public void Done() => _shown = null;
@@ -95,7 +99,7 @@ public sealed partial class SteamGame
     public Advice Advise(SetDef? chosen = null)
     {
         if (Phase == SteamPhase.Night) return new("Turn the page", "Read what the day brought, then go on to the next one.", Holds: () => Phase == SteamPhase.Night);
-        var fires = Of("firebox").Select(m => m.Entity!).ToList();
+        var fires = Of("firebox").Select(m => m.Entity!).Where(f => !IsUnfed(f)).ToList();
         int pressure = Pressure, level = WaterLevel;
         bool open = _customers.Any(c => c.Open && !c.Away), started = !Clock.Paused;
         Int3? At(string name) => Find(name)?.Cell;
@@ -119,9 +123,16 @@ public sealed partial class SteamGame
         if (WaterFor("glass_2", "pump_2", fires.Except(below).ToList(), UpperPressure) is { } above) return above;
         // Whoever takes their time on the first morning is not to lose the thread over coal and needle: nothing goes on before this valve is open.
         if (!started && OpeningOf("main") == 0 && pressure >= 120) return OpenMain(started)!;
+        // As long as nobody stokes, a fire that is out is the reason for everything else that goes wrong, and it is said before all of that; one that is nearly out, before anything that can wait.
+        var hungry = _workers.Count > 0 ? null : fires.FirstOrDefault(f => CoalOn(f) == 0) ?? fires.FirstOrDefault(f => CoalOn(f) < 2);
+        Advice Coal() => CoalOn(hungry!) == 0
+            ? new("Coal on the fire", "The fire is out. Click the firebox, then \"Shovel coal\".", hungry!.Cell, () => Stoke(hungry!), true)
+            : new("Coal on the fire", "Click the firebox, then \"Shovel coal\".", hungry!.Cell, () => Stoke(hungry!));
+        if (hungry != null && CoalOn(hungry) == 0) return Coal();
         // Seconds count here, and N must not mean something else every other moment: it stands above everything that can wait, and until the strain is over.
         if (Straining() is { } strain) return strain;
         bool near = RushIsNear;
+        if (hungry != null && pressure <= 400) return Coal(); // and not "shut the damper" for a needle that falls by itself in a moment
         foreach (var fire in fires)
             if (pressure > 400 && OpeningAsked(fire) > 100 && Sim.Machines.Of(fire) is { Node: not null } m && HolderOf(m) == null)
                 return new("Too much steam", "The safety valve blows, and that is coal thrown away. Shut the damper of the firebox.", fire.Cell, () => SetOpening(fire, 100));
@@ -145,11 +156,10 @@ public sealed partial class SteamGame
         if (AboutFaults() is { } care) return care;
 
         // ---- fire, water, steam ----
-        if (CanHire) return new("Take on a stoker", "Ada stokes, carries ashes and sets the valves from now on, one after the other. Today is a trial and costs nothing, then it is 6 crowns a day.", World.Markers["stoker"].Cell, Hire, Act: "Hire Ada");
-        if (_workers.Count == 0 && fires.FirstOrDefault(f => CoalOn(f) < 2) is { } hungry)
-            return new("Coal on the fire", "Click the firebox, then \"Shovel coal\".", hungry.Cell, () => Stoke(hungry));
         // A damper that was shut because the needle stood high is to be opened again in time: before a promise, and when more is wanted than the fires boil as they stand.
         if ((open || near) && pressure < (near ? HighNeedle : _customers.Where(c => c.Open && !c.Away && !c.CutOff).Sum(WantsNow) * 1000 > FireBoils * fires.Sum(OpeningAsked) ? 280 : 250) && WideOpen(fires, level) is { } wide1) return wide1;
+        // After coal and damper: whoever does not want anybody still has to hear what the fire needs.
+        if (CanHire) return new("Take on a stoker", "Ada stokes, carries ashes and sets the valves from now on, one after the other. Today is a trial and costs nothing, then it is 6 crowns a day.", World.Markers["stoker"].Cell, Hire, Act: "Hire Ada");
         if (Mains.Any(v => OpeningAsked(v) < 1000) && pressure >= 120 && OpenMain(started) is { } opens) return opens;
         if (!IsHeld("pump"))
         {
@@ -340,7 +350,7 @@ public sealed partial class SteamGame
         bool Low() => Pressure < GoodNeedle + 10 && _customers.Any(c => c.Open && !c.Away);
         const string title = "The needle is low";
         string bar = $"{Pressure / 100.0:0.0} bar, and the engines run best from two on. ";
-        if (Of("firebox").FirstOrDefault(f => !f.Broken && CoalOn(f.Entity!) == 0) is { Entity: { } empty })
+        if (Of("firebox").FirstOrDefault(f => !f.Broken && !IsUnfed(f.Entity!) && CoalOn(f.Entity!) == 0) is { Entity: { } empty })
             return new(title, bar + $"There is no coal in {(Of("firebox").Skip(1).Any() ? "one of the fires" : "the fire")}: "
                 + (Errands.Count > 0 ? "whoever stokes is on another errand. Give no other until the needle climbs." : "somebody is on the way with some."), empty.Cell, Holds: Low);
         int wants = _customers.Where(c => c.Open && !c.Away && !c.CutOff).Sum(WantsNow);
@@ -411,13 +421,13 @@ public sealed partial class SteamGame
     }
 
     /// <summary>The fire under a boiler that stands on another floor than the first.</summary>
-    private Entity? FireUpstairs => !Level.SecondIsUp ? null : Of("firebox").Select(f => (f.Broken, Entity: f.Entity!)).FirstOrDefault(f => !f.Broken && f.Entity.Cell.Y >= Level.Storey && World.Entities.At(f.Entity.Cell + Int3.Up).Any(e => e.Def.Name == "boiler")).Entity;
+    private Entity? FireUpstairs => !Level.SecondIsUp ? null : Of("firebox").Select(f => (f.Broken, Entity: f.Entity!)).FirstOrDefault(f => !f.Broken && f.Entity.Cell.Y >= Level.Storey && !IsUnfed(f.Entity) && World.Entities.At(f.Entity.Cell + Int3.Up).Any(e => e.Def.Name == "boiler")).Entity;
 
     /// <summary>Units of steam that one fire boils in a step.</summary>
     private const int FireBoils = 10;
 
     /// <summary>Fires with a boiler on them; one that is still being built boils nothing.</summary>
-    private int Fires => Of("firebox").Count(m => !m.Broken && World.Entities.At(m.Entity!.Cell + Int3.Up).Any(e => e.Def.Name == "boiler"));
+    private int Fires => Of("firebox").Count(m => !m.Broken && !IsUnfed(m.Entity!) && World.Entities.At(m.Entity!.Cell + Int3.Up).Any(e => e.Def.Name == "boiler"));
     /// <summary>Units of steam that one of them takes in a step, at good pressure.</summary>
     private static int Drinks(Machine engine) => engine.Entity!.Def.Name == LargeMachines.Upright ? 24 : SteamDefs.NewDrinks;
     /// <summary>The engines that make five of power out of three of steam: the new one and the tall one.</summary>
@@ -487,7 +497,7 @@ public sealed partial class SteamGame
             // Whoever is alone with two fires lets both burn down while they oil. It can wait for the next hour in which few want power, unless it smokes or that hour never comes.
             if (fault.Name == Bearing && !seen && Alone && Fires > 1 && !Quiet && _customers.Any(c => c.Open && !c.Away) && Clock.TimeOfDay < 17 * 3600) continue;
             // Coal first: whoever goes up with the can while a fire is out comes back to two.
-            if (fault.Name == Bearing && !seen && Alone && Of("firebox").Any(f => !f.Broken && f.Node!.Opening > Embers && CoalOn(f.Entity!) == 0)) continue;
+            if (fault.Name == Bearing && !seen && Alone && Of("firebox").Any(f => !f.Broken && !IsUnfed(f.Entity!) && f.Node!.Opening > Embers && CoalOn(f.Entity!) == 0)) continue;
             if (fault.Name == Bearing)
                 return new(known ? "The bearing is dry again" : fault.Value < 450 ? "A chirp: do you hear it?" : "A squeal: do you hear it?", (known ? "" : $"A {(fault.Value < 450 ? "chirp, once in every turn" : "squeal without end")}: a bearing of the {SteamDefs.Title(thing.Def.Name)} has run dry. Click the engine to put your ear to it. ") + (seen ? "It smokes already, and will seize. Oil it now." : "It wants oil, and can be oiled while it turns." + (Alone ? $" {Stoker} has to go {(Level.SecondIsUp ? "up" : "down")} to it, and nobody stokes meanwhile." : "")),
                         thing.Cell, () => Care(thing, Bearing), seen, Act: "Oil it");
