@@ -232,7 +232,7 @@ public sealed partial class SteamGame
         }
         // What brings the works nearer to the great order comes before whatever does not: with the only place taken a small thing for ten crowns must not hide the way out.
         if (Level.Order != null && !Done && !RushIsNear && CouldMake < OrderWants && !shop.Any(GivesPower) && InTheWay() is { Length: > 0 } taken)
-            return new("No room for what is missing", $"The great order wants {OrderWants} units, and you make {CouldMake}. Nothing in the shop gives more power.{taken} Until the new one runs the works make less, so do it while the floors are shut.");
+            return new("No room for what is missing", $"The great order wants {OrderWants} units, and you make {CouldMake}.{taken} Until the new one runs the works make less, so do it while the floors are shut.");
         if (pays.Count > 0)
         {
             // Both ways are good ones, so what is a little too dear is named as well.

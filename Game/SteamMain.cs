@@ -237,7 +237,11 @@ public partial class SteamMain : Node3D
     {
         // News without words: something can be heard that the player knows. Time slows down, and the ear has some seconds before the eye is told.
         // The words of the win stand for some seconds, whatever else happens in them: it is in the journal, and what is dangerous stands on the card.
-        if (news.Great) _wonAt = Time.GetTicksMsec();
+        if (news.Great)
+        {
+            _wonAt = Time.GetTicksMsec();
+            _card.Done(); // it does not wait until the last card has been read
+        }
         if (news.Text != "" && (news.Great || _wonAt == 0 || Time.GetTicksMsec() - _wonAt > 8000)) _hud.Say(news.Text);
         _journal.Write(_game, news.Bad ? "trouble" : news.Text == "" ? "to be heard" : "news", news.Text);
         if (_byPlayer) return;

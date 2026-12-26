@@ -606,6 +606,24 @@ public class SteamMillTests
         }
     }
 
+    /// <summary>The moment the whole level was for: for twelve seconds only a boiler that runs dry, or something broken, talks over it. In the yard the king leaves the glass low, and that is not enough.</summary>
+    [Theory] [InlineData("steam-yard")] [InlineData(Mill)]
+    public void TheWinIsSaidFirst(string level)
+    {
+        var game = new SteamGame(level);
+        var hand = new AdviceBot(8);
+        long won = -1;
+        game.News += n => { if (n.Great) won = game.Sim.Tick; };
+        while (won < 0 || game.Sim.Tick < won + 11 * 60)
+        {
+            Assert.True(game.Day < 7 && game.Phase != SteamPhase.Lost, "never won");
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            if (won >= 0 && game.WaterLevel > 125) Assert.Equal("The great order is kept!", game.Advise().Title);
+            hand.Act(game);
+            game.Step();
+        }
+    }
+
     /// <summary>What a floor has lying by, and that it stands for want of it, is in the save; it comes back when the floor before it runs again.</summary>
     [Fact]
     public void AFloorWithoutYarnWaitsAlsoAfterALoad()
