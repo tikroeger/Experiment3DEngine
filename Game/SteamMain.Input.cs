@@ -32,7 +32,7 @@ public partial class SteamMain
             _things.Highlight = spoken;
             _things.HighlightColor = new Color(1f, 0.70f, 0.20f).Lerp(new(1f, 0.93f, 0.62f), swell);
             _things.HighlightWidth = Mathf.Lerp(2.5f, 5f, swell);
-            if (_sim.Entities.Get(spoken) is { } it) _tags.Framed = new(new(it.Cell.X, it.Cell.Y, it.Cell.Z), new(it.Size.X, it.Size.Y, it.Size.Z));
+            if (_sim.Entities.Get(spoken) is { } it) _tags.Framed = (new(new(it.Cell.X, it.Cell.Y, it.Cell.Z), new(it.Size.X, it.Size.Y, it.Size.Z)), TitleOf(it).ToLowerInvariant());
         }
         _hud.Hint(idle ? "" : _cursor.Tool != BuildTool.None ? _cursor.Text : _onMark ? MarkHint() : HintOf(_pointed), _mouse);
         _tags.Lines.Clear();
