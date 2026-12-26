@@ -82,14 +82,26 @@ public class MillFloorsTests
         Assert.Equal(running, heard.Looms.Count);
         Assert.Equal(running, heard.Looms.Select(l => l.Rate).Distinct().Count());
 
-        // A floor that is cut off dies away, and nothing breaks there.
+        // A floor that is cut off runs down, and nothing breaks there.
         heard.Out.Beats.Clear();
         game.CutOff(game.Customer("spinning"), true);
         heard.Listen(0.5);
         Assert.Equal(running, heard.Looms.Count);
         heard.Listen(3);
         Assert.Equal(running - 1, heard.Looms.Count);
-        Assert.Empty(heard.Out.Beats);
+        Assert.Equal("looms_stop", Assert.Single(heard.Out.Beats));
+
+        // Whoever listens from now on hears no news in it; when it is let on again it gets going, once.
+        var later = new Heard(game);
+        later.Listen(1);
+        heard.Out.Beats.Clear();
+        game.CutOff(game.Customer("spinning"), false);
+        for (int i = 0; i < 60 * 60 && !game.Customer("spinning").Spins; i++) heard.Step();
+        heard.Listen(1);
+        Assert.Equal("looms_start", Assert.Single(heard.Out.Beats));
+        Assert.Empty(later.Out.Beats);
+        game.CutOff(game.Customer("spinning"), true);
+        heard.Listen(3);
 
         // The shaft sags: the others break at once, and one hears it once.
         int before = game.Customers.Sum(c => c.Broken);
@@ -100,7 +112,7 @@ public class MillFloorsTests
             heard.Step();
         }
         Assert.Equal(before + running - 1, game.Customers.Sum(c => c.Broken));
-        Assert.Equal("thread_snap", Assert.Single(heard.Out.Beats));
+        Assert.Equal("thread_snap", Assert.Single(heard.Out.Beats, b => b != "looms_stop"));
         var warnings = new List<Warning>();
         heard.Hall.Warnings(warnings);
         Assert.Equal(MillFloors.Snapped, Assert.Single(warnings).Condition);
@@ -127,7 +139,7 @@ public class MillFloorsTests
     [Fact]
     public void TheLoomsCoverNothing()
     {
-        var looms = Bank.Voices[MillFloors.Looms].Layers.Single();
+        var looms = Bank.Voices[MillFloors.Looms].Layers.Single(l => l.Sound.Name == "looms");
         Assert.False(looms.Warns);
         float four = looms.Loud + 6;
         foreach (string condition in Bank.Conditions.Keys)

@@ -23,6 +23,8 @@ public sealed partial class StreetLife : Node3D
         public required CharacterModel Figure;
         public Curve3D? Path;
         public float At, Speed;
+        /// <summary>How long they still stand and cheer once they are there, and which way they look.</summary>
+        public float Cheers, Facing;
     }
 
     private const int People = 8;
@@ -146,6 +148,11 @@ public sealed partial class StreetLife : Node3D
         {
             if (p.Path is not { } path) continue;
             p.At += p.Speed * dt;
+            if (p.At >= path.GetBakedLength() && p.Cheers > 0)
+            {
+                Cheer(p, path, dt);
+                continue;
+            }
             if (p.At >= path.GetBakedLength())
             {
                 (p.Path, p.Root.Visible) = (null, false);
@@ -155,6 +162,40 @@ public sealed partial class StreetLife : Node3D
         }
         if (_round != null) Drive(dt);
         if (_cat != null) Prowl(dt);
+    }
+
+    /// <summary>Whoever has an ear for it comes running from both ends of the street, stands before the works and cheers for so long.</summary>
+    /// <param name="places">Where they stand.</param>
+    /// <param name="from">The ends of the street.</param>
+    /// <param name="facing">Which way they look, about Y.</param>
+    public void Gather(IReadOnlyList<Vector3> places, IReadOnlyList<Vector3> from, float facing, float seconds)
+    {
+        for (int i = 0; i < places.Count; i++)
+        {
+            var p = Person(Clothes(i + 3), i + 20);
+            var start = from[i % from.Count] + new Vector3(0, 0, 0.7f * (i % 3 - 1));
+            // They leave the way they came.
+            (p.Path, p.At, p.Speed, p.Cheers, p.Facing) = (Smooth(new[] { start, start.Lerp(places[i], 0.6f), places[i] }), 0, Pace * (2.0f + 0.5f * _luck.NextSingle()), seconds + 4 * _luck.NextSingle(), facing);
+            p.Root.Visible = true;
+            _people.Add(p);
+        }
+    }
+
+    private void Cheer(Walker p, Curve3D path, float dt)
+    {
+        p.At = path.GetBakedLength() + 1;
+        p.Cheers -= dt;
+        var place = path.SampleBaked(path.GetBakedLength());
+        // Each hops in a time of their own, with a hand in the air.
+        float own = p.Facing + place.X * 1.7f, hop = Mathf.Max(0, Mathf.Sin(_time * (5.2f + 0.9f * Mathf.Sin(place.X * 3)) + own * 5));
+        p.Root.Rotation = new(0, Mathf.LerpAngle(p.Root.Rotation.Y, p.Facing, Mathf.Min(1, 6 * dt)), 0);
+        p.Root.Position = place + Vector3.Up * 0.16f * hop;
+        p.Figure.ReachTo = new(0.30f + 0.12f * Mathf.Sin(_time * 7 + own), 2.1f, 0.18f);
+        p.Figure.Advance(dt, 0);
+        if (p.Cheers > 0) return;
+        p.Figure.ReachTo = null;
+        var home = path.SampleBaked(0);
+        (p.Path, p.At, p.Speed) = (Smooth(new[] { place, place.Lerp(home, 0.5f), home }), 0, Pace);
     }
 
     private static void Walk(Walker p, (Vector3 At, float Facing) goal, float dt)
