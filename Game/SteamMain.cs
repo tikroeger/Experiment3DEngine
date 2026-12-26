@@ -272,7 +272,7 @@ public partial class SteamMain : Node3D
             SteamScenery.Gather(_life, IsHouse ? 16.5f : 17.2f, IsHouse ? 5 : 3, IsHouse ? 21 : 18, Feast.Lasts);
             if (_stage.FindChild("MillWindows", true, false) is MillWindows windows) windows.Feast = Feast.Lasts;
         }
-        if (news.Text == "" && _speed == UntilNeeded) _hud.Say("Listen."); // or one would not know why it stopped; what it is the ear may still find out first
+        if (news.Text == "" && _speed == UntilNeeded) _hud.SayPace("Listen."); // or one would not know why it stopped; what it is the ear may still find out first
         if (news.Bad || news.Calls || news.Great) SlowDown(news.Text);
     }
 
@@ -481,7 +481,7 @@ public partial class SteamMain : Node3D
         // Looked at here and not with the words of the screen: between two of those, minutes would go by.
         if (_speed == UntilNeeded && _game.Advise(_marks.Shown) is { Wants: true } next && !IsPassed(next))
         {
-            if (next.Title == _advice.Title) _hud.Say($"Still: {next.Title.ToLowerInvariant()}."); // the same card as an hour ago: nothing on the screen would tell why it stopped
+            if (next.Title == _advice.Title) _hud.SayPace($"Still: \"{next.Title}\""); // the same card as an hour ago: nothing on the screen would tell why it stopped
             SlowDown(next.Title);
             _card.Done();
             _words = 0;
@@ -491,7 +491,11 @@ public partial class SteamMain : Node3D
         if (rushes > _rushes)
         {
             _passed.Clear();
-            if (_speed == UntilNeeded) SlowDown("a rush begins");
+            if (_speed == UntilNeeded)
+            {
+                _hud.SayPace("A rush begins.");
+                SlowDown("a rush begins");
+            }
         }
         _rushes = rushes;
     }

@@ -30,9 +30,9 @@ public sealed partial class SteamHud : Control
     public event Action<string>? PieceChosen;
 
     private SteamGame _game = null!;
-    private PanelContainer _advice = null!, _shop = null!, _about = null!, _hintBox = null!, _status = null!, _heardBox = null!;
+    private PanelContainer _advice = null!, _shop = null!, _about = null!, _hintBox = null!, _status = null!, _heardBox = null!, _paceBox = null!;
     private Label _adviceHead = null!, _adviceTitle = null!, _goal = null!, _purse = null!, _due = null!, _clock = null!;
-    private RichTextLabel _adviceHow = null!, _aboutText = null!, _hint = null!, _heard = null!;
+    private RichTextLabel _adviceHow = null!, _aboutText = null!, _hint = null!, _heard = null!, _paceText = null!;
     private Button _doIt = null!;
     private Control _adviceButtons = null!, _choices = null!;
     private VBoxContainer _shopRows = null!, _aboutRows = null!, _left = null!, _right = null!;
@@ -102,6 +102,9 @@ public sealed partial class SteamHud : Control
         (_heardBox.GrowHorizontal, _heardBox.GrowVertical, _heardBox.Visible) = (GrowDirection.Both, GrowDirection.Begin, false);
         _heardBox.OffsetTop = _heardBox.OffsetBottom = -Ui.Margin - Gauges.Tall - Ui.Gap;
         AddChild(_heardBox);
+        (_paceBox, _paceText) = Ui.TextBox(0, 8);
+        (_paceBox.Name, _paceBox.Visible) = ("PaceNote", false);
+        AddChild(_paceBox);
         AddChild(_bar = ActionBar.Create(Actions));
         // Down at the left, beside the gauge one looks at anyway: under it there is only the street, and at the top it lay over the boiler.
         AddChild(_toast = Toast.Create(0));
@@ -816,8 +819,23 @@ public sealed partial class SteamHud : Control
 
     public void Say(string text) => _toast.Say(LastSaid = Cap(text));
 
+    private const double PaceNoteStands = 6;
+    private double _paceNote;
+
+    /// <summary>Why time does not run on, or no longer: right under the buttons of the pace, where whoever has pressed one looks.</summary>
+    public void SayPace(string text)
+    {
+        _paceText.Text = Ui.Tint(C.Accent, LastSaid = Cap(text));
+        _paceNote = PaceNoteStands;
+        _paceBox.ResetSize();
+    }
+
     /// <summary>Takes back what was said: it belonged to another day.</summary>
-    public void Hush() => _toast.Clear();
+    public void Hush()
+    {
+        _toast.Clear();
+        _paceNote = 0;
+    }
 
     /// <summary>Words beside the mouse; bbcode, empty for none.</summary>
     public void Hint(string text, Vector2 mouse)
@@ -968,13 +986,15 @@ public sealed partial class SteamHud : Control
     /// <summary>What is on show and where, by name; a script looks whether anything covers anything else.</summary>
     public IEnumerable<(string Name, Rect2 At)> Panels()
     {
-        foreach (var (name, box) in new (string, Control)[] { ("status", _status), ("day", _strip), ("shop", _shop), ("machine", _about), ("gauges", _gauges), ("actions", _bar), ("message", _toast), ("advice", _advice), ("heard", _heardBox) }.Concat(_cards.Select((c, i) => ($"customer {i + 1}", (Control)c))))
+        foreach (var (name, box) in new (string, Control)[] { ("status", _status), ("pace", _paceBox), ("day", _strip), ("shop", _shop), ("machine", _about), ("gauges", _gauges), ("actions", _bar), ("message", _toast), ("advice", _advice), ("heard", _heardBox) }.Concat(_cards.Select((c, i) => ($"customer {i + 1}", (Control)c))))
             if (box.IsVisibleInTree()) yield return (name, box.GetGlobalRect());
     }
 
     public override void _Process(double delta)
     {
         _toast.Muted = SheetShown;
+        _paceBox.Visible = (_paceNote -= delta) > 0 && !SheetShown;
+        _paceBox.Position = new(_status.Position.X + _status.Size.X - _paceBox.Size.X, _status.Position.Y + _status.Size.Y + 6);
         foreach (var (button, pace) in _paces) button.SetPressedNoSignal(pace.On?.Invoke() ?? false);
     }
 }
