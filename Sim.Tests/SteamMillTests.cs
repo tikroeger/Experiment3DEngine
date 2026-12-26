@@ -57,6 +57,75 @@ public class SteamMillTests
         Assert.Equal(again.Level.Wagon, again.ScuttleCosts);
     }
 
+    /// <summary>
+    /// The large order of day 6 is more than two boilers and two engines give, whoever stokes. The tall engine with its third boiler keeps it, from either of the two houses, and without it neither can.
+    /// </summary>
+    [Theory]
+    [InlineData("boiler_mid", "tall", true)] [InlineData("boiler", "tall_up", true)] [InlineData("boiler", "tall_up", false)]
+    public void ParisWantsTheTallEngine(string boiler, string tall, bool buys)
+    {
+        var game = new SteamGame(Mill);
+        var bot = new SteamBot(new("mill", ["carding", "spinning", "weaving", "finishing"], buys ? [boiler, "engine_top", "regulators", tall] : [boiler, "engine_top", "regulators"]));
+        while (game.Day < 6 || game.Phase != SteamPhase.Night)
+        {
+            Assert.True(game.Day <= 6 && game.Phase != SteamPhase.Lost, $"day {game.Day}, {game.Phase}");
+            if (game.CanHireAnother) game.Hire();
+            bot.Act(game);
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), game.Day == 6 || game.PeakWith(wish) <= game.Makes);
+            game.Step();
+        }
+        Assert.Equal(buys, game.IsBuilt(game.Set(tall)));
+        var kept = game.Page.Notes.Where(n => n.Contains("well done")).ToList();
+        string all = string.Join("; ", game.Page.Notes);
+        Assert.True(buys ? kept.Count == 2 : kept.Count == 0, all);
+        if (!buys) return;
+        Assert.True(game.Makes >= 44, $"{game.Makes}");
+        Assert.All(game.Customers, c => Assert.True(c.GotToday * 100 >= c.WantedToday * 95, $"{c.Def.Name}: {all}"));
+        using var memory = new MemoryStream();
+        game.Save(memory);
+        memory.Position = 0;
+        var again = new SteamGame(Mill);
+        again.Load(memory);
+        Assert.True(again.IsBuilt(again.Set(tall)));
+        Assert.Equal(game.Makes, again.Makes);
+    }
+
+    /// <summary>It stands in the cellar, and whoever oils it stands a floor higher.</summary>
+    [Fact]
+    public void TheTallEngineIsOiledFromTheEngineFloor()
+    {
+        var game = Play(["regulators", "boiler_mid", "engine_top", "tall"], g => g.IsBuilt(g.Set("tall")) && g.Clock.TimeOfDay is > 9 * 3600 and < 11 * 3600 && g.Phase == SteamPhase.Day);
+        var engine = game.Of("upright_engine").Single().Entity!;
+        Assert.Equal(1, engine.Cell.Y);
+        game.Sim.Machines.Faults.Set(engine, SteamGame.Bearing, 400);
+        Assert.True(game.Care(engine, SteamGame.Bearing).IsNone);
+        int cured = game.Cured(SteamGame.Bearing), seen = 0;
+        for (int i = 0; i < 60 * 60 && game.Cured(SteamGame.Bearing) == cured; i++)
+        {
+            game.Step();
+            seen = game.Sim.Agents.Where(a => a.Job?.Name == JobNames.Mend).Select(a => a.Cell.Y).DefaultIfEmpty(seen).Max();
+        }
+        Assert.True(game.Cured(SteamGame.Bearing) > cured, "nobody could oil it");
+        Assert.Equal(5, seen);
+    }
+
+    /// <summary>Whoever has the new engine where the third boiler would stand is told so when nothing else is left to save for, and not before.</summary>
+    [Fact]
+    public void WhatStandsInTheWayOfTheTallEngineIsSaid()
+    {
+        var game = Play(["engine_mid", "boiler", "regulators"], g => g.Done);
+        Assert.False(game.IsOpen(game.Set("tall_up")));
+        var told = new List<string>();
+        var hand = new AdviceBot();
+        for (int i = 0; i < 60 * 60 * 14 && !told.Any(t => t.Contains("did not stand in its place")); i++)
+        {
+            hand.Act(game);
+            if (i % 30 == 0 && game.Advise() is { Title: "Keep it steady" } card) told.Add(card.How);
+            game.Step();
+        }
+        Assert.True(told.Any(t => t.Contains("if the new engine: engine floor did not stand in its place")), string.Join("; ", told.Distinct()));
+    }
+
     /// <summary>Store below, engine on the engine floor: then no boiler has a place. That may happen, but it is said before, and afterwards what would have to come down.</summary>
     [Fact]
     public void WhoeverBuildsTheHouseFullIsToldBeforeAndAfter()
