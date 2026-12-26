@@ -215,6 +215,10 @@ public sealed partial class SteamSheet
     {
         _bot.Act(_game!);
         _game!.Step();
+        // `--dry=600`: the bearings stay so many thousandths dry, whoever oils them.
+        if (OS.GetCmdlineUserArgs().FirstOrDefault(v => v.StartsWith("--dry="))?[6..].ToInt() is { } dry)
+            foreach (var engine in _game!.Sim.Machines.All)
+                if (engine.Entity is { } e && _game.Sim.Machines.Faults.DefOf(SteamGame.Bearing)!.On.Contains(e.Def.Name)) _game.Sim.Machines.Faults.Set(e, SteamGame.Bearing, dry);
     }
 
     public override void _PhysicsProcess(double delta)
