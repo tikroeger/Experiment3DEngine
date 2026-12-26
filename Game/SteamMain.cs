@@ -518,10 +518,10 @@ public partial class SteamMain : Node3D
             if (_game.Find("main") is { } main) _machineTags.Add(new(Middle(main) + new Vector3(0.9f, 0.45f, 0), "main valve", Ui.Colours.Text, 1)); // right beside its red wheel, away from the brass one: the steam pump stands in front of it
             if (_game.Find("pump") is { } pump) _machineTags.Add(new(Middle(pump) + Vector3.Down * 0.65f, "steam pump", Ui.Colours.Text, 1));
             if (_game.Find("cock") is { } cock) _machineTags.Add(new(Middle(cock) + new Vector3(-0.2f, 0.95f, 0), "filling cock", Ui.Colours.Text, 1));
-            foreach (var fire in _game.Of("firebox")) if (!fire.Broken) _machineTags.Add(new(Middle(fire.Entity!) + Vector3.Down * 0.95f, "firebox", Ui.Colours.Text, 1));
+            foreach (var fire in _game.Of("firebox")) if (!fire.Broken) _machineTags.Add(new(UnderFire(fire.Entity!), "firebox", Ui.Colours.Text, 1));
             // From far off they would lie over each other: then only what the card speaks of and what the mouse is near has its name.
             // And in the small yard from the second day on: by then one knows what a boiler is, and nine names stood round two of them.
-            if (_camera.Size > 22 || !IsHouse && _game.Day > 1) _machineTags.RemoveAll(t => t.Text != "main valve" && t.Weight < 2 && !IsNear(t.At)); // what has burst or runs dry is told from any distance
+            if (_camera.Size > 22 || !IsHouse && _game.Day > 1) _machineTags.RemoveAll(t => t.Text != "main valve" && t.Weight < 2 && !IsNear(t.Text == "firebox" ? t.At - BeforePan : t.At)); // what has burst or runs dry is told from any distance
             foreach (var errand in _game.Errands)
                 if (_sim.Entities.Get(errand.Thing) is { Alive: true } thing) _machineTags.Add(new(Middle(thing) + Vector3.Up * 0.7f, $"{TitleOf(thing)}: {(errand.Fault != "" ? "to be mended" : errand.Opening == 0 ? "to be shut" : $"to {errand.Opening / 10} %")}", Ui.Colours.Aim, 2));
             foreach (var agent in _sim.Agents)
@@ -565,6 +565,10 @@ public partial class SteamMain : Node3D
         if (_advice.Where is not { } at || Covered || !(_pointed3 > 0 || _advice.Urgent || (_advice.Do ?? (object?)_advice.Or) != null && Time.GetTicksMsec() - _advisedAt < 10_000)) return null;
         return _game.World.Entities.At(at).FirstOrDefault(e => _sim.Machines.Of(e) != null)?.Id;
     }
+
+    /// <summary>On the floor in front of the ash pan: the name must not cover the glow, which tells how the fire is doing.</summary>
+    private static Vector3 UnderFire(Entity fire) => Middle(fire) + Vector3.Down * 0.95f + BeforePan;
+    private static readonly Vector3 BeforePan = new(0, 0.35f, 1.70f);
 
     /// <summary>Would a panel cover the middle of these words? The words of <see cref="TagLayer"/> stand a line above their place.</summary>
     /// <param name="lines">Also if they were pushed up by so many lines, because others stand there already.</param>

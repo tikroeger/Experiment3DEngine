@@ -25,6 +25,7 @@ public partial class SteamMain
         if (free) _things.Highlight = _pointed?.Id;
         _things.HighlightWidth = 3;
         _tags.Framed = null;
+        _tags.IsCovered ??= at => _hud.Panels().Any(p => p.At.Intersects(at));
         if (_things.Highlight == null && _cursor.Tool == BuildTool.None && SpokenOf() is { } spoken)
         {
             // Its rim swells and fades slowly, so that it is found from afar without its name, and nobody takes it for what the mouse is on.

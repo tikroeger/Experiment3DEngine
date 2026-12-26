@@ -11,6 +11,9 @@ public sealed partial class TagLayer : Control
     /// words that would hide it are left out, but for warnings.</summary>
     public (Aabb Box, string Name)? Framed { get; set; }
 
+    /// <summary>Is there a panel over this part of the screen? The name of what is framed then stands over the frame instead of under it.</summary>
+    public System.Func<Rect2, bool>? IsCovered { get; set; }
+
     /// <summary>Metres from the top to the bottom of the picture beyond which words of weight 0 and 1 are left out.</summary>
     public Vector2 Far { get; set; } = new(14, 40);
     /// <summary>So many pixels on the left belong to a panel; no words are written there.</summary>
@@ -47,6 +50,7 @@ public sealed partial class TagLayer : Control
             DrawCorners(camera, framed.Box);
             float wide = font.GetStringSize(framed.Name, fontSize: size).X;
             var under = new Rect2(new Vector2(frame.GetCenter().X - wide / 2 - 7, frame.End.Y + 6).Round(), new Vector2(wide + 14, 21));
+            if (IsCovered?.Invoke(under) == true) under.Position = new Vector2(frame.End.X - under.Size.X, frame.Position.Y - 27).Round(); // at its right corner: over a boiler the sign for low water hangs at the left
             taken.Add(under);
             Write(under, framed.Name, Ui.Colours.Accent);
         }
