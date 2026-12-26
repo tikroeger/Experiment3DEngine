@@ -4,13 +4,17 @@ namespace Steam;
 /// <param name="Keep">So many of the wishes that are marked <see cref="RushDef.Wins"/> have to be kept, all on one day.</param>
 /// <param name="Aim">In a sentence, for the card and the page: "Keep both orders from Paris."</param>
 /// <param name="Heralded">On the evening of this day the page speaks of it for the first time, with <paramref name="Herald"/>; 0: only on the evening before.</param>
+/// <param name="Who">Who orders: "Paris".</param>
 /// <param name="Again">What is said on the evening before it comes a second time, and every time after that.</param>
-public sealed record OrderDef(int Keep, string Aim, int Heralded = 0, string Herald = "", string Again = "");
+public sealed record OrderDef(int Keep, string Aim, int Heralded = 0, string Herald = "", string Again = "", string Who = "They");
 
 public sealed partial class SteamGame
 {
     /// <summary>There has been a day on which as many were served well as the level asks for. In a level without a great order that is what wins it.</summary>
     public bool Praised { get; private set; }
+
+    /// <summary>When the great order was kept. Only for what is said: not in a save.</summary>
+    private long _keptAt = long.MinValue / 2;
 
     /// <summary>The day of the great order among the days of the level, or 0.</summary>
     private int OrderOn => Level.Order == null ? 0 : Level.Rushes.First(r => r.Wins).Day;
@@ -60,8 +64,30 @@ public sealed partial class SteamGame
     {
         if (Level.Order is not { } order) return $"A whole day in which {(Level.Goal == _customers.Count ? $"all {Level.Goal}" : $"any {Level.Goal}")} customers get 95 % of what they want.";
         if (Done) return Level.Won;
+        if (OrderIsKept) return "The great order is kept. Tonight the level is won!";
         string when = DaysToOrder switch { 0 => "Today", 1 => "Tomorrow", var days => $"In {days} days" };
         return $"{order.Aim} {when}: {OrderWants} units, and you make {Makes}.";
+    }
+
+    /// <summary>Each part of the great order, and what became of it: whoever has all four content reads here what was missing all the same.</summary>
+    private string HowTheOrderWent()
+    {
+        string Part(RushDef r)
+        {
+            string name = "the " + Customer(r.Customer).Def.Title.ToLowerInvariant();
+            if (!Customer(r.Customer).Signed) return $"{name} has not signed yet";
+            return _wishes.FirstOrDefault(w => w.Def == r) is not { Wanted: > 0 } w ? $"{name} was told no" : $"{name} got {w.Got * 100 / w.Wanted} %{(IsKept(w) ? "" : ", and 90 are promised")}";
+        }
+        return string.Join("; ", Level.Rushes.Where(r => r.Wins).Select(Part));
+    }
+
+    /// <summary>More engines than steam, or the other way round: what is short, in words, for whoever buys piece by piece.</summary>
+    private string WhatIsShort()
+    {
+        int drink = Modern.Where(Runs).Sum(Drinks) + Of(SteamDefs.SmallEngine).Count(m => !m.Broken) * SteamDefs.OldDrinks, boils = FireBoils * Fires;
+        if (Level.SecondIsUp) return ""; // a narrow house: what fits stands in the shop, or InTheWay names it
+        if (drink > boils) return $" The engines could do more, but {(Fires == 1 ? "one fire boils" : $"{Fires switch { 2 => "two", 3 => "three", _ => $"{Fires}" }} fires boil")} too little for them.";
+        return boils > drink ? " The fires could give more, but the engines cannot use it." : "";
     }
 
     /// <summary>What the evening page says of the great order: when it is first heard of, on the evening before, and when it has been missed.</summary>
@@ -71,9 +97,11 @@ public sealed partial class SteamGame
         var ones = Level.Rushes.Where(r => r.Wins).ToList();
         string sum = $"From {ones.MinBy(r => r.BeginsAt)!.From} to {ones.MaxBy(r => r.EndsAt)!.To} all together will want up to {OrderWants} units of power, and the works make about {Makes}.";
         // Also for whoever has won and goes on: it comes round again, and is worth as much.
+        var strangers = ones.Select(r => Customer(r.Customer)).Where(c => !c.Signed).Select(c => "the " + c.Def.Title.ToLowerInvariant()).Distinct().ToList();
+        if (strangers.Count > 0 && !Done && DaysToOrder <= 2) sum += $" {Capital(Words(strangers).Replace(" or ", " and "))} {(strangers.Count == 1 ? "has" : "have")} not signed yet, and without them it cannot be kept.";
         if (DayOfRushes(Day + 1) == OrderOn) return $"{(Day < OrderOn ? ones.Select(r => r.Eve).FirstOrDefault(e => e != null) ?? order.Aim : order.Again)} {sum}";
         if (Done) return "";
         if (Day == order.Heralded) return $"{order.Herald} {sum}";
-        return DayOfRushes(Day) == OrderOn ? $"They were not content today, but they will ask once more, in {DaysToOrder} days. {sum}" : "";
+        return DayOfRushes(Day) == OrderOn ? $"{order.Who} went short: {HowTheOrderWent()}. {order.Who} will ask once more, in {DaysToOrder} days. {sum}" : "";
     }
 }

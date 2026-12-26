@@ -149,10 +149,10 @@ public sealed partial class SteamGame
                 Say(fault == Joint ? $"The joint behind the {ValveName(ails)} hisses again." : "The bearing chirps again.", ails.Cell, calls: true);
         }
         // Not in the hour before a promise and while it runs, unless it smokes: whoever oils does not stoke, and a fire that goes out then costs the promise.
-        foreach (var (thing, fault) in Ails().Where(a => a.Fault.Name == Bearing && IsSeconds(a.Thing) && (!RushIsNear || a.Fault.Stage >= FaultStage.Seen)).ToList()) Care(thing, fault.Name);
+        foreach (var (thing, fault) in Ails().Where(a => a.Fault.Name == Bearing && IsSeconds(a.Thing) && (!NobodyCanLeave || a.Fault.Stage >= FaultStage.Seen)).ToList()) Care(thing, fault.Name);
         if (SeesToBearings && _errands.Count == 0)
             foreach (var (thing, fault) in Ails().Where(a => a.Fault.Name == Bearing).ToList())
-                if (Quiet && !RushIsNear || fault.Stage >= FaultStage.Seen) Care(thing, fault.Name);
+                if (Quiet && !NobodyCanLeave || fault.Stage >= FaultStage.Seen) Care(thing, fault.Name);
         if (!_turned && _customers.FirstOrDefault(c => c.Served > 0) is { } turns)
         {
             _turned = true;

@@ -82,7 +82,7 @@ public class SteamMillTests
         Assert.Equal(buys, game.IsBuilt(game.Set(tall)));
         // What the card had said of it in the morning.
         Assert.Equal(2, sums.Count);
-        Assert.Contains(buys ? "that can be done." : "too much", sums[0]);
+        Assert.Contains(buys ? "that can be done, but only just" : "too much", sums[0]);
         Assert.Contains("too much", sums[1]);
         var kept = game.Page.Notes.Where(n => n.Contains("well done")).ToList();
         string all = string.Join("; ", game.Page.Notes);
@@ -147,7 +147,7 @@ public class SteamMillTests
         }
         Assert.InRange(praised, 2, 5);
         Assert.StartsWith("A buyer from Paris", evenings[2]);
-        Assert.Contains("60 units", evenings[2]);
+        Assert.Contains("68 units", evenings[2]);
         Assert.Equal("", evenings[3]);
         Assert.StartsWith("The exhibition was a triumph", evenings[4]);
         Assert.True(game.Done, string.Join("; ", game.Page.Notes));
@@ -165,7 +165,7 @@ public class SteamMillTests
         while (game.Day < 9)
         {
             Assert.NotEqual(SteamPhase.Lost, game.Phase);
-            if (game.Phase == SteamPhase.Night && game.Day == 6) { Assert.StartsWith("They were not content today, but they will ask once more, in 2 days.", game.Tidings()); Assert.Equal(2, game.DaysToOrder); }
+            if (game.Phase == SteamPhase.Night && game.Day == 6) { Assert.StartsWith("Paris went short: the finishing floor was told no; the weaving floor was told no. Paris will ask once more, in 2 days.", game.Tidings()); Assert.Contains("the great order is still to come. What could give 36 units more?", game.Question()); Assert.Equal(2, game.DaysToOrder); }
             if (game.Phase == SteamPhase.Night && game.Day == 7) Assert.StartsWith("Tomorrow Paris asks once more.", game.Tidings());
             if (game.CanHireAnother) game.Hire();
             bot.Act(game);
@@ -259,7 +259,7 @@ public class SteamMillTests
         var again = Reloaded(game);
         var other = new SteamBot(new("mill", ["carding", "spinning", "weaving", "finishing"], []));
         while (again.Phase == SteamPhase.Day) { other.Act(again); again.Step(); }
-        Assert.Equal((true, false, 6 - first), (again.Praised, again.Done, again.DaysToOrder));
+        Assert.Equal((true, false, (first <= 6 ? 6 : 8) - first), (again.Praised, again.Done, again.DaysToOrder)); // the order comes again two days after it was missed
         // As an older build has written it: won, and nothing known of praise.
         typeof(SteamGame).GetProperty(nameof(SteamGame.Praised))!.SetValue(again, false);
         typeof(SteamGame).GetProperty(nameof(SteamGame.Done))!.SetValue(again, true);
@@ -694,7 +694,7 @@ public class SteamMillTests
             for (int i = 0; i < 60; i++) card.Step();
         }
         Assert.Equal((before, off), (card.Customers.Sum(c => c.Broken), card.Customers.Count(c => c.CutOff)));
-        Assert.True(card.ShaftTurns >= 210, $"{card.ShaftTurns}"); // with one floor off it stays at 197 to 204
+        Assert.True(card.ShaftTurns >= 206, $"{card.ShaftTurns}"); // well above the 200 at which they strain; with one floor off it stays at 197 to 204
         // Cutting off what is cut off already, and the like, changes nothing.
         var spins = card.Customers.First(c => c.Spins);
         int holds = spins.HoldsFor;
@@ -782,6 +782,9 @@ public class SteamMillTests
         Assert.True(finishing.CentsToday < sold - 1000, $"{sold} -> {finishing.CentsToday}");
     }
 
+    /// <summary>The threads have begun to strain in this second, and not a while ago with another needle.</summary>
+    private static bool JustStrains(SteamGame game) => game.ThreadsStrain && game.Customers.Where(c => c.Spins).Min(c => c.HoldsFor) >= 19;
+
     /// <summary>Whoever reads the card first and clicks after some seconds still saves every thread, with one click.</summary>
     [Theory]
     [InlineData("", 100, 165)]
@@ -789,7 +792,7 @@ public class SteamMillTests
     [InlineData("", 166, 260)]
     public void ThereIsTimeToReadTheCard(string buys, int low, int high)
     {
-        var strained = Play(buys == "" ? [] : [buys], g => g.Day >= 2 && g.ThreadsStrain && g.Customers.Count(c => c.Spins) >= 3 && g.Pressure >= low && g.Pressure <= high, emil: false);
+        var strained = Play(buys == "" ? [] : [buys], g => g.Day >= 2 && JustStrains(g) && g.Customers.Count(c => c.Spins) >= 3 && g.Pressure >= low && g.Pressure <= high, emil: false);
         Assert.True(strained.ThreadsStrain);
         using var kept = new MemoryStream();
         strained.Save(kept);
