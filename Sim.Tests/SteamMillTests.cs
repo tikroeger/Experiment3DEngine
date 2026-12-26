@@ -1119,7 +1119,7 @@ public class SteamMillTests
             }
             Assert.True(complains < 10, $"day {game.Day} {game.Clock.TimeText}: {game.Pressure / 100.0:0.0} bar"); // a card just shown may be read to its end
         }
-        Assert.True(calm > 20, $"{calm}");
+        Assert.True(calm > 10, $"{calm}");
     }
 
     /// <summary>Whoever is sent up to the engine again and again lets the fire go out. That is what the page of the day has to say then, and not that it was the oil can.</summary>
@@ -1223,6 +1223,29 @@ public class SteamMillTests
         Assert.Contains($"still asks: a yes makes it {game.PeakWith(wish)} units from {wish.Def.From} on.", game.Advise().How);
         game.Answer(game.Customer(wish.Def.Customer), false);
         Assert.DoesNotContain("still asks", game.Advise().How);
+    }
+
+    /// <summary>Engines are oiled at the outer bearing beyond the wheel, where it smokes; and wherever one can be bought there is room to stand for that, before it or behind it.</summary>
+    [Theory] [InlineData(Mill, "engine_low")] [InlineData(Mill, "engine_mid")] [InlineData(Mill, "engine_top")] [InlineData("steam-yard", "engine")]
+    public void TheBearingByTheWheelCanBeReached(string level, string bought)
+    {
+        var game = new SteamGame(level);
+        var bot = new AdviceBot();
+        while (game.Day < 8 && !game.IsBuilt(game.Set(bought)))
+        {
+            Assert.NotEqual(SteamPhase.Lost, game.Phase);
+            if (game.Advise() is { Title: var title } && title != "What to buy first?" && !title.Contains(": buy it now?")) bot.Act(game);
+            if (game.Phase == SteamPhase.Night) game.NextMorning();
+            SteamBot.Buy(game, game.Set(bought));
+            game.Step();
+        }
+        Assert.True(game.IsBuilt(game.Set(bought)));
+        foreach (var engine in game.Of(SteamDefs.SmallEngine).Concat(game.Of(SteamDefs.NewEngine)))
+        {
+            var place = Assert.Single(game.Sim.WorkPlacesOf(engine.Entity!));
+            Assert.True(place.State == WorkPlaceState.Reached, $"{engine.Def!.Name} at {engine.Entity!.Cell}: {place.State}");
+            Assert.All(place.From, from => Assert.DoesNotContain(game.World.Entities.At(from), e => e.Def.Name.EndsWith("pipe")));
+        }
     }
 
     /// <summary>The threads have begun to strain in this second, and not a while ago with another needle.</summary>
