@@ -156,8 +156,14 @@ public sealed partial class SteamGame
         // And before anything that is only care: the question the level is won with.
         if (!Done && _wishes.FirstOrDefault(w => w.State == RushState.Asked && w.Def.Wins) is { } great) return Asks(great);
         // Not before, whatever the needle says: it would boil away what has just come in. And also if the damper has been opened by hand meanwhile.
-        if (fires.FirstOrDefault(f => LentBy(f) != null && (below.Contains(f) ? level : Sim.Networks.FindGauge("glass_2")?.Value ?? 0) >= 400) is { } lent && LentBy(lent) is { } regulator)
-            return new("Switch the regulator on", "It was off while the boiler filled up. Now it can have its damper again.", regulator.Cell, () => { Sim.Machines.Switch(regulator, true); regulator.Set(Lent, false); return Reason.None; }, Act: "Switch it on");
+        if (fires.Where(f => LentBy(f) != null && (below.Contains(f) ? level : Sim.Networks.FindGauge("glass_2")?.Value ?? 0) >= 400).Select(f => LentBy(f)!).ToList() is { Count: > 0 } lent)
+        {
+            // Shortly before a promise and while it runs, what keeps it comes first: a regulator that is off can wait, an engine that sleeps cannot.
+            if (near && (WakeIt(fires) ?? StockRunsOut() ?? PromiseInDanger()) is { } sooner) return sooner;
+            // All of them with one press: a second card with the same words looks as if the first had not been heard.
+            return new(lent.Count > 1 ? "Switch the regulators on" : "Switch the regulator on", lent.Count > 1 ? $"{(lent.Count == 2 ? "Both" : $"All {lent.Count}")} were off while the boilers filled up. Now they can have their dampers again." : "It was off while the boiler filled up. Now it can have its damper again.", lent[0].Cell,
+                () => { foreach (var one in lent) { Sim.Machines.Switch(one, true); one.Set(Lent, false); } return Reason.None; }, Act: lent.Count > 1 ? "Switch them on" : "Switch it on");
+        }
         // While a promise runs, or just before, a fire at half is the first thing to mend.
         if (near && pressure < GoodNeedle + 20 && WideOpen(fires, level) is { } hurry) return hurry with { Urgent = true };
         if (LetOnAgain() is { } again) return again;
@@ -188,14 +194,7 @@ public sealed partial class SteamGame
             return new($"Not fast enough for {soon.Def.From}", $"You have promised the {Customer(soon.Def.Customer).Def.Title.ToLowerInvariant()} more from {soon.Def.From} on, and the shaft makes only {ShaftTurns} turns. It should have {WellUp(Customer(soon.Def.Customer))} by then: less load until it has, or more steam.", Customer(soon.Def.Customer).Def.Cell);
 
         // Before anything that can be bought or signed: a promise that runs does not wait until a piece is built.
-        if (WakesFor is { } wakes && Of(SteamDefs.SmallEngine).FirstOrDefault(m => !m.Broken && OpeningAsked(m.Entity!) == 0)?.Entity is { } sleeps && Engines() is var (one1, both))
-        {
-            // Whoever goes there is away from the fires for a while, and that is just when they have to be full: the player's own shovel helps, at once and in the same breath.
-            var low = Alone ? fires.Where(f => CoalOn(f) < 2 && !IsUnfed(f)).ToList() : [];
-            return new("Wake the old engine", $"For the {Customer(wakes.Def.Customer).Def.Title.ToLowerInvariant()} the new engine alone is too weak: it makes about {one1} units, and both together {both}. The old one drinks a lot for it, so watch the glass, and let it rest again afterwards."
-                + (low.Count > 0 ? $" {Stoker} has to go there, and there is hardly any coal on the {(low.Count > 1 ? "fires" : "fire")}: shovel some in yourself." : ""), sleeps.Cell,
-                () => { foreach (var fire in low) Stoke(fire); return SetOpening(sleeps, 1000); }, Act: low.Count > 0 ? "Do both" : "Open its throttle");
-        }
+        if (WakeIt(fires) is { } wake) return wake;
         if ((StockRunsOut() ?? PromiseInDanger()) is { } danger) return danger;
 
         // ---- what earns more ----
@@ -285,6 +284,20 @@ public sealed partial class SteamGame
 
     /// <summary>What it would cost to cut them off: a promise more than a good day, and a good day more than any power.</summary>
     private int Worth(Customer c) => (WishOf(c) is { State: RushState.On } ? 1500 : 0) + (CanBeGood(c) ? 1000 : 0);
+
+    /// <summary>A promise for which the new engine alone is too weak, and the old one still sleeps.</summary>
+    private Advice? WakeIt(List<Entity> fires)
+    {
+        if (WakesFor is { } wakes && Of(SteamDefs.SmallEngine).FirstOrDefault(m => !m.Broken && OpeningAsked(m.Entity!) == 0)?.Entity is { } sleeps && Engines() is var (one1, both))
+        {
+            // Whoever goes there is away from the fires for a while, and that is just when they have to be full: the player's own shovel helps, at once and in the same breath.
+            var low = Alone ? fires.Where(f => CoalOn(f) < 2 && !IsUnfed(f)).ToList() : [];
+            return new("Wake the old engine", $"For the {Customer(wakes.Def.Customer).Def.Title.ToLowerInvariant()} the new engine alone is too weak: it makes about {one1} units, and both together {both}. The old one drinks a lot for it, so watch the glass, and let it rest again afterwards."
+                + (low.Count > 0 ? $" {Stoker} has to go there, and there is hardly any coal on the {(low.Count > 1 ? "fires" : "fire")}: shovel some in yourself." : ""), sleeps.Cell,
+                () => { foreach (var fire in low) Stoke(fire); return SetOpening(sleeps, 1000); }, Act: low.Count > 0 ? "Do both" : "Open its throttle");
+        }
+        return null;
+    }
 
     private Advice? LetOnAgain()
     {
@@ -401,7 +414,7 @@ public sealed partial class SteamGame
                 + (Errands.Count > 0 ? "whoever stokes is on another errand. Give no other until the needle climbs." : "somebody is on the way with some."), empty.Cell, Holds: Low);
         int wants = _customers.Where(c => c.Open && !c.Away && !c.Idles).Sum(WantsNow);
         return wants > Makes
-            ? new(title, bar + $"They want {wants} units of power, and the works make about {Makes}. The needle will go on falling until somebody shuts, or is cut off.", Find("boiler")?.Cell, Holds: Low)
+            ? new(title, bar + $"They want {wants} units of power, and the works make about {Makes}. {(_customers.Any(c => c.Open && !c.Away && !c.Idles && WishOf(c) is not { State: RushState.On }) ? "The needle will go on falling until somebody shuts, or is cut off." : "Nobody is left who could do without, so it stays low until the promise is over: keep coal on the fires and the dampers wide.")}", Find("boiler")?.Cell, Holds: Low)
             : new(title, bar + $"The damper is open and the works can do it: now it needs time.{(_workers.Count == 1 ? $" Send {Stoker} nowhere else until the needle climbs." : "")}", Find("boiler")?.Cell, Holds: Low);
     }
 
