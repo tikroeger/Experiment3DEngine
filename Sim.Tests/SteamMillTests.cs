@@ -1338,6 +1338,104 @@ public class SteamMillTests
         Assert.True(seen > 0);
     }
 
+    /// <summary>A mill in which the tall engine has just been finished, bought all at once in a quiet hour.</summary>
+    private static (SteamGame Game, Machine Tall) WithATallEngine()
+    {
+        var game = new SteamGame(Mill);
+        var bot = new AdviceBot(8);
+        var set = game.Level.Sets.First(s => s.Name == "tall_up");
+        while (!(game.Day >= 3 && game.IsOpen(game.Set(set.Name)) && game.Quiet && game.Pressure > 200 && game.Workers.Count > 0))
+        {
+            Assert.True(game.Day < 5);
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), wish.Def.Extra < 6);
+            if (game.Advise().Buys?.Name.StartsWith("tall", StringComparison.Ordinal) != true) bot.Act(game);
+            game.Step();
+        }
+        game.Purse.Cents = 40_000;
+        for (int i = 0; i < 60 * 60 && !game.IsBuilt(game.Set(set.Name)); i++)
+        {
+            if (!game.IsWaiting(game.Set(set.Name))) game.Place(game.Set(set.Name));
+            game.Step();
+        }
+        Assert.True(game.IsBuilt(game.Set(set.Name)));
+        return (game, game.Of(LargeMachines.Upright).Single());
+    }
+
+    /// <summary>The tall engine does not simply run: it comes shut, wants a crack of steam until it is warm, and only then counts.</summary>
+    [Fact]
+    public void TheTallEngineIsWarmedAndThenStarted()
+    {
+        var (game, tall) = WithATallEngine();
+        for (int i = 0; i < 60 * 10; i++) game.Step();
+        Assert.Equal(0, tall.Node!.TotalCycles); // it drinks nothing before somebody lets it
+        int without = game.CouldMake;
+        Assert.True(game.SetOpening(tall.Entity!, SteamGame.Crack).IsNone);
+        while (tall.Node.Opening == 0) game.Step(); // somebody has to go there
+        long from = game.Clock.TimeOfDay;
+        for (int i = 0; i < 60 * 60 && SteamGame.ColdFor(tall.Entity!) > 0; i++) game.Step();
+        Assert.InRange((game.Clock.TimeOfDay - from) / 60, 25, 45); // half an hour of the day, however fast the day goes by
+        Assert.Equal(without, game.CouldMake);
+
+        // Half warm it is half warm in a save as well.
+        using var file = new MemoryStream();
+        game.Save(file);
+        file.Position = 0;
+        var other = new SteamGame(Mill);
+        other.Load(file);
+        Assert.True(SteamGame.IsUnproved(other.Of(LargeMachines.Upright).Single().Entity!));
+
+        string news = "";
+        game.News += n => news += n.Text;
+        Assert.True(game.SetOpening(tall.Entity!, 1000).IsNone);
+        for (int i = 0; i < 60 * 40 && SteamGame.IsUnproved(tall.Entity!); i++) game.Step();
+        Assert.Contains("The tall engine runs!", news);
+        Assert.DoesNotContain("hammer", news);
+        Assert.True(game.CouldMake > without + 10, $"{without} and then {game.CouldMake}");
+    }
+
+    /// <summary>Opened all the way while it is cold it knocks: nothing breaks, but the throttle is shut again and the bearing wants oil.</summary>
+    [Fact]
+    public void AColdTallEngineKnocks()
+    {
+        var (game, tall) = WithATallEngine();
+        string news = "";
+        game.News += n => news += n.Text;
+        Assert.True(game.SetOpening(tall.Entity!, 1000).IsNone);
+        for (int i = 0; i < 60 * 60 && !news.Contains("hammer"); i++) game.Step();
+        Assert.Contains("A blow like a hammer!", news);
+        Assert.False(tall.Broken);
+        Assert.Equal(0, tall.Node!.Opening);
+        Assert.Equal(SteamGame.WarmsFor, SteamGame.ColdFor(tall.Entity!));
+        Assert.Contains(game.Ails(), a => a.Thing == tall.Entity && a.Fault.Name == SteamGame.Bearing);
+    }
+
+    /// <summary>The card asks when somebody could do it, and "Later" is heard: until noon, or the next morning.</summary>
+    [Fact]
+    public void WhoeverSaysLaterIsAskedAgainLater()
+    {
+        var (game, tall) = WithATallEngine();
+        Advice? card = null;
+        var bot = new AdviceBot(4);
+        for (int i = 0; i < 60 * 60 * 10 && card == null; i++)
+        {
+            if (game.Advise() is { Title: "Start the tall engine?" } asks) card = asks;
+            else bot.Act(game);
+            game.Step();
+        }
+        Assert.NotNull(card);
+        Assert.Equal(2, card.Or!.Count);
+        var (day, hour) = (game.Day, game.Clock.TimeOfDay);
+        Assert.True(card.Or[1].Do().IsNone);
+        for (int i = 0; i < 60 * 60 * 10 && game.Advise().Title != "Start the tall engine?"; i++)
+        {
+            bot.Act(game);
+            game.Step();
+        }
+        Assert.Equal("Start the tall engine?", game.Advise().Title);
+        Assert.True(game.Day > day || hour < 12 * 3600 && game.Clock.TimeOfDay >= 12 * 3600, $"asked on day {day} at {hour / 3600}, and again on day {game.Day} at {game.Clock.TimeText}");
+        Assert.Equal(0, tall.Node!.TotalCycles);
+    }
+
     /// <summary>Threads go four times as fast on a shaft under the slowest speed of their floor, and one that is short of steam sinks that far.</summary>
     [Theory]
     [InlineData(6, 188, 13, 0.5, true)] // the evening of day 3

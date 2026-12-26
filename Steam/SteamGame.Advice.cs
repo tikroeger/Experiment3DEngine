@@ -230,6 +230,7 @@ public sealed partial class SteamGame
             return CanPay(begun, NextOf(begun)!)
                 ? new($"{begun.Title}: go on building", $"Next is the {SteamDefs.Title(NextOf(begun)!.Thing)}, chalked on the ground.{Drags(NextOf(begun)!)}{(CostOf(NextOf(begun)!) > Purse.Free ? " What is begun may be finished on credit." : "")}", NextOf(begun)!.Corners[0], () => Place(begun), Act: "Show the place", Buys: begun, Holds: () => !IsBuilt(begun))
                 : new($"{begun.Title}: save up", $"The next piece costs {CrownsOf(CostOf(NextOf(begun)!))}{(Purse.Cents < 0 ? $", and you owe {CrownsOf((int)((99 - Purse.Cents) / 100))}: first that has to be earned" : "")}.", NextOf(begun)!.Corners[0]);
+        if (FirstStart() is { Wants: true } start) return start;
         if (_customers.FirstOrDefault(c => ComingUp(c) != null) is { } turns && ComingUp(turns) is var (runs, needs))
             return new("The engine comes up to speed", $"{runs} turns a minute, and the {turns.Def.Title.ToLowerInvariant()} wants {needs}. The wheel is heavy: give it half a minute, and good pressure.", turns.Def.Cell);
         // Before the needle and those who go short: an engine that drinks and does not help is often the reason why it is low.
@@ -238,6 +239,7 @@ public sealed partial class SteamGame
         if (open && pressure < SinkingNeedle && !AllContent) return Asked is { } waits ? Asks(waits) : LowNeedle();
         if (Find("main_2") is { } shut && OpeningAsked(shut) == 0 && !UpperIsReady && Pressure >= 120)
             return new("The upper boiler gets up steam", $"It has {UpperPressure / 100.0:0.0} bar so far, and the one in the cellar {Pressure / 100.0:0.0}. Leave its valve shut until it has about as much as the other: a cold boiler would swallow all the steam in the house.", shut.Cell);
+        if (FirstStart() is { } warms) return warms;
         var shop = Shop.ToList();
         long due = DueTonight, spare = (Purse.Cents - due + Overdraft) / 100;
         var pays = shop.Where(s => CostOf(s) <= Math.Min(Purse.Free, spare)).OrderBy(s => TakesTheLastPlaceOf(s) != "").ToList(); // first what leaves room for the rest
@@ -676,7 +678,7 @@ public sealed partial class SteamGame
     /// <summary>The engines that make five of power out of three of steam: the new one and the tall one.</summary>
     public IEnumerable<Machine> Modern => Of(SteamDefs.NewEngine).Concat(Of(LargeMachines.Upright));
     /// <summary>Has it turned under steam? One without pipe or shaft is no help yet, and nobody is to be signed for its sake.</summary>
-    private static bool Runs(Machine engine) => engine is { Broken: false, Node.TotalCycles: > 300 };
+    private static bool Runs(Machine engine) => !engine.Broken && (engine.Entity!.Get(Unproved) is { Kind: EntityValueKind.Bool } state ? !state.AsBool : engine.Node is { TotalCycles: > 300 });
 
     /// <summary>About how much power the works can give all day, in the units that customers want.</summary>
     public int Makes => MakesWith(Fires, Of(SteamDefs.Heater).Any(m => !m.Broken) && Of(SteamDefs.SmallEngine).Any(m => m is { Broken: false, Node.Opening: > 0 }), Modern.Where(Runs).Sum(Drinks));

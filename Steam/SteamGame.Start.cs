@@ -1,0 +1,80 @@
+using Sim;
+
+namespace Steam;
+
+/// <summary>
+/// The first start of the tall engine. It is the dearest thing in the game, and it does not simply run once it is paid for: it comes cold and with its throttle shut, and drinks nothing while the rest of it is built.
+/// A crack of steam for half an hour warms it and lets the water out; then it can have it all. When, is for the player to say: at noon nobody misses the steam. Whoever opens it cold gets a blow like a hammer.
+/// All of it is kept on the engine itself. One from a save in which nobody had to do that has nothing of it, and simply runs.
+/// </summary>
+public sealed partial class SteamGame
+{
+    private const string StillCold = "cold", Unproved = "unproved", AskAgain = "ask_again";
+    /// <summary>Seconds of steam that it takes: half an hour of the day. And how far the throttle may be open for it.</summary>
+    public const int WarmsFor = 15, Crack = 250;
+    /// <summary>Hundredths of a bar in its pipe, from which on there is steam enough to warm it, or to throw the water about.</summary>
+    private const int SteamThere = 50;
+    /// <summary>So dry is its bearing after the blow, in thousandths: it chirps, and wants oil.</summary>
+    private const int Shaken = 450;
+
+    /// <summary>Seconds for which it still has to be warmed; 0 for whatever is warm, or never had to be.</summary>
+    public static int ColdFor(Entity engine) => (int)engine.Get(StillCold).AsNumber;
+    /// <summary>Has it never yet had all its steam?</summary>
+    public static bool IsUnproved(Entity engine) => engine.Get(Unproved).AsBool;
+
+    private void ComesCold(BuiltThing built)
+    {
+        if (built.Entity is not { } e || e.Def.Name != LargeMachines.Upright) return;
+        e.Set(StillCold, WarmsFor);
+        e.Set(Unproved, true);
+        if (Sim.Machines.Of(e)?.Node is { } node) node.Opening = 0;
+    }
+
+    /// <summary>Every second.</summary>
+    private void WarmUp()
+    {
+        foreach (var m in Of(LargeMachines.Upright).Where(m => !m.Broken && IsUnproved(m.Entity!)).ToList())
+        {
+            var (e, node) = (m.Entity!, m.Node!);
+            int cold = ColdFor(e);
+            if (node.Opening == 0 || Sim.Networks.Reading(node, 0) < SteamThere) continue;
+            if (cold == 0)
+            {
+                if (node.Opening <= Crack || Sim.Networks.Reading(node, 1) < 200) continue;
+                e.Set(Unproved, false);
+                Record($"The tall engine runs! The works make {CouldMake} units now.", e.Cell, bad: false, great: true);
+            }
+            else if (node.Opening > Crack)
+            {
+                node.Opening = 0;
+                e.Set(StillCold, WarmsFor);
+                Sim.Machines.Faults.Set(e, Bearing, Math.Max(Shaken, Sim.Machines.Faults.Value(e, Bearing)));
+                Record("A blow like a hammer! Water stood in the cold cylinder of the tall engine. The throttle is shut again, and the bearing wants oil.", e.Cell, true);
+            }
+            else
+            {
+                e.Set(StillCold, cold - 1);
+                if (cold == 1) Say("The tall engine is warm, and no more water comes. Now it can have all the steam.", e.Cell);
+            }
+        }
+    }
+
+    /// <summary>What there is to do for it; null if there is none, if it runs, or if this is no hour for it.</summary>
+    private Advice? FirstStart()
+    {
+        if (Of(LargeMachines.Upright).FirstOrDefault(m => !m.Broken && IsUnproved(m.Entity!)) is not { Entity: { } tall } || Sets.Any(s => IsBegun(s) && s.Pieces.Any(p => p.Thing == LargeMachines.Upright))) return null;
+        int cold = ColdFor(tall), asked = OpeningAsked(tall);
+        if (cold == 0)
+            return asked > Crack ? null : new("The tall engine is warm", "No more water comes out of it. Now open the throttle all the way, and listen how it takes hold of the shaft.", tall.Cell, () => SetOpening(tall, 1000), Act: "Open it all the way", Holds: () => IsUnproved(tall) && OpeningAsked(tall) <= Crack);
+        if (asked > 0)
+            return new("The tall engine warms up", $"A crack of steam, for about {Math.Max(5, (cold * ClockRate / 60 + 4) / 5 * 5)} minutes more. Water spits out of the cylinder: leave the throttle as it is until that is over.", tall.Cell);
+        // Not in the middle of a promise, nor on a needle that is low already. Whoever wants to can do it all the same, at the engine.
+        if (RushIsNear || Pressure < GoodNeedle || Day * 86400L + Clock.TimeOfDay < tall.Get(AskAgain).AsNumber) return null;
+        var needs = _wishes.Where(w => w.State == RushState.Agreed && PeakWith(w) > CouldMake).MinBy(w => w.Def.BeginsAt);
+        return new("Start the tall engine?", "It stands there cold. Half an hour with the throttle a crack open warms it and lets the water out, then it can have all the steam. Opened all the way while it is cold, it knocks. "
+            + (Quiet ? "Now nobody misses the steam." : "The floors would miss that steam now; at noon and in the evening nobody does.")
+            + (needs == null ? "" : $" The {Customer(needs.Def.Customer).Def.Title.ToLowerInvariant()} makes it {PeakWith(needs)} units from {needs.Def.From} on, and without the tall engine you make {CouldMake}."), tall.Cell,
+            () => SetOpening(tall, Crack), Holds: () => ColdFor(tall) > 0 && OpeningAsked(tall) == 0,
+            Or: [new("Open it a crack", () => SetOpening(tall, Crack)), new("Later", () => { tall.Set(AskAgain, (int)(Day * 86400L + (Clock.TimeOfDay < 12 * 3600 ? 12 * 3600 : 86400 + Dawn))); return Reason.None; })]);
+    }
+}

@@ -64,7 +64,7 @@ public sealed partial class SteamGame
         Purse = new Purse { Cents = (long)Math.Round(Level.Purse * 100), Limit = (long)Math.Round(Level.Limit * 100) };
         Sim.Building.Funds = Purse;
         Sim.Building.Unlocked = (_, def) => IsUnlocked(def.Name);
-        Sim.Building.Built += (_, _) => _sets = default;
+        Sim.Building.Built += (_, thing) => { _sets = default; ComesCold(thing); };
         Sim.Building.TakenDown += (_, _) => _sets = default;
         Sim.Building.TakeDownRule = (_, thing) => thing.Entity is { } e && e.Get(Given).AsBool ? BelongsToTheWorks : Reason.None;
         if (LevelPlant.Spawn(Sim, map, (_, e) => e.Set(Given, true), LevelMovers.Register(new(), Sim)) is { Count: > 0 } left) throw new InvalidDataException($"{Level.Map}: nobody knows what a {left[0].Type} is");
@@ -205,6 +205,7 @@ public sealed partial class SteamGame
         opened.RemoveAll(c => c.Def.Hours.All(h => Clock.TimeOfDay - h.From > ClockRate * 2));
         if (opened.Count > 0 && !Clock.Paused) Say($"{Names(opened)} open{(opened.Count == 1 ? "s" : "")}.", opened[0].Def.Cell);
         TendFires();
+        WarmUp();
         Watch();
         foreach (var fire in Of("firebox"))
         {
