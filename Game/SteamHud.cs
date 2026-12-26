@@ -385,10 +385,13 @@ public sealed partial class SteamHud : Control
             (_sign.Position, _sign.Size) = (new(Wide - 78, 11), new(66, 34));
             AddChild(_yes = LowButton("Yes", () => Hud.RushAnswered?.Invoke(Customer, true), size: Ui.Body));
             AddChild(_no = LowButton("No", () => Hud.RushAnswered?.Invoke(Customer, false), size: Ui.Body));
-            Sheet.MakeMain(_yes);
-            foreach (var button in new[] { _yes, _no }) // they have to fit into a low row as well
+            foreach (var button in new[] { _yes, _no }) // they have to fit into a low row as well; and neither is the better answer, so they look alike
                 foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed" })
-                    if (button.GetThemeStylebox(state) is StyleBoxFlat box) box.ContentMarginTop = box.ContentMarginBottom = 1;
+                    if (button.GetThemeStylebox(state) is StyleBoxFlat box)
+                    {
+                        (box.ContentMarginTop, box.ContentMarginBottom, box.BorderColor) = (1, 1, C.Accent);
+                        box.SetBorderWidthAll(2); // a thinner one is lost in a small window
+                    }
             (_yes.Position, _yes.Size, _no.Position, _no.Size) = (new(Wide - 122, 11), new(56, 34), new(Wide - 62, 11), new(50, 34));
         }
 
@@ -424,7 +427,7 @@ public sealed partial class SteamHud : Control
             var c = Customer;
             bool offered = Hud._game.IsOffered(c), known = c.Signed || offered;
             bool waits = c.Open && Hud._game.Clock.Paused; // for the first steam of all
-            var color = waits ? C.Accent : c.Signed ? ColourOf(c.Service) : offered ? C.Accent : C.Dim with { A = 0.5f };
+            var color = waits || Asks ? C.Accent : c.Signed ? ColourOf(c.Service) : offered ? C.Accent : C.Dim with { A = 0.5f };
             Ui.DrawBox(this, new Rect2(Vector2.Zero, Size), _hover ? C.Panel.Lightened(0.05f) : C.Panel, C.Edge);
             DrawRect(new Rect2(0, 0, 5, Size.Y), color);
             if (known) DrawSign(new(28, 18), Hud._game.Customers.TakeWhile(o => o != c).Count() + 1);
