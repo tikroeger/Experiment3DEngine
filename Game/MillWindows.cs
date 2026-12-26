@@ -23,7 +23,7 @@ public sealed partial class MillWindows : Node3D
     private const float Margin = 25;
     /// <summary>How often the wave passes a window in a second, at first and under the mark. Rows as wide as the mill must stay well under three.</summary>
     private const float Slow = 0.45f, Fast = 0.9f;
-    private float _strain, _under, _wave, _day;
+    private float _strain, _under, _wave, _day, _run;
 
     /// <summary>From this on a customer is content, and then the whole floor is lit.</summary>
     private const float Enough = 0.95f;
@@ -57,6 +57,9 @@ public sealed partial class MillWindows : Node3D
             foreach (var (glass, _, _, _) in _rows) glass.SetShaderParameter("day", day);
         }
         Feast = Mathf.Max(0, Feast - (float)delta);
+        // The belts run as the shaft does, and stand with it.
+        _run = (_run + 0.8f * Mathf.Min(Shaft?.Turns() ?? 230, 300) / 230 * (float)delta) % 1000;
+        foreach (var (glass, _, _, _) in _rows) glass.SetShaderParameter("run", _run);
         // A shaft that stands strains nobody: then the windows are dark anyway.
         float turns = Shaft?.Turns() ?? float.MaxValue, goal = Shaft == null || turns < 20 ? 0 : Mathf.Clamp(1 - (turns - Shaft.Breaks) / Margin, 0, 1);
         float strain = Mathf.MoveToward(_strain, goal, 0.8f * (float)delta);
@@ -95,25 +98,46 @@ public sealed partial class MillWindows : Node3D
         uniform float day = 0.0;
         uniform float row = 0.0;
         uniform float middle = 0.0;
+        uniform float run = 0.0;
         uniform vec3 glass : source_color = vec3(0.055, 0.068, 0.078);
         uniform vec3 light : source_color = vec3(0.92, 0.56, 0.25);
         varying vec3 at;
         float hash(float a) { return fract(sin(a * 12.9898 + 4.1) * 43758.5453); }
-        // What stands in the light of the room, 0 to 1: looms below, the shaft under the ceiling, a belt from it to each loom, and here and there somebody at work.
+        float edge(float d) { return 1.0 - smoothstep(-0.02, 0.02, d); }
+        float limb(vec2 p, vec2 a, vec2 b, float thick) {
+            vec2 d = b - a;
+            return edge(length(p - a - d * clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0)) - thick);
+        }
+        // What stands in the light of the room, 0 to 1. Three rooms take turns, each also the other way round, so that no two beside each other are alike:
+        // a loom with its belt and somebody at it, racks with bobbins, and a passage with only a column and the backs of machines.
         float inside(vec2 p, float n) {
-            float own = hash(n + row * 17.0), cell = floor((p.x + own) / 0.48);
-            float top = -0.62 + 0.30 * hash(cell + n * 3.0 + row * 7.0);
-            float dark = 1.0 - smoothstep(top - 0.02, top + 0.02, p.y);
-            dark = max(dark, 1.0 - smoothstep(0.035, 0.055, abs(p.y - 0.84)));
-            float foot = (own - 0.5) * 0.9, along = p.x - mix(foot, foot + 0.30, (p.y + 0.4) / 1.24);
-            float belt = (1.0 - smoothstep(0.030, 0.045, abs(abs(along) - 0.075))) * step(-0.5, p.y) * step(p.y, 0.84);
-            // Its seam comes round again and again: that it runs is what one sees of the power.
-            belt *= 0.62 + 0.38 * step(0.22, fract(p.y * 0.9 + sign(along) * TIME * 0.8 + own));
-            dark = max(dark, belt * 0.85);
-            if (hash(n * 5.0 + row * 3.0) < 0.45) {
-                vec2 q = p - vec2(0.42 * sign(-foot) + 0.10 * sin(TIME * 0.9 + n), -0.02 + 0.015 * sin(TIME * 2.3 + n * 2.0));
-                float body = min(length(q / vec2(0.115, 0.14)), length((q + vec2(0.0, 0.52)) / vec2(0.24, 0.42)));
-                dark = max(dark, 1.0 - smoothstep(0.95, 1.05, body));
+            float own = hash(n * 1.7 + row * 17.0), kind = mod(n * 2.0 + row * 1.0 + floor(own * 1.6) + 30.0, 3.0);
+            p.x = (p.x + 0.16 * (own - 0.5)) * (hash(n * 3.1 + row * 5.0) < 0.5 ? -1.0 : 1.0);
+            float dark = edge(abs(p.y - 0.84) - 0.045); // the shaft
+            if (kind < 0.5) {
+                dark = max(dark, edge(max(abs(p.x - 0.22) - 0.44, p.y + 0.52)));
+                dark = max(dark, edge(max(abs(p.x - 0.22) - 0.40, abs(p.y + 0.22) - 0.05)));
+                dark = max(dark, edge(max(abs(abs(p.x - 0.22) - 0.36) - 0.045, p.y + 0.20)));
+                float along = p.x - mix(0.30, 0.52, (p.y + 0.2) / 1.04);
+                float belt = edge(abs(abs(along) - 0.08) - 0.028) * step(-0.2, p.y) * step(p.y, 0.84);
+                dark = max(dark, belt * (0.60 + 0.35 * step(0.22, fract(p.y * 0.9 + sign(along) * run + own))));
+                if (own > 0.25) {
+                    float lean = 0.03 * sin(run * 2.2 + n);
+                    vec2 head = vec2(-0.40 + lean, 0.13);
+                    dark = max(dark, edge(length((p - head) * vec2(1.15, 1.0)) - 0.105));
+                    dark = max(dark, limb(p, vec2(-0.43 + 0.6 * lean, -0.18), vec2(-0.45, -0.75), 0.145));
+                    dark = max(dark, limb(p, vec2(-0.36 + 0.6 * lean, -0.14), vec2(-0.10, -0.25 + lean), 0.045));
+                }
+            } else if (kind < 1.5) {
+                float shelf = min(abs(p.y + 0.30), min(abs(p.y - 0.02), abs(p.y - 0.34)));
+                float bobbins = step(-0.62, p.y) * step(p.y, 0.48) * edge(abs(fract(p.x * 5.5) - 0.5) - 0.27) * step(0.35, hash(floor(p.x * 5.5) + floor((p.y + 0.62) / 0.32) * 9.0 + n))
+                    * edge(fract((p.y + 0.62) / 0.32) - 0.62);
+                dark = max(dark, max(edge(shelf - 0.02), bobbins * 0.8) * step(abs(p.x + 0.1), 0.5));
+                dark = max(dark, edge(p.y + 0.62));
+            } else {
+                dark = max(dark, edge(abs(p.x + 0.34) - 0.07));
+                dark = max(dark, edge(max(abs(p.x + 0.34) - 0.13, abs(p.y - 0.70) - 0.05)));
+                dark = max(dark, edge(p.y + 0.60 - 0.16 * step(0.05, p.x) - 0.10 * step(0.40, p.x)));
             }
             return dark;
         }
@@ -133,13 +157,16 @@ public sealed partial class MillWindows : Node3D
             float sag = 1.0 - (1.0 - 0.30 * strain) * (1.0 - depth * crest * crest);
             vec3 lamp = mix(light, vec3(light.r, light.g * 0.62, light.b * 0.35), strain * 0.7);
             // By day nothing glows orange: the rooms behind are bright and pale, and the dark panes are those where nobody works.
-            lamp = mix(lamp, mix(vec3(0.60, 0.56, 0.47), vec3(0.52, 0.35, 0.20), strain * 0.7), day * 0.85);
+            lamp = mix(lamp, mix(vec3(0.62, 0.55, 0.42), vec3(0.52, 0.35, 0.20), strain * 0.7), day * 0.85);
             // A room and no blind: brighter above, where the light of the far windows is, and dark things in it.
             vec2 p = vec2(at.x - n * bay, at.y - middle);
-            lamp *= mix(0.80, 1.12, smoothstep(-0.9, 0.9, p.y));
+            float deep = smoothstep(-1.0, 0.7, p.y) * (1.0 - 0.45 * smoothstep(0.25, 0.75, abs(p.x)));
+            lamp *= mix(mix(0.62, 0.34, day), mix(1.18, 1.08, day), deep);
             lamp *= 1.0 - mix(0.50, 0.66, day) * inside(p, n);
             float red = alarm; // one flare that fades: rows as wide as the mill must never flash quickly, red least of all
-            ALBEDO = mix(glass, lamp * mix(0.45, 0.50, day) * (1.0 - sag), on);
+            // In a dark pane the sky lies, by day, slanting and a little different in each.
+            vec3 pane = glass + day * vec3(0.050, 0.060, 0.070) * smoothstep(-0.5, 1.3, p.y + 0.5 * p.x + 0.5 * hash(n * 7.0 + row));
+            ALBEDO = mix(pane, lamp * mix(0.45, 0.50, day) * (1.0 - sag), on);
             EMISSION = mix(lamp * on * mix(0.17, 0.05, day) * (1.0 - sag), vec3(0.75, 0.035, 0.012), red);
             ROUGHNESS = mix(0.35, 0.7, on);
         }
