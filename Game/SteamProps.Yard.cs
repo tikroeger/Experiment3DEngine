@@ -167,7 +167,8 @@ public static partial class SteamProps
         Hearth(model, new(-0.12f, 0.63f, 0.95f), 0.47f, 6.5f, 3.4f);
         // Each time the door is opened a little smoke comes out over it, for thirty years now.
         model.With(new MeshInstance3D { Name = "Blackened", Mesh = new QuadMesh { Size = new(1.72f, 0.84f) }, MaterialOverride = Smoked, Position = new(0, 0.55f, 0.9345f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }, (_, _, _) => { });
-        WorkLamp(model, new(-0.92f, 0.97f, 0.88f), new(-0.55f, 2.25f, 1.10f), 1.0f, 2.0f, 4.6f); // over boiler and fire
+        // Light over boiler and fire, and no lamp to be seen: its pole and shade only stood between water glass, whistle and chimney, where there is enough to read.
+        model.AddChild(Lamplight.Of(new OmniLight3D { LightColor = new(1f, 0.80f, 0.54f), OmniRange = 4.6f, LightEnergy = 2.0f, LightSpecular = 0.4f, Position = new(-0.55f, 2.50f, 2.10f) }));
         // An iron stack in the corner behind the boiler. It smokes as long as anything burns, so that one sees from the other end of the works when the fire is out.
         model.With(Part("Stack", b =>
         {
