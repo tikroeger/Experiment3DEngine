@@ -193,5 +193,54 @@ public static partial class SteamScenery
             new(9.4f, 1.1f, 16.45f), new(18.4f, 1.1f, 16.4f), new(-0.2f, 1, 16.2f));
     }
 
+    // ---- when a level is won ----
+
+    /// <summary>Pennants over the yard of level 1, on two poles behind the wall and two at the street.</summary>
+    public static Feast YardFeast(System.Func<bool> won, SoftPuffs puffs, System.Func<System.Collections.Generic.IEnumerable<Vector3>> whistles)
+    {
+        Vector3 west = new(2.0f, 7.4f, 2.7f), middle = new(10.6f, 7.0f, 2.7f), east = new(19.0f, 6.4f, 2.7f), corner = new(19.0f, 5.4f, 14.6f), gate = new(2.0f, 5.6f, 15.6f);
+        var feast = Feast.Create(won, new Feast.Line[] { new(west, middle, 0.9f), new(middle, east, 0.9f), new(east, corner, 0.9f), new(west, gate, 1.0f) }, new(new(0, 1, 1), new(21, 9, 17)), puffs, whistles);
+        foreach (var top in new[] { west, middle, east, corner, gate }) Put(feast, FlagPole(top.Y - 1 + 0.25f), top.X, top.Z, 0, 1);
+        return feast;
+    }
+
+    /// <summary>Pennants along the edges of the floors of level 2, and from the roof down to the street.</summary>
+    public static Feast MillFeast(System.Func<bool> won, SoftPuffs puffs, System.Func<System.Collections.Generic.IEnumerable<Vector3>> whistles)
+    {
+        var lines = new System.Collections.Generic.List<Feast.Line>();
+        foreach (var (y, z) in new[] { (5f, 10f), (9f, 5f) })
+            for (int i = 0; i < 4; i++) lines.Add(new(new(2 + 4.75f * i, y + 0.05f, z + 0.16f), new(2 + 4.75f * (i + 1), y + 0.05f, z + 0.16f), 0.45f));
+        Vector3 left = new(-3.4f, 5.4f, 15.5f), right = new(26.4f, 5.4f, 14.5f);
+        lines.Add(new(new(2.2f, 14.1f, 1.4f), left, 1.4f));
+        lines.Add(new(new(20.8f, 14.1f, 1.4f), right, 1.4f));
+        var feast = Feast.Create(won, lines, new(new(-3, 1, 0), new(30, 16, 19)), puffs, whistles);
+        foreach (var top in new[] { left, right }) Put(feast, FlagPole(top.Y - 1 + 0.25f), top.X, top.Z, 0, 1);
+        return feast;
+    }
+
+    /// <summary>A slender pole with a ball of brass.</summary>
+    private static Node3D FlagPole(float high)
+    {
+        var b = new ModelBuilder();
+        var iron = Stuff.Enamel(SteamProps.Black, 0.4f);
+        b.Rod(iron, default, new(0, high, 0), 0.045f, 10);
+        b.Add(ModelKit.Disc(iron, 0.14f, 0.12f, 0.02f, 16), new(0, 0.06f, 0));
+        b.Add(SoftMesh.Ball(Stuff.Metal(new(0.90f, 0.64f, 0.27f), 0.24f), 0.10f, 0.10f, 0.10f, 14), new(0, high + 0.08f, 0));
+        return b.Build("FlagPole");
+    }
+
+    /// <summary>Those who come running to cheer: at the kerb before the works, looking in.</summary>
+    /// <param name="front">The line on which they stand, in Z, and <paramref name="from"/> to <paramref name="to"/> in X.</param>
+    public static void Gather(StreetLife life, float front, float from, float to, float seconds)
+    {
+        const int many = 14;
+        var places = new Vector3[many];
+        for (int i = 0; i < many; i++) places[i] = new(Mathf.Lerp(from, to, (i + 0.5f) / many) + 0.35f * Mathf.Sin(i * 2.4f), 1, front + 0.9f * (i * 5 % 3) / 2f);
+        // The nearer to an end of the street, the likelier from there.
+        var ends = new Vector3[many];
+        for (int i = 0; i < many; i++) ends[i] = i < many / 2 ? new(from - 13, 1, front + 1) : new(to + 13, 1, front + 1);
+        life.Gather(places, ends, Mathf.Pi, seconds);
+    }
+
     private static float Strollers(float hour) => hour is < 5.5f or > 22 ? 0 : hour is < 8 or > 17 and < 20 ? 5 : 3;
 }

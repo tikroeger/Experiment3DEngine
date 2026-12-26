@@ -37,6 +37,8 @@ public partial class SteamMain : Node3D
     private BlastView _blasts = null!;
     private SoundStage _sounds = null!;
     private PlantVoices _voices = null!;
+    private StreetLife _life = null!;
+    private Feast _feast = null!;
     private MillFloors _floors = null!;
     /// <summary>When the alarm bell last rang, in ms.</summary>
     private ulong _rung;
@@ -169,7 +171,10 @@ public partial class SteamMain : Node3D
         _stage.AddChild(SteamScenery.Worn(game));
         float Hour() => game.Clock.TimeOfDay / 3600f;
         float Pace() => Still || game.Phase != SteamPhase.Day ? 0 : _speed;
-        _stage.AddChild(IsHouse ? SteamScenery.MillLife(Hour, Pace) : SteamScenery.YardLife(Hour, Pace));
+        _stage.AddChild(_life = IsHouse ? SteamScenery.MillLife(Hour, Pace) : SteamScenery.YardLife(Hour, Pace));
+        bool Won() => game.Done || game.OrderIsKept;
+        IEnumerable<Vector3> Whistles() => game.Of("boiler").Where(m => !m.Broken && m.Entity != null).Select(m => new Vector3(m.Entity!.Cell.X + 1.4f, m.Entity.Cell.Y + 1.2f, m.Entity.Cell.Z + 0.7f));
+        _stage.AddChild(_feast = IsHouse ? SteamScenery.MillFeast(Won, puffs, Whistles) : SteamScenery.YardFeast(Won, puffs, Whistles));
         if (!IsHouse) _stage.AddChild(SteamScenery.YardLamps());
         _stage.AddChild(_steam = SteamView.Create(game.Sim, _things, _pipes, puffs));
         _stage.AddChild(_blasts = BlastView.Create(_sim, _camera));
@@ -204,6 +209,7 @@ public partial class SteamMain : Node3D
 
         game.News += OnNews;
         game.Paid += OnPaid;
+        game.RushDone += (c, cents) => _feast.Shower(new(c.Def.Cell.X + 0.5f, c.Def.Cell.Y + 1.2f, c.Def.Cell.Z + 0.6f), 40 + (int)Math.Min(260, cents / 25));
         _paid.Clear();
         _coins.Clear();
         _card.Done();
@@ -232,7 +238,13 @@ public partial class SteamMain : Node3D
             _sounds.Ring("ui_warning");
             _rung = Time.GetTicksMsec();
         }
-        if (news.Great) _sounds.Ring("ui_cheer");
+        if (news.Great)
+        {
+            _sounds.Ring("ui_cheer");
+            _feast.Cheer();
+            SteamScenery.Gather(_life, 17.2f, IsHouse ? 5 : 3, IsHouse ? 21 : 18, Feast.Lasts);
+            if (_stage.FindChild("MillWindows", true, false) is MillWindows windows) windows.Feast = Feast.Lasts;
+        }
         if (news.Bad || news.Calls) SlowDown(news.Text);
     }
 

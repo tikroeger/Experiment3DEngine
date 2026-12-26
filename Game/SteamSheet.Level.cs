@@ -51,7 +51,12 @@ public sealed partial class SteamSheet
         if (!_plain && _tried.Count == 0) _stage.AddChild(SteamScenery.YardLamps());
         if (!_plain && _tried.Count == 0) _stage.AddChild(SteamScenery.EngineYard()); // what is tried out stands where the street would be
         if (!_plain && _tried.Count == 0) _stage.AddChild(SteamGoods.Create(_game, SteamScenery.GoodsBeside()));
-        if (!_plain && _tried.Count == 0) _stage.AddChild(SteamScenery.YardLife(() => hour ?? _game!.Clock.TimeOfDay / 3600f, () => 1));
+        if (!_plain && _tried.Count == 0)
+        {
+            var life = SteamScenery.YardLife(() => hour ?? _game!.Clock.TimeOfDay / 3600f, () => 1);
+            _stage.AddChild(life);
+            if (OS.GetCmdlineUserArgs().Contains("--feast")) Feasts(life, SteamScenery.YardFeast(() => true, _puffs, () => new Vector3[] { new(9.4f, 5.2f, 7.7f) }), 3, 18);
+        }
         foreach (var engine in _tried.Where(e => e.Def.Name is "condensing_engine" or "condensing_turbine"))
         {
             var wall = SteamProps.ShaftOut();
@@ -254,5 +259,14 @@ public sealed partial class SteamSheet
         else if (key == Key.B) Ail(600);
         else if (key == Key.R) Reload();
         else if (key == Key.K) Wreck();
+    }
+
+    /// <summary>`--feast`: as if the great order had just been kept.</summary>
+    private static void Feasts(StreetLife life, Feast feast, float from, float to)
+    {
+        life.GetParent().AddChild(feast);
+        feast.Cheer();
+        SteamScenery.Gather(life, 17.2f, from, to, Feast.Lasts);
+        if (life.GetParent().FindChild("MillWindows", true, false) is MillWindows windows) windows.Feast = Feast.Lasts;
     }
 }
