@@ -405,21 +405,46 @@ public class SteamMillTests
         Assert.Equal(5, seen);
     }
 
-    /// <summary>Whoever has the new engine where the third boiler would stand is told so when nothing else is left to save for, and not before.</summary>
+    /// <summary>Whoever has the new engine where the third boiler would stand is told so as soon as the shop has nothing more that gives power, though a regulator for ten crowns can still be had.</summary>
     [Fact]
     public void WhatStandsInTheWayOfTheTallEngineIsSaid()
     {
-        var game = Play(["engine_mid", "boiler", "regulators"], g => g.Praised);
+        var game = Play(["engine_mid", "boiler"], g => g.Praised);
         Assert.False(game.IsOpen(game.Set("tall_up")));
+        Assert.Contains(game.Shop, s => s.Name.StartsWith("regulator"));
         var told = new List<string>();
         var hand = new AdviceBot();
         for (int i = 0; i < 60 * 60 * 14 && !told.Any(t => t.Contains("did not stand in its place")); i++)
         {
             hand.Act(game);
-            if (i % 30 == 0 && game.Advise() is { Title: "Keep it steady" } card) told.Add(card.How);
+            if (i % 30 == 0 && game.Advise() is { Title: "No room for what is missing" or "What to buy first?" } card) told.Add(card.How);
             game.Step();
         }
         Assert.True(told.Any(t => t.Contains("if the new engine: engine floor did not stand in its place")), string.Join("; ", told.Distinct()));
+        Assert.DoesNotContain(told, t => t.Contains("You can pay for"));
+    }
+
+    /// <summary>While one floor is cut off for another's rush, a promise for the afternoon does not call it back at ten.</summary>
+    [Fact]
+    public void APromiseForTheAfternoonDoesNotCallAFloorBackInTheMorning()
+    {
+        var game = Play(["engine_low", "boiler_mid"], g => g.Day == 4 && g.Phase == SteamPhase.Day && g.Clock.TimeOfDay > 10 * 3600);
+        var spinning = game.Customers.Single(c => c.Name == "spinning");
+        var wish = game.WishOf(spinning)!;
+        Assert.True(wish is { State: RushState.Asked or RushState.Agreed } && wish.Def.BeginsAt > 14 * 3600, $"{wish?.Def.From} {wish?.State}");
+        if (wish!.State == RushState.Asked) game.Answer(spinning, true);
+        game.CutOff(game.Customers.Single(c => c.Name == "carding"), true);
+        var hand = new AdviceBot(4);
+        int stood = 0;
+        for (; game.Clock.TimeOfDay < 13 * 3600; game.Step())
+        {
+            // Fire, water and oil are minded; who has been cut off stays so.
+            var card = game.Advise();
+            Assert.False(card.Title == "Spinning floor: no more carded wool", game.Clock.TimeText);
+            if (spinning.Bare) stood++;
+            if (card.Act != "Cut them off" && !card.Title.StartsWith("Let them on again")) hand.Act(game);
+        }
+        Assert.True(stood > 0, "they never ran out");
     }
 
     /// <summary>Store below, engine on the engine floor: then no boiler has a place. That may happen, but it is said before, and afterwards what would have to come down.</summary>
@@ -578,6 +603,24 @@ public class SteamMillTests
                 other.Step();
             }
             return kept;
+        }
+    }
+
+    /// <summary>The moment the whole level was for: for twelve seconds only a boiler that runs dry, or something broken, talks over it. In the yard the king leaves the glass low, and that is not enough.</summary>
+    [Theory] [InlineData("steam-yard")] [InlineData(Mill)]
+    public void TheWinIsSaidFirst(string level)
+    {
+        var game = new SteamGame(level);
+        var hand = new AdviceBot(8);
+        long won = -1;
+        game.News += n => { if (n.Great) won = game.Sim.Tick; };
+        while (won < 0 || game.Sim.Tick < won + 11 * 60)
+        {
+            Assert.True(game.Day < 7 && game.Phase != SteamPhase.Lost, "never won");
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            if (won >= 0 && game.WaterLevel > 125) Assert.Equal("The great order is kept!", game.Advise().Title);
+            hand.Act(game);
+            game.Step();
         }
     }
 

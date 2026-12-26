@@ -123,6 +123,8 @@ public sealed partial class SteamGame
             }, true, Act: burning.Count > 0 ? "Do both" : null);
         }
         if (OpeningOf("cock") > 0 && (level > 550 || pressure > 150)) return new("Shut the filling cock", "The pump can do it again.", At("cock"), Opens("cock", 0));
+        // The moment the whole level was for: only a boiler that is nearly empty, or something broken, talks over it.
+        if (!Done && OrderIsKept && Glasses.All(g => g >= Dry) && Sim.Tick - _keptAt is >= 0 and < 12 * 60) return new("The great order is kept!", $"{Level.Order!.Who} has what was promised, and tonight the level is won. Bring the day home, and let those on again who did without.");
         if (WaterFor("glass", "pump", below, pressure) is { } water) return water.Do == null && OpenUpper(true) is { } wayOut ? wayOut : water;
         if (WaterFor("glass_2", "pump_2", fires.Except(below).ToList(), UpperPressure) is { } above) return above;
         // Whoever takes their time on the first morning is not to lose the thread over coal and needle: nothing goes on before this valve is open.
@@ -151,8 +153,6 @@ public sealed partial class SteamGame
         foreach (var (glass, pump) in new[] { ("glass", "pump"), ("glass_2", "pump_2") })
             if (Sim.Networks.FindGauge(glass)?.Value > 750 && OpeningOf(pump) > 500 && !IsHeld(pump))
                 return new("Less water", "The glass fills up, and every bucket of cold water costs heat. Shut the pump to a half.", At(pump), Opens(pump, 500));
-        // The moment the whole level was for: nothing that can wait talks over it.
-        if (!Done && OrderIsKept && Sim.Tick - _keptAt is >= 0 and < 12 * 60) return new("The great order is kept!", $"{Level.Order!.Who} has what was promised, and tonight the level is won. Bring the day home, and let those on again who did without.");
         // And before anything that is only care: the question the level is won with.
         if (!Done && _wishes.FirstOrDefault(w => w.State == RushState.Asked && w.Def.Wins) is { } great) return Asks(great);
         // Not before, whatever the needle says: it would boil away what has just come in. And also if the damper has been opened by hand meanwhile.
@@ -230,10 +230,13 @@ public sealed partial class SteamGame
             return new($"{brave.Title}: buy it now?", $"There is money for {brave.Said}, {CostOf(brave)} crowns.{other} But {due / 100} are owed tonight, and you would begin tomorrow with {(Purse.Cents - due) / 100 - CostOf(brave)}. With it the works make {WouldMake(brave)} units instead of {Makes}, and there is power for {_customers.First(c => IsOffered(c) && !HasRoom(c)).Def.Title.ToLowerInvariant()} as well.",
                 brave.Pieces[0].Corners[0], () => Place(brave), Act: "Show the places", Buys: brave);
         }
+        // What brings the works nearer to the great order comes before whatever does not: with the only place taken a small thing for ten crowns must not hide the way out.
+        if (Level.Order != null && !Done && !RushIsNear && CouldMake < OrderWants && !shop.Any(GivesPower) && InTheWay() is { Length: > 0 } taken)
+            return new("No room for what is missing", $"The great order wants {OrderWants} units, and you make {CouldMake}.{taken} Until the new one runs the works make less, so do it while the floors are shut.");
         if (pays.Count > 0)
         {
             // Both ways are good ones, so what is a little too dear is named as well.
-            var dear = shop.FirstOrDefault(s => CostOf(s) > Purse.Free);
+            var dear = shop.Where(s => CostOf(s) > Purse.Free).OrderByDescending(s => CouldMake < OrderWants && GivesPower(s)).FirstOrDefault();
             string now = $"You can pay for {Words(pays.Select(s => s.Said))}{(pays.Count > 1 ? ", one at a time" : "")}.";
             return new("What to buy first?", now + (dear == null ? "" : $" {Capital(dear.Said)} needs {CostOf(dear) - Purse.Free} crowns more: is it worth waiting for?") + " On the right you can read what each is good for.",
                 pays[0].Pieces[0].Corners[0], () => Place(pays[0]), Act: "Show the places", Buys: pays[0]);
