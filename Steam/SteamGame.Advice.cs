@@ -178,6 +178,8 @@ public sealed partial class SteamGame
             return new($"Not fast enough for {soon.Def.From}", $"You have promised the {Customer(soon.Def.Customer).Def.Title.ToLowerInvariant()} more from {soon.Def.From} on, and the shaft makes only {ShaftTurns} turns. It should have {WellUp(Customer(soon.Def.Customer))} by then: less load until it has, or more steam.", Customer(soon.Def.Customer).Def.Cell);
 
         // Before anything that can be bought or signed: a promise that runs does not wait until a piece is built.
+        if (WakesFor is { } wakes && Of(SteamDefs.SmallEngine).FirstOrDefault(m => !m.Broken && OpeningAsked(m.Entity!) == 0)?.Entity is { } sleeps && Engines() is var (one1, both))
+            return new("Wake the old engine", $"For the {Customer(wakes.Def.Customer).Def.Title.ToLowerInvariant()} the new engine alone is too weak: it makes about {one1} units, and both together {both}. The old one drinks a lot for it, so watch the glass, and let it rest again afterwards.", sleeps.Cell, () => SetOpening(sleeps, 1000), Act: "Open its throttle");
         if (PromiseInDanger() is { } danger) return danger;
 
         // ---- what earns more ----
@@ -500,8 +502,21 @@ public sealed partial class SteamGame
         return most;
     }
 
+    public static int Lead = 1200;
+    /// <summary>What the modern engines give alone, and what all give together; the same where the modern ones can drink all the steam there is, for then the old one only takes it away from them.</summary>
+    private (int Alone, int Together) Engines()
+    {
+        int steam = FireBoils * Fires, drink = Modern.Where(Runs).Sum(Drinks), alone = Math.Min(steam, drink) * 5 / 3;
+        if (Of(SteamDefs.Heater).Any(m => !m.Broken)) steam = steam * 6 / 5;
+        return (alone, alone + (drink > 0 && Of(SteamDefs.SmallEngine).Any(m => !m.Broken) ? Math.Clamp(steam - drink, 0, SteamDefs.OldDrinks) : 0));
+    }
+
+    /// <summary>A promise that runs or is about to, and for which the modern engines alone are too few: the one hour for which it pays to wake the old one.</summary>
+    private Wish? WakesFor => Engines() is var (alone, together) && together > alone
+        ? _wishes.FirstOrDefault(w => (w.State == RushState.On || w.State == RushState.Agreed && Clock.TimeOfDay > w.Def.BeginsAt - Lead) && PeakWith(w) > alone) : null;
+
     /// <summary>An old engine that only drinks steam, because a new one can do it all alone.</summary>
-    private Entity? Rests() => Modern.Any(Runs) && Peak() <= SteamDefs.NewDrinks * 5 / 3
+    private Entity? Rests() => Modern.Any(Runs) && Peak() <= SteamDefs.NewDrinks * 5 / 3 && WakesFor == null
         ? Of(SteamDefs.SmallEngine).FirstOrDefault(m => !m.Broken && OpeningAsked(m.Entity!) > 0)?.Entity : null;
 
     /// <summary>The first time a fault is to be heard it is taught: what to listen for, and where. Whoever has cured one is only told its name.</summary>
