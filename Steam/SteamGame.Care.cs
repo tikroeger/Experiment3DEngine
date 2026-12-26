@@ -127,10 +127,13 @@ public sealed partial class SteamGame
 
     /// <summary>Turns a minute of the line shaft, now and a second ago. Only for what is said: not in a save.</summary>
     private int _turns, _turnsBefore;
+    /// <summary>When threads last strained. Only for what is said: not in a save.</summary>
+    private long _strainedAt = long.MinValue / 2;
 
     /// <summary>Every second: signs that are given at once, and what people do without being told.</summary>
     private void Watch()
     {
+        if (ThreadsStrain) _strainedAt = Sim.Tick;
         (_turnsBefore, _turns) = (_turns, _customers[0].Node is { } outlet ? Math.Max(0, Sim.Networks.Reading(outlet, 0)) : 0);
         if (!_spat && Find("main") is { } main && Sim.Machines.Faults.Value(main, Joint) >= Strained && Sim.Machines.Faults.Warmth(main) < 1000)
         {

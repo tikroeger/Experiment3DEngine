@@ -106,7 +106,7 @@ public sealed record OfferDef(string Customer, bool Signed = false, Dictionary<s
 /// <param name="Called">How one says it in a sentence: "a steam engine".</param>
 /// <param name="Needs">Sets that have to stand first.</param>
 /// <param name="Instead">Sets that cannot be had beside this one: the same machine in another place, or one that would take its place.</param>
-public sealed record SetDef(string Name, string Title, string About, PieceDef[] Pieces, string[]? Needs = null, string? Called = null, string[]? Instead = null)
+public sealed record SetDef(string Name, string Title, string About, PieceDef[] Pieces, string[]? Needs = null, string? Called = null, string[]? Instead = null, string? Place = null)
 {
     /// <summary>With its article, for the middle of a sentence.</summary>
     [JsonIgnore] public string Said => Called ?? $"the {Title.ToLowerInvariant()}";

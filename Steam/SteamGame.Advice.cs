@@ -117,15 +117,23 @@ public sealed partial class SteamGame
         if (WaterFor("glass_2", "pump_2", fires.Except(below).ToList(), UpperPressure) is { } above) return above;
         // Whoever takes their time on the first morning is not to lose the thread over coal and needle: nothing goes on before this valve is open.
         if (!started && OpeningOf("main") == 0 && pressure >= 120) return OpenMain(started)!;
+        // Seconds count here, and N must not mean something else every other moment: it stands above everything that can wait, and until the strain is over.
+        if (Straining() is { } strain) return strain;
+        bool near = RushIsNear;
         foreach (var fire in fires)
             if (pressure > 400 && OpeningAsked(fire) > 100 && Sim.Machines.Of(fire) is { Node: not null } m && HolderOf(m) == null)
                 return new("Too much steam", "The safety valve blows, and that is coal thrown away. Shut the damper of the firebox.", fire.Cell, () => SetOpening(fire, 100));
-            else if (pressure > HighNeedle && OpeningAsked(fire) > 500 && Sim.Machines.Of(fire) is { Node: not null } wide && HolderOf(wide) == null)
+            else if (pressure > HighNeedle && !near && OpeningAsked(fire) > 500 && Sim.Machines.Of(fire) is { Node: not null } wide && HolderOf(wide) == null)
                 return new("The needle is high", "The fire makes more than they take just now. Shut the damper to a half, before the valve blows.", fire.Cell, () => SetOpening(fire, 500));
 
         if (level < 350 && !IsHeld("pump") && OpeningOf("pump") < 1000 && pressure >= 25)
             return new("More water", "The glass is low. Open the pump all the way.", At("pump"), Opens("pump", 1000));
-        if (Threads() is { } threads) return threads;
+        foreach (var (glass, pump) in new[] { ("glass", "pump"), ("glass_2", "pump_2") })
+            if (Sim.Networks.FindGauge(glass)?.Value > 750 && OpeningOf(pump) > 500 && !IsHeld(pump))
+                return new("Less water", "The glass fills up, and every bucket of cold water costs heat. Shut the pump to a half.", At(pump), Opens(pump, 500));
+        // While a promise runs, or just before, a fire at half is the first thing to mend.
+        if (near && pressure < GoodNeedle + 20 && WideOpen(fires, level) is { } hurry) return hurry with { Urgent = true };
+        if (LetOnAgain() is { } again) return again;
         // One pair of hands cannot feed two fires on two floors, and nothing else that could be said helps as long as that is so: not even oil.
         if (CanHireAnother && FireUpstairs is { } high)
             return new($"Take on {Helper}", $"A fire burns upstairs now, and {Stoker} cannot feed two on two floors: one goes out while the other is fed. {Helper} takes the upper one and oils what stands there, for {Level.Wage:0.#} crowns a day.", high.Cell, () => Hire(), Act: $"Take on {Helper}", Holds: () => CanHireAnother);
@@ -135,15 +143,12 @@ public sealed partial class SteamGame
         if (CanHire) return new("Take on a stoker", "Ada stokes, carries ashes and sets the valves from now on, one after the other. Today is a trial and costs nothing, then it is 6 crowns a day.", World.Markers["stoker"].Cell, Hire, Act: "Hire Ada");
         if (_workers.Count == 0 && fires.FirstOrDefault(f => CoalOn(f) < 2) is { } hungry)
             return new("Coal on the fire", "Click the firebox, then \"Shovel coal\".", hungry.Cell, () => Stoke(hungry));
-        if (open)
-            foreach (var fire in fires)
-                if (pressure < 250 && level >= 250 && OpeningAsked(fire) < 1000 && Sim.Machines.Of(fire) is { Node: not null } m && HolderOf(m) == null)
-                    return new("Open the damper", "More air, more fire. Click the firebox and open it all the way.", fire.Cell, () => SetOpening(fire, 1000));
+        // A damper that was shut because the needle stood high is to be opened again in time: before a promise, and when more is wanted than the fires boil as they stand.
+        if ((open || near) && pressure < (near ? HighNeedle : _customers.Where(c => c.Open && !c.Away && !c.CutOff).Sum(WantsNow) * 1000 > FireBoils * fires.Sum(OpeningAsked) ? 280 : 250) && WideOpen(fires, level) is { } wide1) return wide1;
         if (Mains.Any(v => OpeningAsked(v) < 1000) && pressure >= 120 && OpenMain(started) is { } opens) return opens;
         if (!IsHeld("pump"))
         {
             if (level < 500 && OpeningOf("pump") < 750) return new("More water", "The glass sinks. Open the pump to three quarters.", At("pump"), Opens("pump", 750));
-            if (level > 850 && OpeningOf("pump") > 500) return new("Less water", "The boiler is full, and cold water costs heat. Shut the pump to a half.", At("pump"), Opens("pump", 500));
         }
         if (!started) return new("Wait for the needle", $"The water has to boil first. At 1.2 bar there is steam to give; now it is {pressure / 100.0:0.0}. The clock starts when the shaft first turns.", At("boiler"));
 
@@ -155,10 +160,7 @@ public sealed partial class SteamGame
         // What is wished for later today stands on their card all the time; here only when it is new, and once more when it is time to say something.
         if ((!open || pressure >= SinkingNeedle) && _wishes.FirstOrDefault(w => w.State == RushState.Asked && (Clock.TimeOfDay < w.Def.AsksAt + 3600 || Clock.TimeOfDay > w.Def.BeginsAt - 3600)) is { } wish)
         {
-            int all = PeakWith(wish);
-            return new($"Yes or no: {Customer(wish.Def.Customer).Def.Title.ToLowerInvariant()}", $"{Capital(wish.Def.Why)} All together want {all} units of power then, and the works make about {Makes}: "
-                + (all > Makes ? $"{all - Makes} too much. Buy something before then, or somebody else has to do without for as long as it lasts." : all * 10 > Makes * 9 ? "that can be done, but only just: with a fast shaft, and no bearing that runs dry in the middle of it." : "that can be done.")
-                + " The higher price is for the whole of it: if a tenth is missing they pay as usual. A no costs nothing.", Customer(wish.Def.Customer).Def.Cell);
+            return new($"Yes or no: {Customer(wish.Def.Customer).Def.Title.ToLowerInvariant()}", $"{Capital(wish.Def.Why)} {SumOf(wish)} The higher price is for the whole of it: if a tenth is missing they pay as usual. A no costs nothing.", Customer(wish.Def.Customer).Def.Cell);
         }
         if (chosen != null && IsOpen(chosen) && !IsBuilt(chosen) && NextOf(chosen) is { } first && CostOf(first) <= Purse.Free)
             return new($"{chosen.Title}: build it", $"Click the outline that glows. {(chosen.Pieces.Length > 1 ? $"There are {chosen.Pieces.Length} pieces, {CostOf(chosen)} crowns in all; n" : "N")}ext is the {SteamDefs.Title(first.Thing)}.{Drags(first)}{(TakesTheLastPlaceOf(chosen) is { Length: > 0 } gone ? $" With it there is no place left for a {gone}." : "")}", first.Corners[0], () => Place(chosen), Act: "Show the place", Buys: chosen, Holds: () => !IsBuilt(chosen));
@@ -202,7 +204,7 @@ public sealed partial class SteamGame
     /// Threads that strain hold for some seconds more: that is when cutting one floor off saves the others. It is the smallest one that is enough. As soon as the works can
     /// do it again, whoever was cut off is let on again: nobody should have to remember that.
     /// </summary>
-    private Advice? Threads()
+    private Advice? Straining()
     {
         var takes = _customers.Where(c => c.Signed && c.Open && !c.Away && !c.CutOff).ToList();
         int wants = takes.Sum(WantsNow);
@@ -215,15 +217,42 @@ public sealed partial class SteamGame
             int left = Math.Max(1, takes.Where(c => c.Spins).Min(c => c.HoldsFor) - 2), lacks = takes.Max(c => c.Breaks) - ShaftTurns;
             int bears = Math.Min(MakesNow * 3 / 4, MakesNow - lacks * 10 / (3 * left));
             var stay = Enumerable.Range(0, 1 << takes.Count).Select(some => takes.Where((_, i) => (some >> i & 1) != 0).ToList()).Where(some => some.Count == 0 || some.Sum(WantsNow) <= bears)
-                .MaxBy(some => 1000 * some.Count(CanBeGood) + some.Sum(WantsNow))!; // first whoever can still have a good day
-            var off = stay.Count < takes.Count ? takes.Except(stay).ToList() : [takes.MinBy(c => (CanBeGood(c), WantsNow(c)))!]; // strong enough, and yet it has sagged: one less helps it up
+                .MaxBy(some => some.Sum(Worth) + some.Sum(WantsNow))!; // first whoever has a promise, then whoever can still have a good day
+            var off = stay.Count < takes.Count ? takes.Except(stay).ToList() : [takes.MinBy(c => (Worth(c), WantsNow(c)))!]; // strong enough, and yet it has sagged: one less helps it up
             string who = Words(off.Select(c => "the " + c.Def.Title.ToLowerInvariant())).Replace(" or ", " and ");
             return new("The threads strain", $"{ShaftTurns} turns: under {takes.Max(c => c.Breaks)} the threads hold for {Steam.Customer.Holds} seconds, then they break. {(Pressure < 100 ? "There is hardly any steam. " : wants > MakesNow ? $"At this pressure the works make about {MakesNow} units of power, and they want {wants}. " : "")}"
-                + $"Cut off {who} until the shaft is fast again.", off[0].Def.Cell, () => { foreach (var c in off) CutOff(c, true); return Reason.None; }, true, Act: off.Count == 1 ? "Cut it off" : "Cut them off", Holds: () => ThreadsStrain);
+                + (off.Count == takes.Count && off.Count > 1 ? "There is no time left to try it with fewer. " : "") + $"Cut off {who} until the shaft is fast again.", off[0].Def.Cell, () => { foreach (var c in off) CutOff(c, true); return Reason.None; }, true, Act: off.Count == 1 ? "Cut it off" : "Cut them off", Holds: () => ThreadsStrain);
         }
+        // Just over the red line it may sag again at once, and the card would jump to and fro.
+        if (Sim.Tick - _strainedAt is >= 0 and < 5 * 60 && takes.Any(c => c.Spins) && ShaftTurns < takes.Max(c => c.Breaks) + 15)
+            return new("The threads strain", $"Just saved: the shaft makes {ShaftTurns} turns, and the threads need {takes.Max(c => c.Breaks)}. Wait a moment.", takes[0].Def.Cell);
+        return null;
+    }
+
+    /// <summary>Has their day gone on for an hour? Before that "5 % today" reads like a fault, and is only the shaft that comes up to speed.</summary>
+    public bool TodaySaysMuch(Customer c) => c.WantedToday > 3600 / ClockRate * StepsASecond * c.Def.Wants;
+
+    /// <summary>What it would cost to cut them off: a promise more than a good day, and a good day more than any power.</summary>
+    private int Worth(Customer c) => (WishOf(c) is { State: RushState.On } ? 1500 : 0) + (CanBeGood(c) ? 1000 : 0);
+
+    private Advice? LetOnAgain()
+    {
+        int wants = _customers.Where(c => c.Signed && c.Open && !c.Away && !c.CutOff).Sum(WantsNow);
         if (_customers.Where(c => ShaftTurns >= WellUp(c) && c.Signed && c.Open && !c.Away && c.CutOff && wants + WantsNow(c) <= MakesNow).MinBy(c => (!CanBeGood(c), WantsNow(c))) is { } back)
             return new($"Let them on again: {back.Def.Title}", $"The shaft makes {ShaftTurns} turns and has speed to spare. One after the other, and no more than it bears.", back.Def.Cell, () => { CutOff(back, false); return Reason.None; }, Act: "Let them on", Holds: () => back.CutOff);
         return null;
+    }
+
+    /// <summary>A damper that nobody holds and that is not all the way open.</summary>
+    private Advice? WideOpen(List<Entity> fires, int level) => level >= 250 && fires.FirstOrDefault(f => OpeningAsked(f) < 1000 && Sim.Machines.Of(f) is { Node: not null } m && HolderOf(m) == null) is { } fire
+        ? new("Open the damper", $"{(RushIsNear ? "You have promised more power, and that takes a full fire. " : "More air, more fire. ")}Click the firebox{(IsUp(fire.Cell) ? " upstairs" : "")} and open it all the way.", fire.Cell, () => SetOpening(fire, 1000)) : null;
+
+    /// <summary>What a wish comes to, together with all the others at that hour.</summary>
+    public string SumOf(Wish wish)
+    {
+        int all = PeakWith(wish);
+        return $"All together want {all} units of power then, and the works make about {Makes}: "
+            + (all > Makes ? $"{all - Makes} too much. Buy something before then, or somebody else has to do without for as long as it lasts." : all * 10 > Makes * 9 ? "that can be done, but only just: with a fast shaft, and no bearing that runs dry in the middle of it." : "that can be done.");
     }
 
     /// <summary>Does today still count for them, and can it still become one of the good days that the level asks for?</summary>
