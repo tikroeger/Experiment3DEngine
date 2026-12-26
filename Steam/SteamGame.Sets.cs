@@ -20,7 +20,7 @@ public sealed partial class SteamGame
     }
     /// <summary>Asked for many times in a step, so it is worked out once; and anew when something is built or taken down.</summary>
     private (IReadOnlyList<SetDef>? List, long At) _sets;
-    private SetDef AsItStands(SetDef set) => set.Was is { } was && was.Any(p => Missing(p).Count == 0) ? set with { Pieces = was } : set;
+    private SetDef AsItStands(SetDef set) => set.Was?.FirstOrDefault(was => was.Any(p => !set.Pieces.Any(n => (n.Thing, n.At, n.Turn) == (p.Thing, p.At, p.Turn)) && Missing(p).Count == 0)) is { } old ? set with { Pieces = old } : set;
     public SetDef Set(string name) => Sets.FirstOrDefault(s => s.Name == name) ?? throw new KeyNotFoundException($"There is no set '{name}'");
 
     /// <summary>All that a piece is made of: one thing, or a line round corners.</summary>

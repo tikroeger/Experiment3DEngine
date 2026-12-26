@@ -619,7 +619,7 @@ public class SteamDayTests(ITestOutputHelper output)
     {
         var game = new SteamGame();
         var plan = game.Level.Sets.First(s => s.Name == "engine");
-        var was = plan.Was!;
+        var was = plan.Was![0];
         var bot = new AdviceBot(4);
         while (game.Day < 5 && !(game.IsUnlocked(SteamDefs.NewEngine) && game.Purse.Free >= game.Things[SteamDefs.NewEngine].Cost)) { bot.Act(game); game.Step(); }
         Assert.Empty(game.Of(SteamDefs.NewEngine));
@@ -636,6 +636,27 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.True(game.Sim.Building.TakeDown([game.Sim.Building.ThingOf(game.Of(SteamDefs.NewEngine).Single().Entity!)!]).Ok);
         game.Step();
         Assert.Equal(game.Things[SteamDefs.NewEngine].Cost, game.CostOf(game.Set("engine")));
+    }
+
+    /// <summary>Its pipe has moved since, and the engine has not: whoever has the old pipe is sold no second one, and whoever has only the engine gets the new pipe.</summary>
+    [Fact]
+    public void AnEngineWithItsOldPipeIsWholeAndOneWithoutGetsTheNewOne()
+    {
+        var game = new SteamGame();
+        var plan = game.Level.Sets.First(s => s.Name == "engine");
+        var was = plan.Was![1];
+        var bot = new AdviceBot(4);
+        while (!game.IsUnlocked(SteamDefs.NewEngine)) { bot.Act(game); game.Step(); }
+        game.Purse.Cents = 20_000;
+        Assert.True(game.Place(game.Set("engine")).IsNone);
+        Assert.Equal(plan.Pieces[1].At, game.NextOf(game.Set("engine"))!.At);
+
+        foreach (var piece in was.Skip(1)) Assert.True(game.Sim.Building.Build(new BuildOrder(game.ItemsOf(piece))).Ok);
+        game.Step();
+        Assert.True(game.IsBuilt(game.Set("engine")));
+        Assert.Equal(was[1].At, game.Set("engine").Pieces[1].At);
+        for (int i = 0; i < 60 * 60; i++) { bot.Act(game); game.Step(); }
+        Assert.True(game.Of(SteamDefs.NewEngine).Single().Node!.TotalCycles > 0);
     }
 
     /// <summary>Whoever was cut off and has been promised something is let on again before the hour begins, also by somebody who looks at the card only every twelve seconds.</summary>

@@ -113,8 +113,8 @@ public sealed record OfferDef(string Customer, bool Signed = false, Dictionary<s
 /// <param name="Called">How one says it in a sentence: "a steam engine".</param>
 /// <param name="Needs">Sets that have to stand first.</param>
 /// <param name="Instead">Sets that cannot be had beside this one: the same machine in another place, or one that would take its place.</param>
-/// <param name="Was">Its pieces as an earlier plan had them: they go on counting in a works where one of them stands there, for what is left of them would be in the way.</param>
-public sealed record SetDef(string Name, string Title, string About, PieceDef[] Pieces, string[]? Needs = null, string? Called = null, string[]? Instead = null, string? Place = null, PieceDef[]? Was = null)
+/// <param name="Was">Its pieces as earlier plans had them, the oldest first: such a plan goes on counting in a works where one of its pieces stands that today's plan does not have, for what is left of them would be in the way.</param>
+public sealed record SetDef(string Name, string Title, string About, PieceDef[] Pieces, string[]? Needs = null, string? Called = null, string[]? Instead = null, string? Place = null, PieceDef[][]? Was = null)
 {
     /// <summary>With its article, for the middle of a sentence.</summary>
     [JsonIgnore] public string Said => Called ?? $"the {Title.ToLowerInvariant()}";
