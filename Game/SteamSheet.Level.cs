@@ -38,6 +38,17 @@ public sealed partial class SteamSheet
         }
         if (Skip > 0) GD.Print($"day {_game.Day}, {_game.Clock.TimeOfDay / 3600.0:0.0} h: " + string.Join(", ", _game.Customers.Where(c => c.Signed).Select(c => $"{c.Name} now {c.Share / 10} %, made {SteamGoods.Made(c, _game.Clock.TimeOfDay):0.00}")));
         if (OS.GetCmdlineUserArgs().Contains("--ail")) Ail(600);
+        // `--low=180`: the pump stands and nobody looks, until the glass shows so many thousandths.
+        if (OS.GetCmdlineUserArgs().FirstOrDefault(v => v.StartsWith("--low="))?[6..].ToInt() is { } low && _game.Find("pump") is { } pump)
+        {
+            for (int i = 0; i < 60 * 3600 && _game.WaterLevel > low; i++)
+            {
+                _game.SetOpening(pump, 0);
+                _game.Step();
+            }
+            _pace = 0;
+            GD.Print($"water {_game.WaterLevel / 10} %, {_game.Pressure / 100.0:0.0} bar, {_game.Clock.TimeText}");
+        }
         if (OS.GetCmdlineUserArgs().Contains("--turned")) Turned();
         if (OS.GetCmdlineUserArgs().Contains("--vacuum")) Vacuum();
 
@@ -266,7 +277,7 @@ public sealed partial class SteamSheet
     {
         life.GetParent().AddChild(feast);
         feast.Cheer();
-        SteamScenery.Gather(life, 17.2f, from, to, Feast.Lasts);
+        SteamScenery.Gather(life, from > 4 ? 15.6f : 17.2f, from, to, Feast.Lasts);
         if (life.GetParent().FindChild("MillWindows", true, false) is MillWindows windows) windows.Feast = Feast.Lasts;
     }
 }

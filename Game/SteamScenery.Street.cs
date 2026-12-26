@@ -195,10 +195,10 @@ public static partial class SteamScenery
 
     // ---- when a level is won ----
 
-    /// <summary>Pennants over the yard of level 1, on two poles behind the wall and two at the street.</summary>
+    /// <summary>Pennants over the yard of level 1, away over the goods at the right, and at the left down to the street: never before dials and shaft.</summary>
     public static Feast YardFeast(System.Func<bool> won, SoftPuffs puffs, System.Func<System.Collections.Generic.IEnumerable<Vector3>> whistles)
     {
-        Vector3 west = new(2.0f, 7.4f, 2.7f), middle = new(10.6f, 7.0f, 2.7f), east = new(19.0f, 6.4f, 2.7f), corner = new(19.0f, 5.4f, 14.6f), gate = new(2.0f, 5.6f, 15.6f);
+        Vector3 west = new(2.0f, 7.4f, 2.7f), middle = new(10.6f, 7.0f, 2.7f), east = new(19.4f, 7.6f, 2.7f), corner = new(27.5f, 6.4f, 9.0f), gate = new(2.0f, 5.6f, 15.6f);
         var feast = Feast.Create(won, new Feast.Line[] { new(west, middle, 0.9f), new(middle, east, 0.9f), new(east, corner, 0.9f), new(west, gate, 1.0f) }, new(new(0, 1, 1), new(21, 9, 17)), puffs, whistles);
         foreach (var top in new[] { west, middle, east, corner, gate }) feast.Pole(FlagPole(top.Y - 1 + 0.25f), new(top.X, 1, top.Z));
         return feast;
@@ -238,7 +238,7 @@ public static partial class SteamScenery
         for (int i = 0; i < many; i++) places[i] = new(Mathf.Lerp(from, to, (i + 0.5f) / many) + 0.35f * Mathf.Sin(i * 2.4f), 1, front + 0.9f * (i * 5 % 3) / 2f);
         // The nearer to an end of the street, the likelier from there.
         var ends = new Vector3[many];
-        for (int i = 0; i < many; i++) ends[i] = i < many / 2 ? new(from - 13, 1, front + 1) : new(to + 13, 1, front + 1);
+        for (int i = 0; i < many; i++) ends[i] = i < many / 2 ? new(from - 9 - 1.3f * (many / 2 - i), 1, front + 1.5f) : new(to + 9 + 1.3f * (i - many / 2), 1, front + 1.5f);
         life.Gather(places, ends, Mathf.Pi, seconds);
     }
 
