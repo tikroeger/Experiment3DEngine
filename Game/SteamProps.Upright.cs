@@ -28,7 +28,7 @@ public static partial class SteamProps
             Turned(b, Wood, new(0, sole + 0.12f, 0), default, 48, (bore + 0.05f, 0), (bore + 0.05f, top - sole - 0.22f));
             for (int i = 0; i < 3; i++) b.Add(Hoop(Brass, bore + 0.064f, bore, 0.045f), new(0, sole + 0.24f + i * 0.27f, 0));
             Turned(b, Iron, new(0, top - 0.10f, 0), default, 48, (bore + 0.10f, 0), (bore + 0.10f, 0.08f));
-            Turned(b, Steel, new(0, top - 0.02f, 0), default, 48, (bore + 0.08f, 0), (bore + 0.08f, 0.04f), (0.20f, 0.07f), (0.13f, 0.10f), (0.12f, 0.20f), (0.05f, 0.21f));
+            Turned(b, Stuff.Metal(SteelTone, 0.55f, 0.1f), new(0, top - 0.02f, 0), default, 48, (bore + 0.08f, 0), (bore + 0.08f, 0.04f), (0.20f, 0.07f), (0.13f, 0.10f), (0.12f, 0.20f), (0.05f, 0.21f));
             Studs(b, Brass, new(0, top + 0.02f, 0), Vector3.Up, bore + 0.05f, 16, 0.02f);
             b.Add(ModelKit.Box(Green, new(0.36f, 0.78f, 0.50f), 0.03f), new(0.62f, 1.52f, 0.05f));
             b.Add(ModelKit.Box(Steel, new(0.30f, 0.70f, 0.03f), 0.015f), new(0.62f, 1.52f, 0.31f));
