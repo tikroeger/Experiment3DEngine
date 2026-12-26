@@ -245,7 +245,13 @@ public sealed partial class SteamGame
         {
             // Both ways are good ones, so what is a little too dear is named as well.
             var dear = shop.Where(s => CostOf(s) > Purse.Free).OrderByDescending(s => CouldMake < OrderWants && GivesPower(s)).FirstOrDefault();
-            string now = $"You can pay for {Words(pays.Select(s => s.Said))}{(pays.Count > 1 ? ", one at a time" : "")}.";
+            string now = $"You can pay for {Words(pays.Select(s => s.Said))}{(pays.Any(a => pays.Any(b => b != a && Excludes(a, b))) ? ": one or the other, for they need the same place" : pays.Sum(CostOf) > Math.Min(Purse.Free, spare) ? ", one at a time" : "")}.";
+            // The shop offers whatever the purse can pay for; the card names only what tonight's bill leaves room for, and says so.
+            if (shop.FirstOrDefault(s => CostOf(s) <= Purse.Free && !pays.Contains(s) && !pays.Any(p => KindOf(p) == KindOf(s))) is { } owed)
+            {
+                dear = null; // one thing to weigh is enough
+                now += $" There is money for {owed.Said} as well, but {due / 100} crowns are owed tonight, and you would begin tomorrow in debt.";
+            }
             return new("What to buy first?", now + (dear == null ? "" : $" {Capital(dear.Said)} needs {CostOf(dear) - Purse.Free} crowns more: is it worth waiting for?") + " On the right you can read what each is good for.",
                 pays[0].Pieces[0].Corners[0], () => Place(pays[0]), Act: "Show the places", Buys: pays[0]);
         }

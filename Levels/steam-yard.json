@@ -68,7 +68,7 @@
       ]
     },
     {
-      "name": "engine", "title": "New engine", "called": "a new engine", "about": "Two thirds more power from the same steam. With it the old one can rest.",
+      "name": "engine", "title": "New engine", "called": "a new engine", "about": "Two thirds more power from the same steam. With it the old one can rest. While its pipe fills the needle drops for a moment.",
       "pieces": [
         { "thing": "slide_engine", "at": "15,1,10", "turn": 3, "name": "engine_2" },
         { "thing": "steam_pipe", "at": "12,4,8 12,4,13 15,4,13 15,1,13" },
