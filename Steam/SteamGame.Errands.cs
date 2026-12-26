@@ -68,6 +68,17 @@ public sealed partial class SteamGame
     /// <summary>Whoever is at this errand just now.</summary>
     private Agent? IsAt(Errand errand) => Sim.Agents.FirstOrDefault(a => a.Job is { } job && job.Target.Entity?.Id == errand.Thing && (errand.Fault == "" ? job.Name == TurnJob : job.Name == JobNames.Mend && job.Data.AsText == errand.Fault));
 
+    /// <summary>
+    /// Whoever is alone puts on fresh coal before they climb to another floor: a scuttle burns for twenty minutes, and the way up and down with the oil can takes twice as long.
+    /// Not if it smokes already, and not if there is no coal to put on.
+    /// </summary>
+    private bool StokesFirst(Entity thing, string fault) => _workers.Count == 1 && Level.SecondIsUp && thing.Cell.Y >= Level.Storey && fault == Bearing
+        && !Ails().Any(a => a.Thing == thing && a.Fault.Name == fault && a.Fault.Stage >= FaultStage.Seen)
+        && Find("coal") is { } box && Sim.Machines.CountOf(box, World.EntityDefs["coal"]) > 0
+        && Of("firebox").Any(f => !f.Broken && !IsUnfed(f.Entity!) && f.Node!.Opening > Embers && CoalOn(f.Entity!) <= LowFire + 1);
+    /// <summary>Does somebody get the fires ready before they go up with the oil can?</summary>
+    private bool GetsReady => _errands.Any(e => e.Fault != "" && Sim.Entities.Get(e.Thing) is { Alive: true } thing && IsAt(e) == null && StokesFirst(thing, e.Fault));
+
     /// <summary>Ten times a second: strikes out what is done, and sends whoever it belongs to to what is next.</summary>
     private void RunErrands()
     {
@@ -79,6 +90,7 @@ public sealed partial class SteamGame
             var thing = Sim.Entities.Get(errand.Thing)!;
             // Nobody stands and waits for a pipe to empty: that one is gone to when it can be done.
             if (errand.Fault != "" && WhyNotCare(thing, Sim.Machines.Faults.DefOf(errand.Fault)!) is { IsNone: false }) continue;
+            if (errand.Fault != "" && StokesFirst(thing, errand.Fault)) continue;
             if (HandFor(thing) is not { } free || free.Job?.Name is TurnJob or JobNames.Mend) continue;
             var sent = errand.Fault == "" ? Sim.OrderWork(free, TurnJob, thing, data: errand.Opening) : Sim.OrderWork(free, JobNames.Mend, thing, data: errand.Fault);
             if (sent.Accepted) continue;

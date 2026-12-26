@@ -83,6 +83,9 @@ public sealed partial class SteamGame
     /// </summary>
     private int LowFor(Entity fire, Entity box) => Level.SecondIsUp && IsSeconds(fire) && fire.Cell.Y - box.Cell.Y >= Level.Storey - 1 ? LowFire + 1 : LowFire;
 
+    /// <summary>Whoever is alone and has been upstairs turns back a scuttle earlier: until they are down in the cellar it has burnt.</summary>
+    private bool IsAloneUpstairs => _workers.Count == 1 && Level.SecondIsUp && Sim.AgentById(_workers[0].Agent) is { } alone && alone.Cell.Y >= Level.Storey;
+
     /// <summary>What the second hand hauls is a list of its own: each takes only what is on their side.</summary>
     private const int YardCrew = 1;
     /// <summary>With two, is this the second one's work? In the yard that is all below the platform, in a house with floors all above the cellar.</summary>
@@ -99,7 +102,7 @@ public sealed partial class SteamGame
         var (coal, ash) = (World.EntityDefs["coal"], World.EntityDefs["ash"]);
         if (Find("coal") is { } box)
             foreach (var fire in Of("firebox").ToList())
-                if (!IsUnfed(fire.Entity!) && CoalOn(fire.Entity!) <= LowFor(fire.Entity!, box) && !Sim.Crew.Hauls.Any(h => h.Good == coal.Name && h.To.EntityId == fire.Id)) Sim.Crew.Add(coal, FreshCoal, box, fire.Entity!, 2, IsSeconds(fire.Entity!) ? YardCrew : 0);
+                if (!IsUnfed(fire.Entity!) && CoalOn(fire.Entity!) <= (GetsReady || IsAloneUpstairs ? LowFire + 1 : LowFor(fire.Entity!, box)) && !Sim.Crew.Hauls.Any(h => h.Good == coal.Name && h.To.EntityId == fire.Id)) Sim.Crew.Add(coal, FreshCoal, box, fire.Entity!, 2, IsSeconds(fire.Entity!) ? YardCrew : 0);
         if (Find("ashes") is { } heap)
             foreach (var pan in Of("ash_pan").ToList())
                 if (Sim.Machines.CountOf(pan.Entity!, ash) is >= AshTrip and var lies && !Sim.Crew.Hauls.Any(h => h.Good == ash.Name && h.From.EntityId == pan.Id)) Sim.Crew.Add(ash, lies, pan.Entity!, heap, 1, IsSeconds(pan.Entity!) ? YardCrew : 0);
