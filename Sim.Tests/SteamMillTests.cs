@@ -1428,7 +1428,7 @@ public class SteamMillTests
         Assert.True(game.SetOpening(tall.Entity!, 1000).IsNone);
         for (int i = 0; i < 60 * 40 && SteamGame.IsUnproved(tall.Entity!); i++) game.Step();
         Assert.Contains("The tall engine runs!", news);
-        Assert.DoesNotContain("hammer", news);
+        Assert.DoesNotContain("heavy thud", news);
         Assert.True(game.CouldMake >= without + 8, $"{without} and then {game.CouldMake}"); // its boiler alone already gives the old engine work
     }
 
@@ -1440,8 +1440,8 @@ public class SteamMillTests
         string news = "";
         game.News += n => news += n.Text;
         Assert.True(game.SetOpening(tall.Entity!, 1000).IsNone);
-        for (int i = 0; i < 60 * 60 && !news.Contains("hammer"); i++) game.Step();
-        Assert.Contains("A blow like a hammer!", news);
+        for (int i = 0; i < 60 * 60 && !news.Contains("heavy thud"); i++) game.Step();
+        Assert.Contains("A heavy thud!", news);
         Assert.False(tall.Broken);
         Assert.Equal(0, tall.Node!.Opening);
         Assert.Equal(SteamGame.WarmsFor, SteamGame.ColdFor(tall.Entity!));
