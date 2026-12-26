@@ -555,9 +555,9 @@ public partial class SteamMain : Node3D
         var size = _game.World.EntityDefs[c.Def.Type].Size;
         var at = new Vector3(c.Def.Cell.X + size.X / 2f, c.Def.Cell.Y + 1.7f, c.Def.Cell.Z + size.Z / 2f);
         if (!c.Signed) return _game.IsOffered(c) ? new(at, $"{c.Def.Title}: wants to sign", Ui.Colours.Accent, 2) : new(at, c.Def.Title, Ui.Colours.Dim with { A = 0.8f }, 0);
-        string how = _game.Clock.Paused ? ": waits" : c.Service switch { Service.Well => "", Service.Short or Service.Badly => $": {c.Share / 10} %", Service.Away => ": gone for today", Service.CutOff => ": cut off", _ => "" };
+        string how = _game.Clock.Paused ? ": waits" : c.Service switch { Service.Well => "", Service.Short or Service.Badly => $": {c.Share / 10} %", Service.Away => ": gone for today", Service.CutOff => ": cut off", Service.Ties => $": ties threads until {_game.TiedAt(c)}", _ => "" };
         // In the whole house the enamel signs say whose outlet it is, with the mark of the card: a name would lie over them. There only what is wrong is written, under the sign.
         if (IsHouse && _camera.Size > 22) return new(at + Vector3.Down * 0.9f, how.TrimStart(':', ' '), SteamHud.ColourOf(c.Service), 2);
-        return new(at, c.Def.Title + how, SteamHud.ColourOf(c.Service), c.Service is Service.Short or Service.Badly or Service.Away ? 2 : 1);
+        return new(at, c.Def.Title + how, SteamHud.ColourOf(c.Service), c.Service is Service.Short or Service.Badly or Service.Away or Service.Ties ? 2 : 1);
     }
 }

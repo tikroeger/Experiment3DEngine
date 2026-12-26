@@ -187,7 +187,7 @@ public class SteamMillTests
         Assert.Equal((game.Done, game.Praised, game.DaysToOrder), (again.Done, again.Praised, again.DaysToOrder));
     }
 
-    /// <summary>In two of the four houses the new engine stands where the tall one or its boiler would. That is said on the evening on which Paris is first heard of, and whoever moves it wins two days later than the others.</summary>
+    /// <summary>In two of the four houses the new engine stands where the tall one or its boiler would. That is said on the evening on which Paris is first heard of, and whoever moves it wins with the second order at the latest.</summary>
     [Theory]
     [InlineData("boiler", "engine_mid", "tall_up")] [InlineData("boiler_mid", "engine_low", "tall")]
     public void AHouseWithoutRoomForTheTallEngineCanBeRebuilt(string boiler, string engine, string tall)
@@ -214,7 +214,7 @@ public class SteamMillTests
             game.Step();
         }
         Assert.True(moved && told);
-        Assert.Equal(8, game.Day);
+        Assert.InRange(game.Day, 6, 8);
         while (game.Phase != SteamPhase.Night || game.Day < 11) { bot.Act(game); game.Step(); }
         Assert.StartsWith("Tomorrow Paris asks once more.", game.Tidings()); // also for whoever has won and goes on
     }
@@ -250,14 +250,16 @@ public class SteamMillTests
             again.Load(memory);
             return again;
         }
+        string[] buys = ["boiler", "engine_top", "regulators"];
+        int first = Play(buys, g => g.Praised, emil: false).Day; // the first good day, to come back to its afternoon
         var game = new SteamGame(Mill);
-        var bot = new SteamBot(new("mill", ["carding", "spinning", "weaving", "finishing"], ["boiler", "engine_top", "regulators"]));
-        while (!(game.Day >= 3 && game.Phase == SteamPhase.Day && game.Clock.TimeOfDay > 15 * 3600)) { bot.Act(game); game.Step(); }
+        var bot = new SteamBot(new("mill", ["carding", "spinning", "weaving", "finishing"], buys));
+        while (!(game.Day == first && game.Phase == SteamPhase.Day && game.Clock.TimeOfDay > 15 * 3600)) { bot.Act(game); game.Step(); }
         Assert.False(game.Praised);
         var again = Reloaded(game);
         var other = new SteamBot(new("mill", ["carding", "spinning", "weaving", "finishing"], []));
         while (again.Phase == SteamPhase.Day) { other.Act(again); again.Step(); }
-        Assert.Equal((true, false, 3), (again.Praised, again.Done, again.DaysToOrder));
+        Assert.Equal((true, false, 6 - first), (again.Praised, again.Done, again.DaysToOrder));
         // As an older build has written it: won, and nothing known of praise.
         typeof(SteamGame).GetProperty(nameof(SteamGame.Praised))!.SetValue(again, false);
         typeof(SteamGame).GetProperty(nameof(SteamGame.Done))!.SetValue(again, true);
@@ -294,6 +296,23 @@ public class SteamMillTests
         }
         Assert.True(strained > 0, "nothing ever strained while a promise ran");
         Assert.Equal((true, 1), (game.Done, great));
+    }
+
+    /// <summary>In the hour before a promise and while it runs nobody is sent away from the fires to oil what does not smoke yet: two of them once went out as the order from Paris began.</summary>
+    [Fact]
+    public void NobodyIsSentToOilJustBeforeAPromise()
+    {
+        var game = Play(["boiler", "engine_top", "regulators"], g => g.Day >= 3 && g.Phase == SteamPhase.Day && g.Wishes.Any(w => w.State == RushState.Agreed && g.Clock.TimeOfDay > w.Def.BeginsAt - 3000 && g.Clock.TimeOfDay < w.Def.BeginsAt - 2000));
+        var wish = game.Wishes.First(w => w.State == RushState.Agreed && game.Clock.TimeOfDay > w.Def.BeginsAt - 3000);
+        var engine = game.Of(SteamDefs.NewEngine).First().Entity!;
+        game.Sim.Machines.Faults.Set(engine, SteamGame.Bearing, 350);
+        int chirps = 0;
+        while (game.Clock.TimeOfDay < wish.Def.EndsAt - 300)
+        {
+            if (game.Ails().FirstOrDefault(a => a.Thing == engine) is { Fault.Stage: < FaultStage.Seen }) { chirps++; Assert.NotEqual("Oil it", game.Advise().Act); }
+            game.Step();
+        }
+        Assert.True(chirps > 0);
     }
 
     /// <summary>One pair of hands: coal before oil, or whoever comes back with the can comes back to two cold fires.</summary>
@@ -338,15 +357,11 @@ public class SteamMillTests
     public void WaitingForWaterComesToAnEnd()
     {
         var game = Play(["boiler", "engine_top"], g => g.IsBuilt(g.Set("boiler")) && g.IsBuilt(g.Set("engine_top")) && g.Phase == SteamPhase.Day && g.Clock.TimeOfDay is > 8 * 3600 and < 9 * 3600);
-        var pump = game.Find("pump")!;
-        for (int i = 0; game.WaterLevel > 215; i++) { Assert.True(i < 60 * 600); if (i % 60 == 0) game.SetOpening(pump, 0); game.Step(); }
-        for (int i = 0; game.Pressure >= 80; i++)
-        {
-            Assert.True(i < 60 * 600, $"{game.Pressure}");
-            if (i % 60 == 0) { game.SetOpening(pump, 0); foreach (var fire in game.Of("firebox")) game.SetOpening(fire.Entity!, 100); }
-            game.Step();
-        }
-        game.SetOpening(pump, 1000);
+        var pump = game.Sim.Machines.Of(game.Find("pump")!)!.Node!;
+        void Set(int water, int damper) { pump.Opening = water; foreach (var fire in game.Of("firebox")) fire.Node!.Opening = damper; }
+        for (int i = 0; game.WaterLevel > 350; i++) { Assert.True(i < 60 * 300 && game.Phase == SteamPhase.Day, $"{game.WaterLevel}"); Set(0, 1000); game.Step(); }
+        for (int i = 0; game.Pressure >= 45; i++) { Assert.True(i < 60 * 300 && game.Phase == SteamPhase.Day, $"{game.Pressure}"); Set(0, 0); game.Step(); }
+        Set(1000, 100);
         Assert.InRange(game.WaterLevel, 120, 249);
         var hand = new AdviceBot();
         bool told = false;
@@ -595,7 +610,7 @@ public class SteamMillTests
         }
     }
 
-    /// <summary>The shaft is one for all: when it sags, the threads break on every floor that runs, and each costs. A floor that was cut off before has none to lose.</summary>
+    /// <summary>The shaft is one for all: when it sags, the threads break on every floor that runs, and each then stands for half an hour. A floor that was cut off before has none to lose.</summary>
     [Fact]
     public void WhenTheShaftSagsThreadsBreakOnEveryFloorThatRuns()
     {
@@ -605,7 +620,6 @@ public class SteamMillTests
         game.CutOff(second, true);
         Assert.False(second.Spins);
         int before = first.Broken, other = second.Broken;
-        long spent = game.Purse.Today(Entry.Threads);
         game.Sim.Machines.Of(game.Find("main")!)!.Node!.Opening = 0;
         for (int i = 0; i < 60 * 60 && first.Broken == before; i++)
         {
@@ -614,8 +628,24 @@ public class SteamMillTests
         }
         Assert.Equal((before + 1, other), (first.Broken, second.Broken));
         int broken = game.Customers.Count(c => c.Signed && c.Broken > 0);
-        Assert.True(game.Purse.Today(Entry.Threads) < spent);
-        Assert.Contains(game.Page.Spent, s => s.What == Entry.Threads);
+        Assert.Equal((Service.Ties, first.Def.Thread * 60 / SteamGame.ClockRate, false), (first.Service, first.Ties, first.Spins));
+        Assert.Contains(game.Page.Notes, n => n.Contains($"The floor stands until {game.TiedAt(first)}."));
+        // It is in the save, takes nothing from the shaft and is paid for nothing, and wants its power all the same.
+        using var memory = new MemoryStream();
+        game.Save(memory);
+        memory.Position = 0;
+        var again = new SteamGame(Mill);
+        again.Load(memory);
+        Assert.Equal((first.Ties, 0), (again.Customer("carding").Ties, again.Customer("carding").Steadily));
+        var (wanted, got, cents, ties) = (first.WantedToday, first.GotToday, first.CentsToday, first.Ties);
+        string until = game.TiedAt(first);
+        for (int i = 0; i < 60 * (ties - 2); i++) { game.Step(); Assert.Equal(0, first.Steadily); Assert.InRange(first.Ties, ties - 2 - i / 60, ties - i / 60); }
+        Assert.InRange(Sim.Scenarios.ScenarioClock.ParseTime(until) - Sim.Scenarios.ScenarioClock.ParseTime(game.TiedAt(first)), -120, 120);
+        Assert.True(first.WantedToday > wanted);
+        Assert.InRange(first.GotToday - got, 0, first.Def.Wants * 10);
+        Assert.InRange(first.CentsToday - cents, 0, 20);
+        for (int i = 0; i < 60 * 4; i++) game.Step();
+        Assert.Equal(0, first.Ties);
         // Once is once: a shaft that stands breaks nothing more.
         int all = game.Customers.Sum(c => c.Broken);
         for (int i = 0; i < 60 * 10; i++) game.Step();
