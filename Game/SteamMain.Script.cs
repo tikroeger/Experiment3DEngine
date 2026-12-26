@@ -251,8 +251,15 @@ public partial class SteamMain
         await Press(Key.C);
         await Press(Key.Key3);
         Check(_speed == 4, "3 does not make it fast");
-        await Press(Key.Key4);
-        Check(_speed == UntilNeeded, "4 does not run on to what is next");
+        // A card that has only just come is not run past: 4 stays until one can have read it.
+        await Until("a card with something to do", () => _advice is { Wants: true, Urgent: false } && Time.GetTicksMsec() - _advisedAt < 300 && !IsPassed(_advice) || _pageShown, 60);
+        if (!_pageShown)
+        {
+            Go(1);
+            await Press(Key.Key4);
+            Check(_speed == 1 && !IsPassed(_advice), $"4 ran past a card nobody can have read: {_advice.Title}");
+        }
+        await Until("a card one may run past", () => { Go(UntilNeeded); return _speed == UntilNeeded || _pageShown; }, 60);
         await Until("a card that stops it, or the evening", () => _speed == 1 || _pageShown, 60);
         Check(_pageShown || _advice.Wants || !IsPassed(_game.Advise()), $"it stopped for nothing: {_advice.Title}");
         await Press(Key.Key3);

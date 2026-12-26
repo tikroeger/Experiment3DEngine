@@ -275,15 +275,22 @@ public partial class SteamMain
 
     private void Go(int speed)
     {
-        // Sixteen steps for one: what is urgent would be over before one has read it.
-        if (speed == UntilNeeded && _game.Advise() is { Urgent: true } first)
+        if (speed == UntilNeeded)
         {
-            _hud.Say($"Not now: {first.Title.ToLowerInvariant()}. See to that first.");
-            _words = 0;
-            return;
+            // What waits now, which may be another card than the one still on the screen.
+            var now = _game.Advise(_marks.Shown);
+            bool other = now.Title != _advice.Title, unread = now.Wants && !IsPassed(now) && (other || Time.GetTicksMsec() - _advisedAt < 1000);
+            if (now.Urgent || unread)
+            {
+                // Sixteen steps for one: what is urgent would be over before one has read it.
+                _hud.Say(now.Urgent ? $"Not now: {now.Title.ToLowerInvariant()}. See to that first." : $"New card: {now.Title.ToLowerInvariant()}.");
+                if (other) _card.Done();
+                _words = 0;
+                return;
+            }
+            _passed[now.Title] = (_game.Day, _sim.Tick);
         }
         (_speed, _paused) = (speed, false);
-        if (speed == UntilNeeded) _passed[_advice.Title] = (_game.Day, _sim.Tick);
         _journal.Write(_game, "speed", $"{speed}");
     }
 
