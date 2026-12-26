@@ -46,7 +46,7 @@ public static partial class SteamScenery
     private static readonly Vector3[] LowLamps = { new(19, 1, 13.6f), new(19, 1, 8.6f) };
     /// <summary>On the walls: in the middle of the customers, by the old engine, and where the fire is tended: behind boiler and coal, and over the ash pan. With the way they face, in degrees.</summary>
     private static readonly (Vector3 At, float Turn)[] WallLamps = { (new(14.5f, 2.3f, 3.10f), 0), (new(11.02f, 1.9f, 5.5f), 90),
-        (new(6.2f, 3.3f, 3.12f), 0), (new(7.4f, 1.95f, 9.02f), 0) };
+        (new(9.9f, 3.3f, 3.12f), 0), (new(4.0f, 3.3f, 3.12f), 0), (new(7.4f, 1.95f, 9.02f), 0) };
 
     /// <summary>The lamps inside the <see cref="EngineYard"/> of level 1, by whose light the crew works in the evening.</summary>
     public static Node3D YardLamps()

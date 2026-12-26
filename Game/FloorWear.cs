@@ -129,6 +129,7 @@ public partial class FloorWear : Node3D
             image.GenerateMipmaps();
             var mark = new Decal
             {
+                CullMask = ~WorldView.LooseLayer & 0xFFFFF, // it is the floor that is worn: on a thin layer of ash the marks were cut off like torn paper
                 Size = new(wide / (float)PerMetre, sheet.High - sheet.Low + (sheet.Stairs ? 1.2f : 0.16f), deep / (float)PerMetre), Position = new(west + wide / 2f / PerMetre, (sheet.High + sheet.Low) / 2, north + deep / 2f / PerMetre),
                 TextureAlbedo = ImageTexture.CreateFromImage(image), UpperFade = 0.02f, LowerFade = 0.02f, NormalFade = 0.4f,
             };

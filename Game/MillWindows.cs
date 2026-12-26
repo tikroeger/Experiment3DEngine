@@ -46,7 +46,7 @@ public sealed partial class MillWindows : Node3D
 
     public override void _Process(double delta)
     {
-        float day = Mathf.SmoothStep(7.0f, 8.6f, Daylight.Hour) * (1 - Mathf.SmoothStep(16.8f, 18.4f, Daylight.Hour));
+        float day = Daylight.Bright;
         if (Mathf.Abs(day - _day) > 0.01f)
         {
             _day = day;
