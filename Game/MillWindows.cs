@@ -31,12 +31,13 @@ public sealed partial class MillWindows : Node3D
     private readonly List<(ShaderMaterial Glass, float Share, int Broken, float Dark)> _rows = new();
     private static Shader? _shader;
 
-    /// <summary>The glass of the next floor. Windows stand every <paramref name="bay"/> metres, one of them at 0.</summary>
-    public Material Row(int number, float bay)
+    /// <summary>The glass of the next floor. Windows stand every <paramref name="bay"/> metres, one of them at 0, their middle at the height <paramref name="middle"/>.</summary>
+    public Material Row(int number, float bay, float middle)
     {
         var glass = new ShaderMaterial { Shader = _shader ??= new Shader { Code = Code } };
         glass.SetShaderParameter("bay", bay);
         glass.SetShaderParameter("row", number);
+        glass.SetShaderParameter("middle", middle);
         _rows.Add((glass, Goal(number), int.MaxValue, 0)); // what broke before one looked is no news
         glass.SetShaderParameter("share", Goal(number));
         return glass;
@@ -93,9 +94,29 @@ public sealed partial class MillWindows : Node3D
         uniform float bay = 2.3;
         uniform float day = 0.0;
         uniform float row = 0.0;
+        uniform float middle = 0.0;
         uniform vec3 glass : source_color = vec3(0.055, 0.068, 0.078);
         uniform vec3 light : source_color = vec3(0.92, 0.56, 0.25);
         varying vec3 at;
+        float hash(float a) { return fract(sin(a * 12.9898 + 4.1) * 43758.5453); }
+        // What stands in the light of the room, 0 to 1: looms below, the shaft under the ceiling, a belt from it to each loom, and here and there somebody at work.
+        float inside(vec2 p, float n) {
+            float own = hash(n + row * 17.0), cell = floor((p.x + own) / 0.48);
+            float top = -0.62 + 0.30 * hash(cell + n * 3.0 + row * 7.0);
+            float dark = 1.0 - smoothstep(top - 0.02, top + 0.02, p.y);
+            dark = max(dark, 1.0 - smoothstep(0.035, 0.055, abs(p.y - 0.84)));
+            float foot = (own - 0.5) * 0.9, along = p.x - mix(foot, foot + 0.30, (p.y + 0.4) / 1.24);
+            float belt = (1.0 - smoothstep(0.030, 0.045, abs(abs(along) - 0.075))) * step(-0.5, p.y) * step(p.y, 0.84);
+            // Its seam comes round again and again: that it runs is what one sees of the power.
+            belt *= 0.62 + 0.38 * step(0.22, fract(p.y * 0.9 + sign(along) * TIME * 0.8 + own));
+            dark = max(dark, belt * 0.85);
+            if (hash(n * 5.0 + row * 3.0) < 0.45) {
+                vec2 q = p - vec2(0.42 * sign(-foot) + 0.10 * sin(TIME * 0.9 + n), -0.02 + 0.015 * sin(TIME * 2.3 + n * 2.0));
+                float body = min(length(q / vec2(0.115, 0.14)), length((q + vec2(0.0, 0.52)) / vec2(0.24, 0.42)));
+                dark = max(dark, 1.0 - smoothstep(0.95, 1.05, body));
+            }
+            return dark;
+        }
         void vertex() { at = VERTEX; }
         void fragment() {
             float n = floor(at.x / bay + 0.5);
@@ -113,6 +134,10 @@ public sealed partial class MillWindows : Node3D
             vec3 lamp = mix(light, vec3(light.r, light.g * 0.62, light.b * 0.35), strain * 0.7);
             // By day nothing glows orange: the rooms behind are bright and pale, and the dark panes are those where nobody works.
             lamp = mix(lamp, mix(vec3(0.60, 0.56, 0.47), vec3(0.52, 0.35, 0.20), strain * 0.7), day * 0.85);
+            // A room and no blind: brighter above, where the light of the far windows is, and dark things in it.
+            vec2 p = vec2(at.x - n * bay, at.y - middle);
+            lamp *= mix(0.80, 1.12, smoothstep(-0.9, 0.9, p.y));
+            lamp *= 1.0 - mix(0.50, 0.66, day) * inside(p, n);
             float red = alarm; // one flare that fades: rows as wide as the mill must never flash quickly, red least of all
             ALBEDO = mix(glass, lamp * mix(0.45, 0.50, day) * (1.0 - sag), on);
             EMISSION = mix(lamp * on * mix(0.17, 0.05, day) * (1.0 - sag), vec3(0.75, 0.035, 0.012), red);
