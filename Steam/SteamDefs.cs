@@ -12,6 +12,8 @@ public static class SteamDefs
     public const string Crowns = "crowns";
     /// <summary>Of the simulation's units of coal in a scuttle: 25 kg.</summary>
     public const int Scuttle = 10;
+    /// <summary>The most any customer can want in a step. One number for all, and one by which a thousand can be divided: an opening of so many thousandths is then a whole number of units, and an order of another size moves nobody's rounding.</summary>
+    public const int LargestDraw = 40;
 
     public const string SmallEngine = "small_engine", NewEngine = "slide_engine", TownMain = "town_main", SteamPump = "steam_pump", OldValve = "old_safety_valve", Heater = "exhaust_heater", CoalStore = "coal_store", Cock = "filling_cock";
     /// <summary>The most an engine drinks in a step, in units of steam; the old one makes as much power of it, the new one five of three.</summary>
@@ -77,7 +79,8 @@ public static class SteamDefs
         foreach (var kind in level.Customers.GroupBy(c => c.Type))
         {
             // One of a type is as another; how much of it a customer uses is its opening.
-            int from = kind.First().From, most = kind.Max(c => c.Wants + level.Rushes.Where(r => r.Customer == c.Name).Select(r => r.Extra).DefaultIfEmpty(0).Max());
+            int from = kind.First().From, most = LargestDraw;
+            if (kind.Any(c => c.Wants + level.Rushes.Where(r => r.Customer == c.Name).Select(r => r.Extra).DefaultIfEmpty(0).Max() > most)) throw new InvalidDataException($"No customer can want more than {most} units");
             if (kind.Any(c => c.From != from || c.Sold != "power")) throw new InvalidDataException($"The customers with a '{kind.Key}' should all want power, and the same speed");
             sim.Machines.Add(new MachineDef(kind.Key) { Node = new NetworkNodeDef(kind.Key, most, NetworkPortDef.In(PlantKit.Rotation, 1) with { Offset = new(-1, 0, 0), From = from, Full = from * 4 / 3 }), Opening = 0 });
         }

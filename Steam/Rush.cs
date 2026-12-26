@@ -45,12 +45,14 @@ public sealed partial class SteamGame
     public Wish? Asked => _wishes.FirstOrDefault(w => w.State == RushState.Asked);
     /// <summary>Does a promise run, or begin within the hour? Then the needle may stand higher than otherwise, and has to.</summary>
     private bool RushIsNear => _wishes.Any(w => w.State == RushState.On || w.State == RushState.Agreed && Clock.TimeOfDay > w.Def.BeginsAt - 3600);
+    /// <summary>A promise, and more than one fire for it: whoever goes away with the oil can comes back to fires that are out. A single fire burns that long, and a bearing that is left alone would smoke.</summary>
+    private bool NobodyCanLeave => RushIsNear && Fires > 1;
     private bool Rushes => _wishes.Any(w => w.State == RushState.On);
 
     /// <summary>Units a customer wants in a step just now.</summary>
     public int WantsNow(Customer c) => c.Def.Wants + (WishOf(c) is { State: RushState.On } wish ? wish.Def.Extra : 0);
 
-    private string WhyShort(Wish wish) => wish.Short == 0 ? "too little arrived" : wish.Off * 2 > wish.Short ? "you had cut them off" : BrokeSince(Customer(wish.Def.Customer), wish.Def.From) ? "the shaft sagged, and their threads broke" : wish.Weak * 2 > wish.Short ? "the needle was too low" : wish.Dragged * 2 > wish.Short ? $"the needle was good, but a dry bearing braked the shaft down to {wish.Slowest} turns" : $"the needle was good, but the shaft sagged to {wish.Slowest} turns, for more was wanted than the engines make";
+    private string WhyShort(Wish wish) => wish.Short == 0 ? "too little arrived" : wish.Off * 2 > wish.Short ? "you had cut them off" : BrokeSince(Customer(wish.Def.Customer), wish.Def.From) ? "the shaft sagged, and their threads broke" : wish.Weak * 2 > wish.Short ? "the needle was too low" : wish.Dragged * 2 > wish.Short ? $"the needle was good, but a dry bearing braked the shaft down to {wish.Slowest} turns" : $"the needle was good, but the shaft sagged to {wish.Slowest} turns, for more was wanted than the works make";
 
     /// <summary>Yes or no to a customer who waits for it.</summary>
     public Reason Answer(Customer c, bool yes)
@@ -68,15 +70,18 @@ public sealed partial class SteamGame
         set => Find("coal")?.Set("PutOff", value == null ? "-1" : $"{Array.IndexOf(Level.Rushes, value)}");
     }
 
+    /// <summary>The day of the great order, as long as it is still to be kept: what was put off waits until it is over, or it would take the place of the very order the level is won with.</summary>
+    private bool IsGreat(int day) => !Done && Level.Order != null && DayOfRushes(day) == OrderOn;
+
     /// <summary>On the evening before a large wish, also one that was put off: what is coming, so that one can buy for it or sign them in time; "" on others.</summary>
     public string Tidings() => string.Join(" ", new[] { TidingsOfAWish(), OrderNews() }.Where(t => t != ""));
 
     private string TidingsOfAWish()
     {
-        if ((PutOff ?? Level.Rushes.FirstOrDefault(r => r.Eve != null && !r.Wins && r.Day == DayOfRushes(Day + 1))) is not { } rush) return "";
+        if ((IsGreat(Day + 1) ? null : PutOff ?? Level.Rushes.FirstOrDefault(r => r.Eve != null && !r.Wins && r.Day == DayOfRushes(Day + 1))) is not { } rush) return "";
         var c = Customer(rush.Customer);
         if (PutOff == rush && !c.Signed && DayOfRushes(Day) != rush.Day) return ""; // said once; it still waits for them
-        return $"{rush.Eve}{(PutOff == rush ? " It had to wait a day, for nobody was there to turn it." : "")} From {rush.From} to {rush.To} the {c.Def.Title.ToLowerInvariant()} will want {c.Def.Wants + rush.Extra} units of power, for {rush.Pays:0.#} times the pay."
+        return $"{rush.Eve}{(PutOff == rush ? " It had to wait, for nobody was there to turn it." : "")} From {rush.From} to {rush.To} the {c.Def.Title.ToLowerInvariant()} will want {c.Def.Wants + rush.Extra} units of power, for {rush.Pays:0.#} times the pay."
             + (c.Signed ? "" : " They have not signed yet: who signs them in the morning gets the offer.");
     }
 
@@ -89,7 +94,7 @@ public sealed partial class SteamGame
         {
             bool late = now > asks.BeginsAt - (asks.Eve != null ? 2 * 3600 : 2700); // nobody can get ready for it any more
             if (late && asks is { Eve: not null, Wins: false } && asks.Day == today && now < asks.BeginsAt && _wishes.All(w => w.Def != asks)) PutOff = asks;
-            if (asks.Day != today && PutOff != asks || now < asks.AsksAt || late || _wishes.Any(w => w.Def == asks || w.Def.Customer == asks.Customer && (w.Stands || w.Def.Eve != null && !w.Def.Wins)) || Customer(asks.Customer) is not { Signed: true, Away: false } who) continue;
+            if (asks.Day != today && (PutOff != asks || IsGreat(Day)) || now < asks.AsksAt || late || _wishes.Any(w => w.Def == asks || w.Def.Customer == asks.Customer && (w.Stands || w.Def.Eve != null && !w.Def.Wins)) || Customer(asks.Customer) is not { Signed: true, Away: false } who) continue;
             _wishes.Add(new(asks));
             if (PutOff == asks) PutOff = null;
             Say($"{who.Def.Title}: {asks.Why}", who.Def.Cell, calls: true);
@@ -116,6 +121,7 @@ public sealed partial class SteamGame
                 }
                 bool kept = OrderIsKept;
                 wish.State = RushState.None;
+                if (!kept && !Done && OrderIsKept) _keptAt = Sim.Tick;
                 if (!kept && !Done && OrderIsKept) Record("That was the great order. Tonight the level is won!", c.Def.Cell, false, great: true);
             }
             else if (now >= wish.Def.BeginsAt && wish.State == RushState.Asked)
@@ -132,8 +138,11 @@ public sealed partial class SteamGame
             }
             else if (wish.State == RushState.On && !wish.Warned && Pressure < GoodNeedle)
             {
-                wish.Warned = true; // once: it rings, and ends the fast time
-                Say($"The needle is down to {Pressure / 100.0:0.0} bar, and you have promised the {c.Def.Title.ToLowerInvariant()} more until {wish.Def.To}!", c.Def.Cell, bad: true);
+                // Once, and once for all that run: it rings, and ends the fast time.
+                var run = _wishes.Where(w => w.State == RushState.On && !w.Warned).ToList();
+                foreach (var w in run) w.Warned = true;
+                string whom = Words(run.Select(w => "the " + Customer(w.Def.Customer).Def.Title.ToLowerInvariant())).Replace(" or ", " and ");
+                Say($"The needle is down to {Pressure / 100.0:0.0} bar, and you have promised {whom} more until {run.MaxBy(w => w.Def.EndsAt)!.Def.To}!", c.Def.Cell, bad: true);
             }
         }
     }

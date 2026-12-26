@@ -219,7 +219,7 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.DoesNotContain(game.Customers, c => c.CutOff);
     }
 
-    /// <summary>The county fair is told of on the evening before. Whoever signs the fairground too late to get ready for it gets the offer on the next morning, also after a load.</summary>
+    /// <summary>The county fair is told of on the evening before. Whoever signs the fairground too late to get ready for it gets the offer on another morning, also after a load; but not on the king's day, or his order for the same fairground would have no place.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -231,7 +231,7 @@ public class SteamDayTests(ITestOutputHelper output)
         {
             while (game.Day < day || game.Phase == SteamPhase.Night || game.Clock.TimeOfDay < time)
             {
-                if (game.Phase == SteamPhase.Night && game.Day == 3) Assert.Contains("the fairground will want 23 units of power", game.Tidings());
+                if (game.Phase == SteamPhase.Night && game.Day == 3) Assert.Contains("the fairground will want 24 units of power", game.Tidings());
                 bot.Act(game);
                 game.Step();
             }
@@ -248,10 +248,14 @@ public class SteamDayTests(ITestOutputHelper output)
         game = new SteamGame();
         game.Load(file);
         fair = game.Customer("fair");
-        Assert.Contains("had to wait a day", game.Tidings());
-        Until(5, 6 * Hour + 1200);
-        Assert.Equal(17, game.Wishes.Single(w => w.Def.Customer == "fair").Def.Extra);
-        Until(5, 8 * Hour);
+        while (game.Phase == SteamPhase.Day) { bot.Act(game); game.Step(); }
+        Assert.StartsWith("Tomorrow the king comes to town.", game.Tidings());
+        Until(5, 7 * Hour);
+        Assert.True(game.Wishes.Single(w => w.Def.Customer == "fair").Def.Wins);
+        Assert.Contains("It had to wait, for nobody was there to turn it.", game.Tidings());
+        Until(6, 6 * Hour + 1200);
+        Assert.Equal(18, game.Wishes.Single(w => w.Def.Customer == "fair").Def.Extra);
+        Until(6, 8 * Hour);
         Assert.Single(game.Wishes, w => w.Def.Customer == "fair"); // and not the one of that day as well
         Assert.Equal("", game.Tidings());
     }
@@ -345,7 +349,7 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.True(read > 0);
     }
 
-    /// <summary>The yard is won on the king's day, by one of his two orders, and by nobody before; also by somebody slow, and by somebody who has said no to all the others.</summary>
+    /// <summary>The yard is won on the king's day, by both of his orders, and by nobody before; also by somebody slow, and by somebody who has said no to all the others.</summary>
     [Theory]
     [InlineData(4, true)] [InlineData(15, true)] [InlineData(4, false)]
     public void TheKingWinsTheYard(int every, bool others)
@@ -361,6 +365,65 @@ public class SteamDayTests(ITestOutputHelper output)
             game.Step();
         }
         Assert.True(game.Done, string.Join("; ", game.Page.Notes));
+    }
+
+    /// <summary>
+    /// The works are kept by the card until the great order begins. From there on it wants a hand: whoever looks on loses it, and whoever does what the card says keeps both, also slowly.
+    /// It was once won from there without a finger, for full boilers and heavy wheels carried two hours of it.
+    /// </summary>
+    [Theory]
+    [InlineData("steam-yard", 4)] [InlineData("steam-yard", 12)] [InlineData("steam-mill", 4)] [InlineData("steam-mill", 12)]
+    public void TheGreatOrderWantsAHand(string level, int every)
+    {
+        var game = new SteamGame(level);
+        var orders = game.Level.Rushes.Where(r => r.Wins).ToList();
+        var hand = new AdviceBot(every);
+        while (game.Day < orders[0].Day || game.Clock.TimeOfDay < orders.Min(r => r.BeginsAt) - 120)
+        {
+            Assert.True(game.Phase != SteamPhase.Lost && !game.Done);
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            hand.Act(game);
+            game.Step();
+        }
+        using var file = new MemoryStream();
+        game.Save(file);
+        SteamGame Evening(int acts)
+        {
+            var works = new SteamGame(level);
+            works.Load(new MemoryStream(file.ToArray()));
+            var player = acts == 0 ? null : new AdviceBot(acts);
+            string aim = "";
+            while (works.Phase == SteamPhase.Day)
+            {
+                player?.Act(works);
+                works.Step();
+                if (works.Phase == SteamPhase.Day && works.OrderIsKept) aim = works.Aim();
+            }
+            Assert.Equal(works.Done ? "The great order is kept. Tonight the level is won!" : "", aim);
+            return works;
+        }
+        var idle = Evening(0);
+        Assert.False(idle.Done, string.Join("; ", idle.Page.Notes));
+        Assert.Contains(" went short: ", idle.Tidings());
+        foreach (int acts in new[] { 4, 15 }) Assert.True(Evening(acts) is { Done: true } won, $"every {acts} seconds");
+    }
+
+    /// <summary>A no to one half of the great order is a no to all of it, in the yard as in the mill, and the page names what was missing.</summary>
+    [Fact]
+    public void HalfAnOrderDoesNotWinTheYard()
+    {
+        var game = new SteamGame();
+        var hand = new AdviceBot();
+        while (!(game.Day == 5 && game.Phase == SteamPhase.Night))
+        {
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), !(wish.Def.Wins && wish.Def.Customer == "fair"));
+            hand.Act(game);
+            game.Step();
+        }
+        Assert.False(game.Done);
+        Assert.StartsWith("The king went short: the printing-house got ", game.Tidings());
+        Assert.Contains("the fairground was told no. The king will ask once more, in 2 days.", game.Tidings());
+        Assert.Contains("The engines could do more, but two fires boil too little for them.", game.Question());
     }
 
     /// <summary>Whoever cuts off the one they have promised is told so at once, and the page does not blame the works.</summary>

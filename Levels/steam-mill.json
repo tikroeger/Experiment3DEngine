@@ -55,7 +55,7 @@
       "asks": "06:20",
       "from": "10:00",
       "to": "11:30",
-      "extra": 10,
+      "extra": 11,
       "pays": 2.5,
       "why": "the Queen's visit, and not one flag in town. More than double from 10:00 to 11:30, for 2.5 times the pay?"
     },
@@ -95,9 +95,9 @@
       "asks": "06:05",
       "from": "14:00",
       "to": "16:30",
-      "extra": 21,
+      "extra": 25,
       "pays": 3,
-      "why": "the exhibition has sold our stand empty, and Paris wants the same again. Three and a half times as much from 14:00 to 16:30, for three times the pay?",
+      "why": "the exhibition has sold our stand empty, and Paris wants the same again. Four times as much from 14:00 to 16:30, for three times the pay?",
       "eve": "The exhibition was a triumph, and tomorrow Paris orders.",
       "wins": true
     },
@@ -107,9 +107,9 @@
       "asks": "06:20",
       "from": "14:30",
       "to": "16:30",
-      "extra": 17,
+      "extra": 21,
       "pays": 3,
-      "why": "no cloth, no Paris: the looms have to keep up with the finishers. Nearly four times as much from 14:30 to 16:30, for three times the pay?",
+      "why": "no cloth, no Paris: the looms have to keep up with the finishers. Four and a half times as much from 14:30 to 16:30, for three times the pay?",
       "wins": true
     }
   ],
@@ -118,12 +118,13 @@
     "aim": "Keep both orders from Paris.",
     "heralded": 3,
     "herald": "A buyer from Paris went through the house today and felt the cloth between two fingers. If the exhibition goes well, Paris orders in three days.",
-    "again": "Tomorrow Paris asks once more."
+    "again": "Tomorrow Paris asks once more.",
+    "who": "Paris"
   },
   "refund": 50,
   "storey": 5,
   "secondIsUp": true,
-  "intro": "A cotton mill of four floors, and you run its engine house: fire in the cellar, the engine one storey up, and under the roof the shaft that all the floors hang on.\n\n*They pay for even speed.* A mill floor needs a fast shaft that does not sag. If it sags while the threads run, they break, on every floor at once, and each broken floor stands still for half an hour until they are tied again: no pay, and no good day.\n*They start one after the other.* Every floor that comes in pulls at the shaft. Have steam ready before it does. If it is too much, cut one floor off in time and save the others.\n*The house is narrow.* On each floor one place is free. What stands high has its coal and oil carried up; what stands low sends its power up. Taking a machine down gives back only half.\n\n*Paris is coming.* On the sixth day the great order is due, and that is what you win the mill with.\n\nIt is half past six on a Monday. Take your time: the clock starts when the shaft first turns.",
+  "intro": "A cotton mill of four floors, and you run its engine house: fire in the cellar, the engine one storey up, and under the roof the shaft that all the floors hang on.\n\n*They pay for even speed.* A mill floor needs a fast shaft that does not sag. If it sags while the threads run, they break, on every floor at once, and each broken floor stands still for half an hour.\n*They start one after the other.* Every floor that comes in pulls at the shaft. Have steam ready before it does. If it is too much, cut one floor off in time and save the others.\n*The house is narrow.* On each floor one place is free. What stands high has its coal and oil carried up; what stands low sends its power up. Taking a machine down gives back only half.\n\n*Paris is coming.* On the sixth day the great order is due, and that is what you win the mill with.\n\nIt is half past six on a Monday. Take your time: the clock starts when the shaft first turns.",
   "hired": "Emil has come. The two upper floors are his from now on: he oils the engines there before you ask, and carries coal and ash if a fire burns up there. The cellar stays with Ada.",
   "helper": "Sees to the upper floors by himself: oils the engines, stokes what burns up there. Ada stays in the cellar.",
   "won": "Paris has its cloth, and the mill runs. Go on for as long as you like.",
