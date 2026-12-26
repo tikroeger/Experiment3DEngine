@@ -228,7 +228,7 @@ public class SteamMillTests
         while (game.Day < 9)
         {
             Assert.NotEqual(SteamPhase.Lost, game.Phase);
-            if (game.Phase == SteamPhase.Night && game.Day >= 6) Assert.Contains("if the coal store: cellar did not stand in its place", game.Question());
+            if (game.Phase == SteamPhase.Night && game.Day >= 6) Assert.Contains("if the coal store in the cellar did not stand in its place", game.Question());
             if (game.CanHireAnother) game.Hire();
             if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
             bot.Act(game);
@@ -420,7 +420,7 @@ public class SteamMillTests
             if (i % 30 == 0 && game.Advise() is { Title: "No room for what is missing" or "What to buy first?" } card) told.Add(card.How);
             game.Step();
         }
-        Assert.True(told.Any(t => t.Contains("if the new engine: engine floor did not stand in its place")), string.Join("; ", told.Distinct()));
+        Assert.True(told.Any(t => t.Contains("if the new engine on the engine floor did not stand in its place")), string.Join("; ", told.Distinct()));
         Assert.DoesNotContain(told, t => t.Contains("You can pay for"));
     }
 
