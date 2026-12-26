@@ -67,7 +67,7 @@ public sealed partial class SteamGame
     {
         if (Level.Order is not { } order) return $"A whole day in which {(Level.Goal == _customers.Count ? $"all {Level.Goal}" : $"any {Level.Goal}")} customers get 95 % of what they want.";
         if (Done) return Level.Won;
-        if (OrderIsKept) return "The great order is kept. Tonight the level is won!";
+        if (OrderIsKept) return "The great order is kept. The level is won!";
         string when = DaysToOrder switch { 0 => "Today", 1 => "Tomorrow", var days => $"In {days} days" };
         return $"{order.Aim} {when}: {OrderWants} units, and you make {CouldMake}.";
     }

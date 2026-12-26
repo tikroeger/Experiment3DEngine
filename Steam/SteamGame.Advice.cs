@@ -90,6 +90,9 @@ public sealed partial class SteamGame
         return Reason.None;
     }
 
+    /// <summary>Does one of these fires burn under a boiler that is nearly empty? One that has only been built, and never been filled, is no danger.</summary>
+    private bool RunsDry(IEnumerable<Entity> burning) => burning.Any(f => (Sim.Networks.FindGauge(IsUp(f.Cell) ? "glass_2" : "glass")?.Value ?? 1000) < Dry);
+
     private Func<Reason> Opens(string name, int to) => () => Find(name) is { } e ? SetOpening(e, to) : NotNow;
     private int OpeningOf(string name) => Find(name) is { } e ? OpeningAsked(e) : 0;
     private bool IsHeldAt(Entity e) => Sim.Machines.Of(e) is { } m && HolderOf(m) != null;
@@ -124,7 +127,7 @@ public sealed partial class SteamGame
         }
         if (OpeningOf("cock") > 0 && (level > 550 || pressure > 150)) return new("Shut the filling cock", "The pump can do it again.", At("cock"), Opens("cock", 0));
         // The moment the whole level was for: only a boiler that is nearly empty, or something broken, talks over it.
-        if (!Done && OrderIsKept && Glasses.All(g => g >= Dry) && Sim.Tick - _keptAt is >= 0 and < 12 * 60) return new("The great order is kept!", $"{Level.Order!.Who} has what was promised, and tonight the level is won. Bring the day home, and let those on again who did without.");
+        if (!Done && OrderIsKept && !RunsDry(fires.Where(f => CoalOn(f) > 0)) && Sim.Tick - _keptAt is >= 0 and < 12 * 60) return new("The great order is kept!", $"{Level.Order!.Who} has what was promised, and the level is won. Bring the day home, and let those on again who did without.");
         if (WaterFor("glass", "pump", below, pressure) is { } water) return water.Do == null && OpenUpper(true) is { } wayOut ? wayOut : water;
         if (WaterFor("glass_2", "pump_2", fires.Except(below).ToList(), UpperPressure) is { } above) return above;
         // Whoever takes their time on the first morning is not to lose the thread over coal and needle: nothing goes on before this valve is open.
@@ -155,6 +158,8 @@ public sealed partial class SteamGame
                 return new("Less water", "The glass fills up, and every bucket of cold water costs heat. Shut the pump to a half.", At(pump), Opens(pump, 500));
         // And before anything that is only care: the question the level is won with.
         if (!Done && _wishes.FirstOrDefault(w => w.State == RushState.Asked && w.Def.Wins) is { } great) return Asks(great);
+        // What has only just been wished for goes before all care that can wait: Yes and No stand in the row already, and here is what it brings.
+        if (!near && _wishes.FirstOrDefault(w => w.State == RushState.Asked && Clock.TimeOfDay < w.Def.AsksAt + 2400) is { } fresh) return Asks(fresh);
         // Not before, whatever the needle says: it would boil away what has just come in. And also if the damper has been opened by hand meanwhile.
         if (fires.Where(f => LentBy(f) != null && (below.Contains(f) ? level : Sim.Networks.FindGauge("glass_2")?.Value ?? 0) >= 400).Select(f => LentBy(f)!).ToList() is { Count: > 0 } lent)
         {

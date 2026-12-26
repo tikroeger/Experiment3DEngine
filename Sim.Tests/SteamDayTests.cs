@@ -495,7 +495,7 @@ public class SteamDayTests(ITestOutputHelper output)
                 works.Step();
                 if (works.Phase == SteamPhase.Day && works.OrderIsKept) aim = works.Aim();
             }
-            Assert.Equal(works.Done ? "The great order is kept. Tonight the level is won!" : "", aim);
+            Assert.Equal(works.Done ? "The great order is kept. The level is won!" : "", aim);
             return works;
         }
         var idle = Evening(0);
