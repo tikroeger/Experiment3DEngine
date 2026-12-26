@@ -51,8 +51,12 @@ public sealed partial class TagLayer : Control
             float wide = font.GetStringSize(framed.Name, fontSize: size).X;
             var under = new Rect2(new Vector2(frame.GetCenter().X - wide / 2 - 7, frame.End.Y + 6).Round(), new Vector2(wide + 14, 21));
             if (IsCovered?.Invoke(under) == true) under.Position = new Vector2(frame.End.X - under.Size.X, frame.Position.Y - 27).Round(); // at its right corner: over a boiler the sign for low water hangs at the left
-            taken.Add(under);
-            Write(under, framed.Name, Ui.Colours.Accent);
+            // A customer's sign, or "old engine: to be mended", stays there and says the name already.
+            if (!Tags.Exists(t => !IsPlain(t) && t.Text.StartsWith(framed.Name, System.StringComparison.OrdinalIgnoreCase) && frame.Grow(60).HasPoint(camera.UnprojectPosition(t.At))))
+            {
+                taken.Add(under);
+                Write(under, framed.Name, Ui.Colours.Accent);
+            }
         }
         var clear = frame.GrowIndividual(0, 26, 0, 0); // what hangs right over it would be taken for its name
         foreach (var tag in Tags)
@@ -61,7 +65,8 @@ public sealed partial class TagLayer : Control
             float wide = font.GetStringSize(tag.Text, fontSize: size).X;
             var box = new Rect2((camera.UnprojectPosition(tag.At) - new Vector2(wide / 2 + 7, 22)).Round(), new Vector2(wide + 14, 21));
             if (!room.Intersects(box) || box.Position.X < Left) continue;
-            if (Framed != null && IsPlain(tag) && clear.Intersects(box)) continue;
+            // Nor is its name told a second time right under the first.
+            if (Framed is { } shown && IsPlain(tag) && (clear.Intersects(box) || tag.Text.StartsWith(shown.Name) && clear.Grow(60).Intersects(box))) continue;
             // One above the other where they would cover each other.
             for (int n = 0; n < 6; n++)
                 if (taken.FindIndex(t => t.Intersects(box)) is >= 0 and var i) box.Position = new(box.Position.X, taken[i].Position.Y - 22);

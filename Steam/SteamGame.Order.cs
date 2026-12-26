@@ -68,8 +68,9 @@ public sealed partial class SteamGame
         if (Level.Order is not { } order) return $"A whole day in which {(Level.Goal == _customers.Count ? $"all {Level.Goal}" : $"any {Level.Goal}")} customers get 95 % of what they want.";
         if (Done) return Level.Won;
         if (OrderIsKept) return "The great order is kept. The level is won!";
+        var ones = Level.Rushes.Where(r => r.Wins).ToList();
         string when = DaysToOrder switch { 0 => "Today", 1 => "Tomorrow", var days => $"In {days} days" };
-        return $"{order.Aim} {when}: {OrderWants} units, and you make {CouldMake}.";
+        return $"{order.Aim} {when}, {ones.MinBy(r => r.BeginsAt)!.From} to {ones.MaxBy(r => r.EndsAt)!.To}: {OrderWants} units, and you make {CouldMake}.";
     }
 
     /// <summary>Each part of the great order, and what became of it: whoever has all four content reads here what was missing all the same.</summary>
