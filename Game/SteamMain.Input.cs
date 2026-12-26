@@ -81,6 +81,8 @@ public partial class SteamMain
             lines.Add($"Wants {c.Def.Wants} units of power, {string.Join(" and ", c.Def.Times)}.");
             lines.Add($"Pays up to {c.CrownsAnHour:0.0} crowns an hour. Their shaft has to make {c.Def.From} turns a minute at least.");
             if (c.Signed) lines.Add($"Mood {c.Mood} of 100. Today they paid {c.CentsToday / 100.0:0.0} crowns" + (c.Complaints > 0 ? Ui.Tint(Ui.Colours.Bad, $" and complained {(c.Complaints == 1 ? "once" : $"{c.Complaints} times")}") : "") + ".");
+            // What one decides by, also when the card has long moved on.
+            if (_game.WishOf(c) is { } wish) lines.Add(Ui.Tint(Ui.Colours.Accent, $"{(wish.State == RushState.Asked ? "They ask for" : "You have promised")} more from {wish.Def.From} to {wish.Def.To}. ") + _game.SumOf(wish));
             return string.Join("\n", lines);
         }
         string trouble = MachineView.Trouble(m);
