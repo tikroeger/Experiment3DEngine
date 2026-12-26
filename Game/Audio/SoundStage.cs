@@ -58,7 +58,7 @@ public sealed partial class SoundStage : Node, ISoundPlayers
         return Hall.Add(def, machine, (place.X, place.Y, place.Z));
     }
 
-    /// <summary>A sound of the interface: ui_click, ui_coin, ui_warning.</summary>
+    /// <summary>A sound of the interface: ui_click, ui_coin, ui_warning, cheer.</summary>
     public void Ring(string sound, float gain = 0.5f)
     {
         var def = Bank.Sounds[sound];
