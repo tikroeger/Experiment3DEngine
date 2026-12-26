@@ -9,7 +9,7 @@ namespace Steam;
 /// <param name="Pays">So many times the usual price, for everything that arrives in that time.</param>
 /// <param name="Why">What they say, with their name before it.</param>
 /// <param name="Eve">Of a large one: said on the evening before. Such a wish is not lost to whoever signs its customer too late: it then comes on the next day.</param>
-public sealed record RushDef(int Day, string Customer, string Asks, string From, string To, int Extra, double Pays, string Why, string? Eve = null)
+public sealed record RushDef(int Day, string Customer, string Asks, string From, string To, int Extra, double Pays, string Why, string? Eve = null, bool Wins = false)
 {
     public long AsksAt { get; } = SteamLevel.TimeOf(Asks);
     public long BeginsAt { get; } = SteamLevel.TimeOf(From);
@@ -61,8 +61,6 @@ public sealed partial class SteamGame
         return Reason.None;
     }
 
-    private int DayOfRushes(int day) => Level.Rushes.Length == 0 ? 0 : (day - 1) % Level.Rushes.Max(r => r.Day) + 1;
-
     /// <summary>A large wish that found its customer not signed in time. It is written on the coal box, which every level has, and so is in the save.</summary>
     private RushDef? PutOff
     {
@@ -71,9 +69,11 @@ public sealed partial class SteamGame
     }
 
     /// <summary>On the evening before a large wish, also one that was put off: what is coming, so that one can buy for it or sign them in time; "" on others.</summary>
-    public string Tidings()
+    public string Tidings() => string.Join(" ", new[] { TidingsOfAWish(), OrderNews() }.Where(t => t != ""));
+
+    private string TidingsOfAWish()
     {
-        if ((PutOff ?? Level.Rushes.FirstOrDefault(r => r.Eve != null && r.Day == DayOfRushes(Day + 1))) is not { } rush) return "";
+        if ((PutOff ?? Level.Rushes.FirstOrDefault(r => r.Eve != null && !r.Wins && r.Day == DayOfRushes(Day + 1))) is not { } rush) return "";
         var c = Customer(rush.Customer);
         if (PutOff == rush && !c.Signed && DayOfRushes(Day) != rush.Day) return ""; // said once; it still waits for them
         return $"{rush.Eve}{(PutOff == rush ? " It had to wait a day, for nobody was there to turn it." : "")} From {rush.From} to {rush.To} the {c.Def.Title.ToLowerInvariant()} will want {c.Def.Wants + rush.Extra} units of power, for {rush.Pays:0.#} times the pay."
@@ -88,8 +88,8 @@ public sealed partial class SteamGame
         foreach (var asks in Level.Rushes)
         {
             bool late = now > asks.BeginsAt - (asks.Eve != null ? 2 * 3600 : 2700); // nobody can get ready for it any more
-            if (late && asks.Eve != null && asks.Day == today && now < asks.BeginsAt && _wishes.All(w => w.Def != asks)) PutOff = asks;
-            if (asks.Day != today && PutOff != asks || now < asks.AsksAt || late || _wishes.Any(w => w.Def == asks || w.Def.Customer == asks.Customer && (w.Stands || w.Def.Eve != null)) || Customer(asks.Customer) is not { Signed: true, Away: false } who) continue;
+            if (late && asks is { Eve: not null, Wins: false } && asks.Day == today && now < asks.BeginsAt && _wishes.All(w => w.Def != asks)) PutOff = asks;
+            if (asks.Day != today && PutOff != asks || now < asks.AsksAt || late || _wishes.Any(w => w.Def == asks || w.Def.Customer == asks.Customer && (w.Stands || w.Def.Eve != null && !w.Def.Wins)) || Customer(asks.Customer) is not { Signed: true, Away: false } who) continue;
             _wishes.Add(new(asks));
             if (PutOff == asks) PutOff = null;
             Say($"{who.Def.Title}: {asks.Why}", who.Def.Cell, calls: true);
@@ -114,7 +114,9 @@ public sealed partial class SteamGame
                     Record(well ? $"{c.Def.Title}: well done! That rush brought {came / 100.0:0.0} crowns."
                         : $"{c.Def.Title}: you had promised. Only {wish.Got * 100 / Math.Max(1, wish.Wanted)} % of it came: {WhyShort(wish)}. So they pay the usual price{(back > 0 ? $" and want {back / 100.0:0.0} crowns back" : "")}.", c.Def.Cell, !well);
                 }
+                bool kept = OrderIsKept;
                 wish.State = RushState.None;
+                if (!kept && !Done && OrderIsKept) Record("That was the great order. Tonight the level is won!", c.Def.Cell);
             }
             else if (now >= wish.Def.BeginsAt && wish.State == RushState.Asked)
             {

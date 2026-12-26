@@ -29,8 +29,8 @@ public class SteamMillTests
     [InlineData("engine_mid", "boiler")] [InlineData("engine_top", "boiler")] [InlineData("engine_low", "boiler_mid")]
     public void TheMillCanBeWonWithTheMachinesOnAnyFloor(string engine, string boiler)
     {
-        var game = Play([engine, boiler, "regulators"], g => g.Done);
-        Assert.True(game.Done, $"{engine}, {boiler}: not done on day {game.Day}");
+        var game = Play([engine, boiler, "regulators"], g => g.Praised);
+        Assert.True(game.Praised, $"{engine}, {boiler}: not done on day {game.Day}");
         Assert.DoesNotContain(game.Sets, s => (s.Name.StartsWith("boiler") || s.Name.StartsWith("engine")) && !game.IsBuilt(s) && game.IsOpen(s));
         using var memory = new MemoryStream();
         game.Save(memory);
@@ -45,8 +45,8 @@ public class SteamMillTests
     [Fact]
     public void WithTheStoreInTheCellarTheBoilerUpstairsWins()
     {
-        var game = Play(["engine_top", "boiler_mid", "store", "regulators"], g => g.Done);
-        Assert.True(game.Done, $"not done on day {game.Day}");
+        var game = Play(["engine_top", "boiler_mid", "store", "regulators"], g => g.Praised);
+        Assert.True(game.Praised, $"not done on day {game.Day}");
         Assert.True(game.IsBuilt(game.Set("store")));
         Assert.False(game.IsOpen(game.Set("boiler")) || game.IsOpen(game.Set("engine_low")));
         using var memory = new MemoryStream();
@@ -66,13 +66,15 @@ public class SteamMillTests
     {
         var game = new SteamGame(Mill);
         var bot = new SteamBot(new("mill", ["carding", "spinning", "weaving", "finishing"], buys ? [boiler, "engine_top", "regulators", tall] : [boiler, "engine_top", "regulators"]));
+        var hand = new AdviceBot();
         var sums = new List<string>();
         double promised = 0;
         while (game.Day < 6 || game.Phase != SteamPhase.Night)
         {
             Assert.True(game.Day <= 6 && game.Phase != SteamPhase.Lost, $"day {game.Day}, {game.Phase}");
             if (game.CanHireAnother) game.Hire();
-            bot.Act(game);
+            if (buys && game.Day == 6 && game.Phase == SteamPhase.Day) hand.Act(game); // the great order wants somebody who is awake
+            else bot.Act(game);
             if (game.Day == 6 && game.Asked is { } order) { sums.Add(game.SumOf(order)); promised += game.Brings(order).Rush; }
             if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), game.Day == 6 || game.PeakWith(wish) <= game.Makes);
             game.Step();
@@ -80,17 +82,18 @@ public class SteamMillTests
         Assert.Equal(buys, game.IsBuilt(game.Set(tall)));
         // What the card had said of it in the morning.
         Assert.Equal(2, sums.Count);
-        Assert.All(sums, w => Assert.Contains(buys ? "that can be done." : "too much", w));
+        Assert.Contains(buys ? "that can be done." : "too much", sums[0]);
+        Assert.Contains("too much", sums[1]);
         var kept = game.Page.Notes.Where(n => n.Contains("well done")).ToList();
         string all = string.Join("; ", game.Page.Notes);
         Assert.True(buys ? kept.Count == 2 : kept.Count == 0, all);
         if (!buys) return;
         // Both ways share most of their pieces, and nobody is to be sold the rest of the other one.
         Assert.DoesNotContain(game.Shop, set => set.Name.StartsWith("tall", StringComparison.Ordinal));
-        Assert.True(game.Makes >= 44, $"{game.Makes}");
+        Assert.True(game.Makes >= 50, $"{game.Makes}");
         double paid = kept.Sum(n => double.Parse(n.Split("brought ")[1].Split(' ')[0], System.Globalization.CultureInfo.InvariantCulture));
         Assert.InRange(paid, promised * 0.9, promised * 1.02);
-        Assert.All(game.Customers, c => Assert.True(c.GotToday * 100 >= c.WantedToday * 95, $"{c.Def.Name}: {all}"));
+        Assert.True(game.Done);
         using var memory = new MemoryStream();
         game.Save(memory);
         memory.Position = 0;
@@ -123,6 +126,126 @@ public class SteamMillTests
         Assert.All(game.Sim.Networks.Segments.Where(s => s.Kind == shaft).ToList(), s => Assert.Equal(0, game.Sim.Networks.WearOf(s.Cell, shaft)));
     }
 
+    /// <summary>
+    /// The mill is won with Paris. Whoever does what the card says, and says yes to what fits, buys the tall engine in time and keeps both orders; a good day before that is praised and wins nothing.
+    /// </summary>
+    [Fact]
+    public void ParisWinsTheMill()
+    {
+        var game = new SteamGame(Mill);
+        var hand = new AdviceBot();
+        int praised = 0;
+        var evenings = new List<string>();
+        while (!(game.Phase == SteamPhase.Night && game.Day == 6))
+        {
+            Assert.False(game.Done, $"won on day {game.Day}");
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), wish.Def.Wins || game.PeakWith(wish) <= game.Makes);
+            if (game.Phase == SteamPhase.Night) evenings.Add(game.Tidings());
+            hand.Act(game);
+            game.Step();
+            if (praised == 0 && game.Praised) praised = game.Day;
+        }
+        Assert.InRange(praised, 2, 5);
+        Assert.StartsWith("A buyer from Paris", evenings[2]);
+        Assert.Contains("60 units", evenings[2]);
+        Assert.Equal("", evenings[3]);
+        Assert.StartsWith("The exhibition was a triumph", evenings[4]);
+        Assert.True(game.Done, string.Join("; ", game.Page.Notes));
+        Assert.Contains(game.Page.Notes, n => n.Contains("Tonight the level is won!"));
+        Assert.Equal(-1, game.DaysToOrder);
+    }
+
+    /// <summary>Whoever says no, or fails, is asked again two days later, and in between comes a day before the great one.</summary>
+    [Fact]
+    public void AMissedOrderComesAgain()
+    {
+        var game = new SteamGame(Mill);
+        var bot = new SteamBot(new("mill", ["carding", "spinning", "weaving", "finishing"], ["boiler_mid", "engine_top", "regulators"]));
+        var asked = new Dictionary<int, int>();
+        while (game.Day < 9)
+        {
+            Assert.NotEqual(SteamPhase.Lost, game.Phase);
+            if (game.Phase == SteamPhase.Night && game.Day == 6) { Assert.StartsWith("They were not content today, but they will ask once more, in 2 days.", game.Tidings()); Assert.Equal(2, game.DaysToOrder); }
+            if (game.CanHireAnother) game.Hire();
+            bot.Act(game);
+            if (game.Asked is { } wish)
+            {
+                if (wish.Def.Wins) asked[game.Day] = asked.GetValueOrDefault(game.Day) + 1;
+                game.Answer(game.Customer(wish.Def.Customer), false);
+            }
+            game.Step();
+        }
+        Assert.Equal([(6, 2), (8, 2)], asked.Select(a => (a.Key, a.Value)));
+        Assert.False(game.Done);
+        Assert.True(game.Praised);
+        using var memory = new MemoryStream();
+        game.Save(memory);
+        memory.Position = 0;
+        var again = new SteamGame(Mill);
+        again.Load(memory);
+        Assert.Equal((game.Done, game.Praised, game.DaysToOrder), (again.Done, again.Praised, again.DaysToOrder));
+    }
+
+    /// <summary>In two of the four houses the new engine stands where the tall one or its boiler would. That is said on the evening on which Paris is first heard of, and whoever moves it wins two days later than the others.</summary>
+    [Theory]
+    [InlineData("boiler", "engine_mid", "tall_up")] [InlineData("boiler_mid", "engine_low", "tall")]
+    public void AHouseWithoutRoomForTheTallEngineCanBeRebuilt(string boiler, string engine, string tall)
+    {
+        var game = new SteamGame(Mill);
+        var bot = new SteamBot(new("mill", ["carding", "spinning", "weaving", "finishing"], [boiler, engine, "regulators"]));
+        var hand = new AdviceBot();
+        bool moved = false, told = false;
+        while (!game.Done)
+        {
+            Assert.True(game.Day <= 8 && game.Phase != SteamPhase.Lost, $"day {game.Day}, {game.Phase}");
+            if (game.CanHireAnother) game.Hire();
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), wish.Def.Wins || game.PeakWith(wish) <= game.Makes);
+            if (game.Phase == SteamPhase.Night) told |= game.Question().Contains("did not stand in its place");
+            if (!moved && game.Day >= 3 && game.Phase == SteamPhase.Night && game.Purse.Free > 120)
+            {
+                var stands = game.Of(SteamDefs.NewEngine).First().Entity!;
+                Assert.True(game.Sim.Building.TakeDown([game.Sim.Building.At(stands.Cell).First(t => t.Entity == stands)]).Ok);
+                bot = new SteamBot(new("mill", [], [tall, "engine_top"]));
+                moved = true;
+            }
+            if (game.DaysToOrder == 0 && game.Phase == SteamPhase.Day) hand.Act(game);
+            else bot.Act(game);
+            game.Step();
+        }
+        Assert.True(moved && told);
+        Assert.Equal(8, game.Day);
+    }
+
+    /// <summary>A save that was won with a good day, as it was before there were great orders, stays won; one in the middle of its first good day goes on to be praised, and has the great order before it.</summary>
+    [Fact]
+    public void OldSavesKnowWhatTheyHaveWon()
+    {
+        static SteamGame Reloaded(SteamGame game)
+        {
+            using var memory = new MemoryStream();
+            game.Save(memory);
+            memory.Position = 0;
+            var again = new SteamGame(Mill);
+            again.Load(memory);
+            return again;
+        }
+        var game = new SteamGame(Mill);
+        var bot = new SteamBot(new("mill", ["carding", "spinning", "weaving", "finishing"], ["boiler", "engine_top", "regulators"]));
+        while (!(game.Day >= 3 && game.Phase == SteamPhase.Day && game.Clock.TimeOfDay > 15 * 3600)) { bot.Act(game); game.Step(); }
+        Assert.False(game.Praised);
+        var again = Reloaded(game);
+        var other = new SteamBot(new("mill", ["carding", "spinning", "weaving", "finishing"], []));
+        while (again.Phase == SteamPhase.Day) { other.Act(again); again.Step(); }
+        Assert.Equal((true, false, 3), (again.Praised, again.Done, again.DaysToOrder));
+        // As an older build has written it: won, and nothing known of praise.
+        typeof(SteamGame).GetProperty(nameof(SteamGame.Praised))!.SetValue(again, false);
+        typeof(SteamGame).GetProperty(nameof(SteamGame.Done))!.SetValue(again, true);
+        var won = Reloaded(again);
+        Assert.Equal((true, true, -1), (won.Praised, won.Done, won.DaysToOrder));
+        while (won.Day < 7) { other.Act(won); won.Step(); }
+        Assert.True(won.Done);
+    }
+
     /// <summary>It stands in the cellar, and whoever oils it stands a floor higher.</summary>
     [Fact]
     public void TheTallEngineIsOiledFromTheEngineFloor()
@@ -136,7 +259,7 @@ public class SteamMillTests
         for (int i = 0; i < 60 * 60 && game.Cured(SteamGame.Bearing) == cured; i++)
         {
             game.Step();
-            seen = game.Sim.Agents.Where(a => a.Job?.Name == JobNames.Mend).Select(a => a.Cell.Y).DefaultIfEmpty(seen).Max();
+            seen = game.Sim.Agents.Where(a => a.Job is { } job && job.Name == JobNames.Mend && job.Target.Entity == engine).Select(a => a.Cell.Y).DefaultIfEmpty(seen).Max();
         }
         Assert.True(game.Cured(SteamGame.Bearing) > cured, "nobody could oil it");
         Assert.Equal(5, seen);
@@ -146,7 +269,7 @@ public class SteamMillTests
     [Fact]
     public void WhatStandsInTheWayOfTheTallEngineIsSaid()
     {
-        var game = Play(["engine_mid", "boiler", "regulators"], g => g.Done);
+        var game = Play(["engine_mid", "boiler", "regulators"], g => g.Praised);
         Assert.False(game.IsOpen(game.Set("tall_up")));
         var told = new List<string>();
         var hand = new AdviceBot();
@@ -607,11 +730,11 @@ public class SteamMillTests
     {
         var game = new SteamGame(Mill);
         var bot = new AdviceBot();
-        while (game.Phase != SteamPhase.Lost && !(game.Phase == SteamPhase.Night && (game.Done || game.Day >= 9)))
+        while (game.Phase != SteamPhase.Lost && !(game.Phase == SteamPhase.Night && (game.Praised || game.Day >= 9)))
         {
             bot.Act(game);
             game.Step();
         }
-        Assert.True(game.Done, $"not done on day {game.Day}, {game.Purse.Crowns} crowns, {string.Join("/", game.Customers.Select(c => c.GotToday * 100 / Math.Max(1, c.WantedToday)))}: {string.Join("; ", bot.Did.TakeLast(12))}");
+        Assert.True(game.Praised, $"not done on day {game.Day}, {game.Purse.Crowns} crowns, {string.Join("/", game.Customers.Select(c => c.GotToday * 100 / Math.Max(1, c.WantedToday)))}: {string.Join("; ", bot.Did.TakeLast(12))}");
     }
 }

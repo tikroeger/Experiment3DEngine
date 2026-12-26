@@ -165,7 +165,7 @@ public sealed partial class SteamGame
         // What is wished for later today stands on their card all the time; here only when it is new, and once more when it is time to say something.
         if ((!open || pressure >= SinkingNeedle) && _wishes.FirstOrDefault(w => w.State == RushState.Asked && (Clock.TimeOfDay < w.Def.AsksAt + 3600 || Clock.TimeOfDay > w.Def.BeginsAt - 3600)) is { } wish)
         {
-            return new($"Yes or no: {Customer(wish.Def.Customer).Def.Title.ToLowerInvariant()}", $"{Capital(wish.Def.Why)}\n{SumOf(wish)}{(Day == 1 ? " A no costs nothing." : "")}", Customer(wish.Def.Customer).Def.Cell, Holds: () => wish.State == RushState.Asked);
+            return new($"Yes or no: {Customer(wish.Def.Customer).Def.Title.ToLowerInvariant()}", $"{Capital(wish.Def.Why)}\n{SumOf(wish)}{(wish.Def.Wins && !Done ? "\nThis is what the level is won with." : Day == 1 ? " A no costs nothing." : "")}", Customer(wish.Def.Customer).Def.Cell, Holds: () => wish.State == RushState.Asked);
         }
         if (chosen != null && IsOpen(chosen) && !IsBuilt(chosen) && NextOf(chosen) is { } first && CostOf(first) <= Purse.Free)
             return new($"{chosen.Title}: build it", $"Click the outline that glows. {(chosen.Pieces.Length > 1 ? $"There are {chosen.Pieces.Length} pieces, {CostOf(chosen)} crowns in all; n" : "N")}ext is the {SteamDefs.Title(first.Thing)}.{Drags(first)}{(TakesTheLastPlaceOf(chosen) is { Length: > 0 } gone ? $" With it there is no place left for a {gone}." : "")}", first.Corners[0], () => Place(chosen), Act: "Show the place", Buys: chosen, Holds: () => !IsBuilt(chosen));
@@ -210,7 +210,7 @@ public sealed partial class SteamGame
         if (shop.FirstOrDefault(s => CostOf(s) <= Purse.Free) is { } hasty)
             return new("Keep it steady", $"There is money for {hasty.Said}, but {due / 100.0:0} crowns of it are owed tonight.");
         if (shop.Count > 0) return new("Keep it steady", $"Next thing to save for: {shop[0].Title.ToLowerInvariant()}, {CostOf(shop[0])} crowns.");
-        return new("Keep it steady", Done ? Level.Won + InTheWay() : $"Serve {(Level.Goal == _customers.Count ? $"all {Level.Goal}" : $"any {Level.Goal}")} customers well for one whole day.");
+        return new("Keep it steady", Done ? Level.Won + InTheWay() : Level.Order != null ? Aim() + InTheWay() : $"Serve {(Level.Goal == _customers.Count ? $"all {Level.Goal}" : $"any {Level.Goal}")} customers well for one whole day.");
     }
 
     /// <summary>
@@ -380,6 +380,8 @@ public sealed partial class SteamGame
             return $"{begun.Title}: not finished. Still missing: {Words(begun.Pieces.Where(p => Missing(p).Count > 0).Select(p => $"the {SteamDefs.Title(p.Thing)}")).Replace(" or ", " and ")}, {CostOf(begun)} crowns."
                 + (CostOf(begun) > Purse.Free ? $" The purse has {Purse.Free}." : "");
         if (_workers.Count == 1 && FireUpstairs != null) return $"Two fires on two floors, and only {Stoker} to feed them: one goes out while the other is fed. {Helper} would take the upper one, for {Level.Wage:0.#} crowns a day.";
+        if (!Done && DaysToOrder > 0 && _customers.All(c => c.GoodDay))
+            return "All of them are content, and that is how it should run. " + (OrderWants > Makes ? $"But the great order is still to come. What could give {OrderWants - Makes} units more?{InTheWay()}" : "Will it be enough for the great order?");
         if (Done && _customers.All(c => !c.Signed || c.GoodDay)) return "All of them are content. How long can you keep it so, and what is left over at the end of a day?";
         if (_customers.Where(c => c.Signed && !c.Late && !c.GoodDay && c.WantedToday > 0).MinBy(c => c.GotToday * 1000 / c.WantedToday) is { } worst)
             return Peak() > Makes

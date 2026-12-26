@@ -263,7 +263,7 @@ public sealed partial class SteamHud : Control
         _adviceButtons.Visible = advice.Where != null || advice.Do != null;
         _doIt.Visible = advice.Do != null || advice.Buys != null;
         _doIt.Text = $"{advice.Act ?? "Do it for me"} (N)";
-        _goal.Text = _game.Done ? "The level is done. Go on as long as you like." : $"Goal: a whole day in which {(_game.Level.Goal == _game.Customers.Count ? $"all {_game.Level.Goal}" : $"any {_game.Level.Goal}")} customers get 95 % of what they want. Today so far: {good}.";
+        _goal.Text = _game.Done ? "The level is done. Go on as long as you like." : "Goal: " + _game.Aim() + (_game.Level.Order == null ? $" Today so far: {good}." : "");
         // It only ever grows, or the cards under it would slide away from the mouse whenever the words change.
         // Overnight nobody has the mouse there: a new day begins with a small one.
         if (Explains != _wasLong || _game.Day != _tallOn) (_wasLong, _tallOn, _tallest) = (Explains, _game.Day, 0);
@@ -731,12 +731,13 @@ public sealed partial class SteamHud : Control
         if (_game.Helped && _game.Purse.Owed > 0) text += "\n" + Ui.Tint(C.Warn, $"The town has paid your debts, this once. It takes a third of what comes in until {Crowns(_game.Purse.Owed)} crowns are paid back.") + "\n";
         if (_game.Purse.Cents < 0) text += "\n" + Ui.Tint(C.Warn, $"You are in debt. Coal still comes, down to {_game.Purse.Limit / 100} crowns below nothing, but nothing can be bought.") + "\n";
         int good = _game.Customers.Count(c => c.GoodDay);
-        text += _game.Done ? "\n" + Strong(C.Good, $"{good} customers were served well all day. The level is won!") + "\n" : $"\nServed well all day: {good} of {_game.Level.Goal}.{(_game.Customers.Any(c => c.Signed && c.Late) ? " Whoever signed during the day counts from tomorrow." : "")}\n";
+        if (_game.Done) text += "\n" + Strong(C.Good, _game.OrderIsKept ? $"The level is won! {_game.Level.Won}" : _game.Level.Order == null ? $"{good} customers were served well all day. The level is won!" : $"Served well all day: {good} of {_game.Level.Goal}.") + "\n";
+        else text += $"\nServed well all day: {good} of {_game.Level.Goal}.{(_game.Customers.Any(c => c.Signed && c.Late) ? " Whoever signed during the day counts from tomorrow." : "")}\n";
         text += "\n" + Strong(C.Accent, "For tomorrow: ") + _game.Question() + "\n";
         if (_game.Tidings() is { Length: > 0 } tidings) text += "\n" + Strong(C.Accent, "What people say: ") + tidings + "\n";
         // Last, for on a full day this is the longest: what counts is to be read without scrolling.
         if (page.Notes.Count > 0) text += $"\n{Strong(C.Accent, "What happened")}\n" + string.Join("\n", page.Notes) + "\n";
-        Page(_game.Done ? "The works are running" : $"Day {page.Day} is over", text, 760, (_game.Done ? "One more day" : "Next day", "play", next));
+        Page(_game.OrderIsKept ? "The level is won" : _game.Done ? "The works are running" : $"Day {page.Day} is over", text, 760, (_game.Done ? "One more day" : "Next day", "play", next));
     }
 
     private static string NameOf(Entry what) => what switch { Entry.Built => "Built and mended", Entry.Refunds => "Taken down", Entry.Town => "The town", Entry.Threads => "Broken threads", _ => what.ToString() };
