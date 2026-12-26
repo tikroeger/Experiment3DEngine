@@ -297,7 +297,7 @@ public partial class SteamMain : Node3D
             if (_marks.Shown != set) Choose(set);
             else if (_advice.Where is { } at) { GoTo(at); _hud.Say("Click the outline that glows to build it"); }
         }
-        else if (_advice.Or != null) _hud.Say("Who does without is yours to say: press one of them on the card");
+        else if (_advice.Or != null) _hud.Say("That is yours to say: press one of the answers on the card");
         else if (_advice.Do is { } act) Act(_advice.Title, act, by);
         else if (_game.Asked != null) _hud.Say("Yes or no is yours to say, on their card");
         else _hud.Say("There is nothing to do just now but to wait, or to choose for yourself");

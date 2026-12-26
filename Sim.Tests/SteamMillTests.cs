@@ -82,8 +82,8 @@ public class SteamMillTests
         Assert.Equal(buys, game.IsBuilt(game.Set(tall)));
         // What the card had said of it in the morning.
         Assert.Equal(2, sums.Count);
-        Assert.Contains(buys ? "that can be done, but only just" : "too much", sums[0]);
-        Assert.Contains("too much", sums[1]);
+        Assert.Contains(buys ? "only just, with a fast shaft" : "somebody has to do without", sums[0]);
+        Assert.Contains("somebody has to do without", sums[1]);
         var kept = game.Page.Notes.Where(n => n.Contains("well done")).ToList();
         string all = string.Join("; ", game.Page.Notes);
         Assert.True(buys ? kept.Count == 2 : kept.Count == 0, all);
