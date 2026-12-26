@@ -46,6 +46,9 @@ public sealed partial class MillWindows : Node3D
     /// <summary>For so many seconds every window is lit, whoever works behind it.</summary>
     public float Feast { get; set; }
 
+    /// <summary>Whether the game stands still, and with it the belts.</summary>
+    public Func<bool>? Paused { get; set; }
+
     private float Goal(int row) => Feast > 0 ? 1 : Served?.Invoke(row) is not { } share ? 1 : share >= Enough ? 1 : share;
 
     public override void _Process(double delta)
@@ -58,7 +61,7 @@ public sealed partial class MillWindows : Node3D
         }
         Feast = Mathf.Max(0, Feast - (float)delta);
         // The belts run as the shaft does, and stand with it.
-        _run = (_run + 0.8f * Mathf.Min(Shaft?.Turns() ?? 230, 300) / 230 * (float)delta) % 1000;
+        if (Paused?.Invoke() != true) _run = (_run + 0.8f * Mathf.Min(Shaft?.Turns() ?? 230, 300) / 230 * (float)delta) % 1000;
         foreach (var (glass, _, _, _) in _rows) glass.SetShaderParameter("run", _run);
         // A shaft that stands strains nobody: then the windows are dark anyway.
         float turns = Shaft?.Turns() ?? float.MaxValue, goal = Shaft == null || turns < 20 ? 0 : Mathf.Clamp(1 - (turns - Shaft.Breaks) / Margin, 0, 1);
