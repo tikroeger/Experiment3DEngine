@@ -219,6 +219,33 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.DoesNotContain(game.Customers, c => c.CutOff);
     }
 
+    /// <summary>If a dry bearing braked the shaft while a promise ran, the page blames the bearing and not the engines.</summary>
+    [Fact]
+    public void ABrokenPromiseBlamesTheDryBearing()
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(new("yard", ["weavers", "printers", "fair"], ["regulators", "boiler", "engine"]));
+        while (game.Day < 4 || game.Clock.TimeOfDay < 16 * Hour + 1860)
+        {
+            bool rushes = game.Day == 4 && game.Clock.TimeOfDay > 14 * Hour;
+            if (!rushes) bot.Act(game); // or somebody would go and oil it
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            if (rushes)
+            {
+                // Ada is down at the bearing all the time: the fires are kept up without them, so that nothing else is short.
+                foreach (var fire in game.Of("firebox"))
+                {
+                    fire.Node!.Opening = game.Pressure < 385 ? 1000 : 100;
+                    if (game.CoalOn(fire.Entity!) < 2) game.Sim.Machines.Put(fire.Entity!, game.World.EntityDefs["coal"], 1);
+                }
+                foreach (var engine in game.Of(SteamDefs.SmallEngine).Concat(game.Of(SteamDefs.NewEngine)))
+                    game.Sim.Machines.Faults.Set(engine.Entity!, SteamGame.Bearing, 850);
+            }
+            game.Step();
+        }
+        Assert.Contains(game.Page.Notes, n => n.Contains("Fairground: you had promised") && n.Contains("a dry bearing braked the shaft down to"));
+    }
+
     [Fact]
     public void ARushAFaultAndWhatWasLearntAreInTheSave()
     {

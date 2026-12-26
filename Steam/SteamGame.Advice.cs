@@ -155,7 +155,7 @@ public sealed partial class SteamGame
         if ((!open || pressure >= SinkingNeedle) && _wishes.FirstOrDefault(w => w.State == RushState.Asked && (Clock.TimeOfDay < w.Def.AsksAt + 3600 || Clock.TimeOfDay > w.Def.BeginsAt - 3600)) is { } wish)
         {
             int all = PeakWith(wish);
-            return new($"Yes or no: {Customer(wish.Def.Customer).Def.Title.ToLowerInvariant()}", $"{Capital(wish.Def.Why)} All together want {all} of power then, and the works make about {Makes}: "
+            return new($"Yes or no: {Customer(wish.Def.Customer).Def.Title.ToLowerInvariant()}", $"{Capital(wish.Def.Why)} All together want {all} units of power then, and the works make about {Makes}: "
                 + (all > Makes ? $"{all - Makes} too much. Buy something before then, or somebody else has to do without for as long as it lasts." : all * 10 > Makes * 9 ? "that can be done, but only just: with a fast shaft, and no bearing that runs dry in the middle of it." : "that can be done.")
                 + " The higher price is for the whole of it: if a tenth is missing they pay as usual. A no costs nothing.", Customer(wish.Def.Customer).Def.Cell);
         }
@@ -189,7 +189,7 @@ public sealed partial class SteamGame
                 pays[0].Pieces[0].Corners[0], () => Place(pays[0]), Act: "Show the places", Buys: pays[0]);
         }
         if (_customers.FirstOrDefault(IsOffered) is { } eager)
-            return new($"{eager.Def.Title}: too much for now", $"They would like {eager.Def.Wants} of power. That makes {Peak(eager)} at the busiest hour, and the works make about {Makes}. {(NoPlace() is { Length: > 0 } full ? full : "Buy something first, or sign and see who goes short.")}", eager.Def.Cell);
+            return new($"{eager.Def.Title}: too much for now", $"They would like {eager.Def.Wants} units of power. That makes {Peak(eager)} at the busiest hour, and the works make about {Makes}. {(NoPlace() is { Length: > 0 } full ? full : "Buy something first, or sign and see who goes short.")}", eager.Def.Cell);
         if (open && pressure < GoodNeedle) return LowNeedle();
         if (shop.FirstOrDefault(s => CostOf(s) <= Purse.Free) is { } hasty)
             return new("Keep it steady", $"There is money for {hasty.Said}, but {due / 100.0:0} crowns of it are owed tonight.");
@@ -217,7 +217,7 @@ public sealed partial class SteamGame
                 .MaxBy(some => 1000 * some.Count(CanBeGood) + some.Sum(WantsNow))!; // first whoever can still have a good day
             var off = stay.Count < takes.Count ? takes.Except(stay).ToList() : [takes.MinBy(c => (CanBeGood(c), WantsNow(c)))!]; // strong enough, and yet it has sagged: one less helps it up
             string who = Words(off.Select(c => "the " + c.Def.Title.ToLowerInvariant())).Replace(" or ", " and ");
-            return new("The threads strain", $"{ShaftTurns} turns: under {takes.Max(c => c.Breaks)} the threads hold for {Steam.Customer.Holds} seconds, then they break. {(Pressure < 100 ? "There is hardly any steam. " : wants > MakesNow ? $"At this pressure the works make about {MakesNow} of power, and they want {wants}. " : "")}"
+            return new("The threads strain", $"{ShaftTurns} turns: under {takes.Max(c => c.Breaks)} the threads hold for {Steam.Customer.Holds} seconds, then they break. {(Pressure < 100 ? "There is hardly any steam. " : wants > MakesNow ? $"At this pressure the works make about {MakesNow} units of power, and they want {wants}. " : "")}"
                 + $"Cut off {who} until the shaft is fast again.", off[0].Def.Cell, () => { foreach (var c in off) CutOff(c, true); return Reason.None; }, true, Act: off.Count == 1 ? "Cut it off" : "Cut them off", Holds: () => ThreadsStrain);
         }
         if (_customers.Where(c => ShaftTurns >= WellUp(c) && c.Signed && c.Open && !c.Away && c.CutOff && wants + WantsNow(c) <= MakesNow).MinBy(c => (!CanBeGood(c), WantsNow(c))) is { } back)
@@ -255,7 +255,7 @@ public sealed partial class SteamGame
                 + (Errands.Count > 0 ? "whoever stokes is on another errand. Give no other until the needle climbs." : "somebody is on the way with some."), empty.Cell, Holds: Low);
         int wants = _customers.Where(c => c.Open && !c.Away && !c.CutOff).Sum(WantsNow);
         return wants > Makes
-            ? new(title, bar + $"They want {wants} of power, and the works make about {Makes}. The needle will go on falling until somebody shuts, or is cut off.", Find("boiler")?.Cell, Holds: Low)
+            ? new(title, bar + $"They want {wants} units of power, and the works make about {Makes}. The needle will go on falling until somebody shuts, or is cut off.", Find("boiler")?.Cell, Holds: Low)
             : new(title, bar + $"The damper is open and the works can do it: now it needs time.{(_workers.Count == 1 ? $" Send {Stoker} nowhere else until the needle climbs." : "")}", Find("boiler")?.Cell, Holds: Low);
     }
 
@@ -273,14 +273,14 @@ public sealed partial class SteamGame
         {
             // While a promise runs nothing can be built in time. One of the others does without, the smallest with which it is enough.
             var gives = others.Where(c => wants - WantsNow(c) <= makes).MinBy(WantsNow) ?? others.MaxBy(WantsNow)!;
-            return new($"{Customer(on.Def.Customer).Def.Title}: your promise", $"They want {wants} of power together until {on.Def.To}, and the works make about {makes}. If the {gives.Def.Title.ToLowerInvariant()} did without until then it could be kept; but that costs them their good day.",
+            return new($"{Customer(on.Def.Customer).Def.Title}: your promise", $"They want {wants} units of power together until {on.Def.To}, and the works make about {makes}. If the {gives.Def.Title.ToLowerInvariant()} did without until then it could be kept; but that costs them their good day.",
                 gives.Def.Cell, () => { CutOff(gives, true); return Reason.None; }, Act: "Cut them off", Holds: () => on.State == RushState.On && !gives.CutOff);
         }
         // Which of the two is it? A new engine for which one fire boils too little is helped by a boiler, not by another engine.
         bool steam = Of(SteamDefs.NewEngine).Any(Runs) && FireBoils * Fires < SteamDefs.NewDrinks;
         var helps = Shop.Where(s => s.Name.Split('_')[0] is "engine" or "boiler" or "heater").OrderByDescending(s => steam && s.Name.StartsWith("boiler", StringComparison.Ordinal)).ToList();
         if (steam) title = "Too little steam for everybody";
-        string why = $"They want {wants} of power, and the works make about {makes}. " + (steam ? "The new engine could do more, but one fire boils too little for it. " : "The shaft loses speed for all of them. ");
+        string why = $"They want {wants} units of power, and the works make about {makes}. " + (steam ? "The new engine could do more, but one fire boils too little for it. " : "The shaft loses speed for all of them. ");
         if (steam && NoPlace() is { Length: > 0 } full) return new(title, why + full + " Until then you can cut somebody off.", less[0].Def.Cell);
         if (helps.Count == 0) return new(title, why + "Cut one of them off for a while, or wait until somebody shuts.", less[0].Def.Cell);
         return helps.FirstOrDefault(s => CostOf(s) <= Purse.Free) is { } pays
