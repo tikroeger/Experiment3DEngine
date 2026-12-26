@@ -8,6 +8,7 @@ public sealed record GameEntry(string Scene, string Title, string About, UiStyle
 {
     public static readonly IReadOnlyList<GameEntry> All = new[]
     {
+        new GameEntry("steam", "Banked Fires", "The steam game: an old boiler, one engine, four neighbours who buy its power. And then a whole mill.", UiStyle.Steam),
         new GameEntry("heist", "The Lantern Street Museum", "Three thieves, one night, one crown. Stay in the dark.", UiStyle.Heist),
         new GameEntry("brigade", "Hold the Stairs", "A burning house and a crew of four. Get everybody out.", UiStyle.Brigade),
         new GameEntry("tide", "Low Water", "A house that the sea comes into, and what happened in it.", UiStyle.Tide),
@@ -15,9 +16,8 @@ public sealed record GameEntry(string Scene, string Title, string About, UiStyle
         new GameEntry("haunt", "Notice to Quit", "Clear out an old house in one night. Somebody still lives there.", UiStyle.Haunt),
         new GameEntry("traps", "The Temple of Traps", "Two explorers, one idol, and a floor that is not to be trusted.", UiStyle.Temple),
         new GameEntry("tomb", "The Weighing Queen", "One light, one strong, and a tomb in which everything is a scale.", UiStyle.Tomb),
-        new GameEntry("steam", "Banked Fires", "The steam game: an old boiler, one engine, four neighbours who buy its power. And then a whole mill.", UiStyle.Steam),
-        new GameEntry("plant", "The Steam Plant", "The sandbox: fire, water, pressure. No customers and no goal, build what you like.", UiStyle.Plant),
         new GameEntry("snow", "Snow Day", "Dig yourself out and catch the bus to work.", UiStyle.Snow),
+        new GameEntry("plant", "The Steam Plant", "The sandbox: fire, water, pressure. No customers and no goal, build what you like.", UiStyle.Plant),
     };
 
     public string Path => $"res://{Scene}.tscn";
@@ -45,6 +45,8 @@ public sealed partial class GameMenu : Control
     public Action? Restart { get; init; }
     /// <summary>The game asks by itself before it starts again; else the menu does.</summary>
     public bool RestartAsks { get; init; }
+    /// <summary>What the menu calls it, if there is more to it.</summary>
+    public string RestartText { get; init; } = "Start again";
 
     public override void _Ready()
     {
@@ -87,7 +89,7 @@ public sealed partial class GameMenu : Control
         Row("Save", "save", "F5", Save == null || NothingToLose?.Invoke() == true ? null : () => Save());
         Row("Load the last save", "folder-open", "F9", HasSave?.Invoke() == false ? null : Load);
         Row("Help", "circle-question-mark", "H", Help);
-        Row("Start again", "rotate-ccw", "F8", Restart == null ? null : AskRestart);
+        Row(RestartText, "rotate-ccw", "F8", Restart == null ? null : AskRestart);
         Row("Settings", "settings", "", Settings);
         Row("Other games", "log-out", "", () => Leave(() => GetTree().ChangeSceneToFile(StartScreen.Path)));
         Row("Quit", "door-open", "", () => Leave(() => GetTree().Quit()));

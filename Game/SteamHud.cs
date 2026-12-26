@@ -43,6 +43,8 @@ public sealed partial class SteamHud : Control
     private readonly List<(Button Button, GameAction Action)> _paces = new();
     private string _shopKey = "", _aboutKey = "", _hintText = "";
     private Action? _answer;
+    /// <summary>Where Escape leads from the sheet; null just closes it.</summary>
+    private Action? _stepBack;
 
     /// <summary>Say how and why, and not only what.</summary>
     public bool Explains { get; set; } = true;
@@ -547,18 +549,26 @@ public sealed partial class SteamHud : Control
         private const float Top = 700, Low = SteamGame.GoodNeedle, High = 370, Blows = 400;
         public required SteamGame Game;
         private float _pressure, _level, _before, _turns;
-        private double _since;
-        private int _trend;
+        private double _since, _longSince;
+        private int _trend, _creeps;
+        private float _early;
 
         public override void _Process(double delta)
         {
             _pressure = Mathf.Lerp(_pressure, Game.Pressure, 1 - Mathf.Exp(-6 * (float)delta));
-            _level = Mathf.Lerp(_level, Game.WaterLevel, 1 - Mathf.Exp(-6 * (float)delta));
+            // The glass has not been read before the first step, and it does not fill up when it is.
+            _level = _level <= 0 ? Game.WaterLevel : Mathf.Lerp(_level, Game.WaterLevel, 1 - Mathf.Exp(-6 * (float)delta));
             _turns = Mathf.Lerp(_turns, Game.ShaftTurns, 1 - Mathf.Exp(-6 * (float)delta));
             if ((_since += delta) > 1.5)
             {
                 _trend = _pressure > _before + 4 ? 1 : _pressure < _before - 4 ? -1 : 0;
                 (_since, _before) = (0, _pressure);
+            }
+            // What is too slow for that is seen in a longer while.
+            if ((_longSince += delta) > 6)
+            {
+                _creeps = _pressure > _early + 3 ? 1 : _pressure < _early - 3 ? -1 : 0;
+                (_longSince, _early) = (0, _pressure);
             }
             QueueRedraw();
         }
@@ -588,7 +598,7 @@ public sealed partial class SteamHud : Control
             Ui.Write(this, new(146, 30), "Pressure", Ui.Small, C.Dim);
             var color = _pressure > Blows ? C.Bad : _pressure < Low ? C.Warn : C.Good;
             float x = 146 + Ui.Write(this, new(146, 56), $"{_pressure / 100:0.0} bar", Ui.Large, color, bold: true);
-            Ui.Write(this, new(146, 74), _trend > 0 ? "rises" : _trend < 0 ? "falls" : "steady", Ui.Small, C.Dim);
+            Ui.Write(this, new(146, 74), _trend > 0 ? "rises" : _trend < 0 ? "falls" : _creeps > 0 ? "rises slowly" : _creeps < 0 ? "falls slowly" : "steady", Ui.Small, C.Dim);
             int coal = Game.Of("firebox").Sum(f => Game.CoalOn(f.Entity!)), left = Game.Find("coal") is { } box ? Game.Sim.Machines.CountOf(box, Game.World.EntityDefs["coal"]) : 0;
             Ui.Write(this, new(146, 98), "In the fire", Ui.Small, C.Dim);
             Ui.Write(this, new(146, 119), coal == 0 ? "no coal" : coal == 1 ? "1 bucket" : $"{coal} buckets", Ui.Body, coal == 0 ? C.Bad : coal < 2 ? C.Warn : C.Text, bold: true);
@@ -596,8 +606,10 @@ public sealed partial class SteamHud : Control
             Ui.Write(this, new(248, 119), left == 1 ? "1 bucket" : $"{left} buckets", Ui.Body, left < 10 ? C.Bad : C.Text, bold: true);
 
             Ui.Write(this, new(248, 30), "Water", Ui.Small, C.Dim);
-            Ui.Write(this, new(248, 56), $"{_level / 10:0} %", Ui.Large, _level < 250 ? C.Bad : _level is < 400 or > 850 ? C.Warn : C.Good, bold: true);
-            Ui.Write(this, new(248, 74), _level < 250 ? "under the line" : "red line: 25 %", Ui.Small, _level < 250 ? C.Bad : C.Dim);
+            if (Game.Sim.Tick == 0) Ui.Write(this, new(248, 56), "...", Ui.Large, C.Dim, bold: true);
+            else Ui.Write(this, new(248, 56), $"{_level / 10:0} %", Ui.Large, _level < 250 ? C.Bad : _level is < 400 or > 850 ? C.Warn : C.Good, bold: true);
+            bool under = _level < 250 && Game.Sim.Tick > 0;
+            Ui.Write(this, new(248, 74), under ? "under the line" : "red line: 25 %", Ui.Small, under ? C.Bad : C.Dim);
             var glass = new Rect2(346, 14, 26, 104);
             DrawRect(glass.Grow(4), C.Accent.Darkened(0.45f));
             DrawRect(glass, new Color(0.10f, 0.09f, 0.09f));
@@ -665,12 +677,15 @@ public sealed partial class SteamHud : Control
     // ---- sheets ----
 
     public void CloseSheet() => _sheet.Close();
+    /// <summary>Away from the sheet without choosing anything of it: closes it, unless it has a way of its own to go back.</summary>
+    public void StepBack() => (_stepBack ?? CloseSheet)();
     /// <summary>What the first button of the sheet does.</summary>
     public void Answer() => _answer?.Invoke();
 
     private void Page(string title, string text, float width, params (string Label, string Icon, Action Do)[] answers)
     {
         _answer = answers[0].Do;
+        _stepBack = null;
         _sheet.Show(title, text, width, answers);
     }
 
@@ -686,9 +701,14 @@ public sealed partial class SteamHud : Control
 
     /// <summary>The first page: which works to run.</summary>
     /// <param name="stay">Goes back to what is being played; null if nothing is.</param>
-    public void ShowWorks(Action? stay, params (string Title, string About, bool Saved, Action Do)[] works) => Page("Banked Fires",
-        "Steam, coal, and people who pay for the power that arrives." + (stay == null ? "" : " What you have not saved is lost when you begin.") + "\n\n" + string.Join("\n\n", works.Select((w, i) => $"{Strong(C.Accent, $"{i + 1}. {w.Title}")}\n{w.About}{(w.Saved ? "\n" + Ui.Tint(C.Good, "There is a save to go on from.") : "")}")),
-        700, [.. stay == null ? [] : new[] { ("Stay here", "undo-2", stay) }, .. works.Select((w, i) => ($"{i + 1}. {w.Title}", "play", w.Do))]);
+    /// <param name="leave">Goes back to where the games are chosen.</param>
+    public void ShowWorks(Action? stay, Action leave, params (string Title, string About, bool Saved, Action Do)[] works)
+    {
+        Page("Banked Fires",
+            "Steam, coal, and people who pay for the power that arrives." + (stay == null ? "" : " What you have not saved is lost when you begin.") + "\n\n" + string.Join("\n\n", works.Select((w, i) => $"{Strong(C.Accent, $"{i + 1}. {w.Title}")}\n{w.About}{(w.Saved ? "\n" + Ui.Tint(C.Good, "There is a save to go on from.") : "")}")),
+            700, [.. stay == null ? [] : new[] { ("Stay here", "undo-2", stay) }, .. works.Select((w, i) => ($"{i + 1}. {w.Title}", "play", w.Do)), .. stay == null ? new[] { ("Other games", "log-out", leave) } : []]);
+        _stepBack = stay ?? leave;
+    }
 
     public void ShowHelp()
     {

@@ -20,7 +20,7 @@ public partial class SteamMain : Node3D
     private static readonly (string Level, string Title, string About)[] Works =
     [
         ("steam-yard", "The yard", "An old boiler, one engine, and neighbours who buy its power one after the other. Begin here: it shows what there is to know."),
-        ("steam-mill", "Monday morning", "The engine house of a cotton mill, three floors high and narrow. The mill pays for even speed, and you decide on which floor the big machines stand. Just built, and still rough."),
+        ("steam-mill", "Monday morning", "The engine house of a cotton mill, three floors high and narrow. The mill pays for even speed, and you decide on which floor the big machines stand. It takes six days: the yard is the better beginning."),
     ];
     private string _slot = "";
     private string MorningPath => _savePath.Replace(".save", "-morning.save");
@@ -79,7 +79,7 @@ public partial class SteamMain : Node3D
         AddChild(_layer);
         var above = new CanvasLayer { Layer = 2 };
         AddChild(above);
-        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = () => Load(_savePath), HasSave = () => SaveFile.Exists(_savePath), Help = () => _hud.ShowHelp(), Restart = () => ChooseWorks(back: true), RestartAsks = true });
+        above.AddChild(_pause = new GameMenu { Save = QuickSave, Load = () => Load(_savePath), HasSave = () => SaveFile.Exists(_savePath), Help = () => _hud.ShowHelp(), Restart = () => ChooseWorks(back: true), RestartAsks = true, RestartText = "Start again, or the other level" });
         ReadArguments();
         _journal = new SteamJournal(_journalPath);
         if (_scripted || _levelGiven) BeginAnew(intro: !_scripted);
@@ -96,7 +96,7 @@ public partial class SteamMain : Node3D
     {
         _hud.CloseSheet();
         if (_pageShown) ShowEndOfDay();
-    } : null, Works.Select(w => (w.Title, w.About, SaveFile.Exists(PathsOf(w.Level).Save), (Action)(() => Enter(w.Level)))).ToArray());
+    } : null, () => GetTree().ChangeSceneToFile(StartScreen.Path), Works.Select(w => (w.Title, w.About, SaveFile.Exists(PathsOf(w.Level).Save), (Action)(() => Enter(w.Level)))).ToArray());
 
     private void Enter(string level)
     {
