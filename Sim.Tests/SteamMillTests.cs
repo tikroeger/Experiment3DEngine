@@ -1377,11 +1377,11 @@ public class SteamMillTests
         Assert.Equal("Swap them", card.Act); // for it does both
         Assert.Equal((false, true), (carding.CutOff, weaving.CutOff));
 
-        // Nobody is sent for a floor that shuts in a quarter of an hour, nor for one without yarn when the spinners have gone home.
+        // Nobody is sent for a floor that shuts in a quarter of an hour, nor for one without yarn while the spinners stand, or when they have gone home.
         game.CutOff(carding, true);
         while (game.Clock.TimeOfDay < 18 * 3600 + 3000)
         {
-            if (game.Clock.TimeOfDay > 18 * 3600 - 1200) Assert.DoesNotContain(game.Advise().Title, new[] { "Let them on again: Carding floor", "Let them on again: Spinning floor", "Let them on again: Weaving floor" });
+            if (game.Clock.TimeOfDay > 18 * 3600 - 1200) Assert.False(game.Advise().Title is "Let them on again: Carding floor" or "Let them on again: Spinning floor" or "Let them on again: Weaving floor", $"{game.Clock.TimeText} {game.Advise().Title}");
             game.Step();
         }
         Assert.True(weaving is { Bare: true, Open: true } && !carding.Open && !spinning.Open);

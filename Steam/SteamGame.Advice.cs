@@ -425,9 +425,9 @@ public sealed partial class SteamGame
     /// <summary>Joined now they would soon stand for want of work, for the floor before them stands as well.</summary>
     private bool HasNoWork(Customer c) => LivesOn(c) is { Open: true, Away: false, Idles: true };
     /// <summary>
-    /// Is it worth sending for them today? Not for a quarter of an hour before they shut; and not if they stand without work and whoever could bring them some has gone home.
+    /// Is it worth sending for them today? Not for a quarter of an hour before they shut; and not if they stand without work as long as whoever brings it stands as well, or has gone home.
     /// </summary>
-    private bool HelpsNow(Customer c) => c.Def.Hours.Where(h => h.From <= Clock.TimeOfDay && Clock.TimeOfDay < h.To).All(h => h.To - Clock.TimeOfDay > 1200) && !(c.Bare && LivesOn(c) is { Open: false });
+    private bool HelpsNow(Customer c) => c.Def.Hours.Any(h => h.From <= Clock.TimeOfDay && h.To - Clock.TimeOfDay > 1200) && !(c.Bare && LivesOn(c) is not { Open: true, Idles: false });
     /// <summary>Does this one live on that one, or on somebody who does?</summary>
     private bool LivesOnToo(Customer c, Customer from) => LivesOn(c) is { } o && (o == from || LivesOnToo(o, from));
 
