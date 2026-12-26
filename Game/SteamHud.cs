@@ -499,9 +499,10 @@ public sealed partial class SteamHud : Control
     };
 
     /// <summary>The rows of the shop, what each is good for, and whether it is the one chosen.</summary>
-    private readonly List<(Button Row, string Name, string Words, bool Chosen, SetDef? Set)> _shopWords = new();
+    private readonly List<(Button Row, string Name, Func<string> Words, bool Chosen, SetDef? Set)> _shopWords = new();
     private RichTextLabel _shopAbout = null!;
     private VBoxContainer _placeRows = null!;
+    private readonly List<(Label Label, Func<(string Text, Color Tone)> Price)> _shopPrices = new();
     /// <summary>The set of the shop that the mouse is on, or null.</summary>
     public SetDef? Pointed { get; private set; }
     /// <summary>The machine whose places are listed; "" for none.</summary>
@@ -513,12 +514,18 @@ public sealed partial class SteamHud : Control
     private void Explain()
     {
         Pointed = null;
+        foreach (var (label, price) in _shopPrices)
+        {
+            var (text, tone) = price();
+            if (label.Text != text) label.Text = text;
+            if (label.GetThemeColor("font_color") != tone) label.AddThemeColorOverride("font_color", tone);
+        }
         if (_shopWords.Count == 0) return;
         int at = _shopWords.FindIndex(w => w.Row.IsHovered()); // and not where the mouse is: whoever plays by a script has another one
         Pointed = at < 0 ? null : _shopWords[at].Set;
         if (at < 0) at = Math.Max(0, _shopWords.FindIndex(w => w.Chosen));
         // With its name before it: the words stand under the last row, and may be about the first.
-        string words = $"{Strong(C.Text, _shopWords[at].Name)}  {Ui.Tint(C.Dim, _shopWords[at].Words)}";
+        string words = $"{Strong(C.Text, _shopWords[at].Name)}  {Ui.Tint(C.Dim, _shopWords[at].Words())}";
         if (_shopAbout.Text == words) return;
         _shopAbout.Text = words;
         _shop.ResetSize();
@@ -532,12 +539,11 @@ public sealed partial class SteamHud : Control
     {
         var sets = _game.Shop.ToList();
         var things = _game.Things.Values.Where(t => _game.IsUnlocked(t.Name)).ToList();
-        long free = _game.Purse.Free;
         // Whose places are shown on the ground, or by "Show the places" on the card, is open here as well.
         if (chosen != null && chosen.Name != _lastChosen) _openKind = KindOf(chosen);
         _lastChosen = chosen?.Name ?? "";
-        string key = Pieces ? $"p{inHand}|{string.Join(",", things.Select(t => $"{t.Name}{free >= t.Cost}"))}"
-            : $"s{chosen?.Name}|{_openKind}|{string.Join(",", sets.Select(s => $"{s.Name}{_game.CostOf(s)}{Math.Max(0, Math.Ceiling(_game.CostOf(s) - _game.Purse.Crowns))}{_game.IsBegun(s)}{_game.BringsDebt(s)}{_game.DueTonight / 100}"))}";
+        // The rows stay for as long as they are the same: with the purse only their prices change, and a row made anew would not know that the mouse is on it.
+        string key = Pieces ? $"p{inHand}|{string.Join(",", things.Select(t => t.Name))}" : $"s{chosen?.Name}|{_openKind}|{string.Join(",", sets.Select(s => s.Name))}|";
         bool hand = !Pieces && _game.CanHireAnother;
         key += hand;
         _shop.Visible = Pieces || sets.Count > 0 || hand;
@@ -549,14 +555,15 @@ public sealed partial class SteamHud : Control
         _shopKey = key;
         Emptied(_shopRows);
         _shopWords.Clear();
+        _shopPrices.Clear();
         _shopRows.AddChild(Head(Pieces ? "SINGLE PIECES, IN CROWNS" : "WHAT TO BUY, IN CROWNS"));
         if (Pieces)
         {
             foreach (var thing in things)
             {
-                var row = Entry(Cap(SteamDefs.Title(thing.Name)), $"{thing.Cost}", free >= thing.Cost ? C.Good : C.Dim, thing.Name == inHand, () => PieceChosen?.Invoke(thing.Name));
+                var row = Entry(Cap(SteamDefs.Title(thing.Name)), () => ($"{thing.Cost}", _game.Purse.Free >= thing.Cost ? C.Good : C.Dim), thing.Name == inHand, () => PieceChosen?.Invoke(thing.Name));
                 _shopRows.AddChild(row);
-                _shopWords.Add((row, Cap(SteamDefs.Title(thing.Name)), Abouts.GetValueOrDefault(thing.Name, ""), thing.Name == inHand, null));
+                _shopWords.Add((row, Cap(SteamDefs.Title(thing.Name)), () => Abouts.GetValueOrDefault(thing.Name, ""), thing.Name == inHand, null));
             }
         }
         else
@@ -568,11 +575,10 @@ public sealed partial class SteamHud : Control
                 bool places = same.Count > 1;
                 if (places && same[0] == set)
                 {
-                    long least = same.Min(_game.CostOf);
-                    var head = Entry(kind, $"{same.Count} places, from {least}", ToneOf(same.MinBy(_game.CostOf)!), _openKind == kind, () => { _openKind = _openKind == kind ? "" : kind; _shopKey = ""; if (chosen != null && KindOf(chosen) == kind) SetChosen?.Invoke(chosen); },
+                    var head = Entry(kind, () => ($"{same.Count} places, from {same.Min(_game.CostOf)}", ToneOf(same.MinBy(_game.CostOf)!)), _openKind == kind, () => { _openKind = _openKind == kind ? "" : kind; _shopKey = ""; if (chosen != null && KindOf(chosen) == kind) SetChosen?.Invoke(chosen); },
                         _openKind == kind ? "chevron-down" : "chevron-right");
                     _shopRows.AddChild(head);
-                    _shopWords.Add((head, kind, _openKind == kind ? "Point at a place to see it in the house. A click only marks it: you pay when you build there." : _game.Kinds(same), _openKind == kind && chosen == null, null));
+                    _shopWords.Add((head, kind, () => _openKind == kind ? "Point at a place to see it in the house. A click only marks it: you pay when you build there." : _game.Kinds(same), _openKind == kind && chosen == null, null));
                 }
                 if (places && _openKind != kind) continue;
                 if (places && same[0] == set)
@@ -584,27 +590,28 @@ public sealed partial class SteamHud : Control
                     group.AddChild(_placeRows = Column(6));
                     _shopRows.AddChild(group);
                 }
-                long cost = _game.CostOf(set);
-                var row = Entry(places ? Cap(set.Title[(kind.Length + 2)..]) : set.Title, free >= cost ? $"{cost}" : $"{cost} ({cost - Math.Max(0, Math.Floor(_game.Purse.Crowns)):0} short)", ToneOf(set), set == chosen, () => SetChosen?.Invoke(set));
+                var row = Entry(places ? Cap(set.Title[(kind.Length + 2)..]) : set.Title, () => (PriceOf(set), ToneOf(set)), set == chosen, () => SetChosen?.Invoke(set));
                 if (places) _placeRows.AddChild(row);
                 else
                 {
                     row.TooltipText = "A click marks its place. You pay when you build there.";
                     _shopRows.AddChild(row);
                 }
-                _shopWords.Add((row, set.Title, set == chosen ? Ui.Tint(C.Accent, "Its place glows: click it there.") : _game.AboutOf(set), set == chosen, set));
+                _shopWords.Add((row, set.Title, () => set == chosen ? Ui.Tint(C.Accent, "Its place glows: click it there.") : _game.AboutOf(set), set == chosen, set));
             }
         if (hand)
         {
-            var row = Entry($"Take on {SteamGame.Helper}", $"{_game.Level.Wage} a day", C.Good, false, () => HandAsked?.Invoke());
+            var row = Entry($"Take on {SteamGame.Helper}", () => ($"{_game.Level.Wage} a day", C.Good), false, () => HandAsked?.Invoke());
             _shopRows.AddChild(row);
-            _shopWords.Add((row, SteamGame.Helper, _game.Level.Helper, false, null));
+            _shopWords.Add((row, SteamGame.Helper, () => _game.Level.Helper, false, null));
         }
         _shopRows.AddChild(_shopAbout = Ui.RichText(Inner, Ui.Small));
         Explain();
 
         // Green for what one can pay, orange for what one pays with the money that is owed tonight.
-        Color ToneOf(SetDef set) => _game.BringsDebt(set) ? C.Warn : free >= _game.CostOf(set) ? C.Good : C.Dim;
+        Color ToneOf(SetDef set) => _game.BringsDebt(set) ? C.Warn : _game.Purse.Free >= _game.CostOf(set) ? C.Good : C.Dim;
+
+        string PriceOf(SetDef set) => _game.CostOf(set) is var cost && _game.Purse.Free >= cost ? $"{cost}" : $"{cost} ({cost - Math.Max(0, Math.Floor(_game.Purse.Crowns)):0} short)";
 
         static Label Head(string text)
         {
@@ -612,13 +619,14 @@ public sealed partial class SteamHud : Control
             head.Text = text;
             return head;
         }
-        static Button Entry(string text, string price, Color tone, bool on, Action click, string? icon = null)
+        Button Entry(string text, Func<(string Text, Color Tone)> price, bool on, Action click, string? icon = null)
         {
             var button = LowButton(text, click, icon, Ui.Body);
             (button.ToggleMode, button.Alignment) = (true, HorizontalAlignment.Left);
             button.SetPressedNoSignal(on);
-            var label = Line(Ui.Body, tone, bold: true);
-            (label.Text, label.HorizontalAlignment, label.VerticalAlignment) = (price, HorizontalAlignment.Right, VerticalAlignment.Center);
+            var label = Line(Ui.Body, C.Good, bold: true);
+            _shopPrices.Add((label, price));
+            (label.HorizontalAlignment, label.VerticalAlignment) = (HorizontalAlignment.Right, VerticalAlignment.Center);
             label.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
             label.OffsetRight = -10;
             button.AddChild(label);
