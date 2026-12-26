@@ -499,8 +499,9 @@ public sealed partial class SteamHud : Control
     };
 
     /// <summary>The rows of the shop, what each is good for, and whether it is the one chosen.</summary>
-    private readonly List<(Control Row, string Name, string Words, bool Chosen, SetDef? Set)> _shopWords = new();
+    private readonly List<(Button Row, string Name, string Words, bool Chosen, SetDef? Set)> _shopWords = new();
     private RichTextLabel _shopAbout = null!;
+    private VBoxContainer _placeRows = null!;
     /// <summary>The set of the shop that the mouse is on, or null.</summary>
     public SetDef? Pointed { get; private set; }
     /// <summary>The machine whose places are listed; "" for none.</summary>
@@ -513,9 +514,8 @@ public sealed partial class SteamHud : Control
     {
         Pointed = null;
         if (_shopWords.Count == 0) return;
-        var mouse = GetGlobalMousePosition();
-        int at = _shopWords.FindIndex(w => w.Row.GetGlobalRect().HasPoint(mouse));
-        Pointed = at < 0 || !_shop.IsVisibleInTree() ? null : _shopWords[at].Set;
+        int at = _shopWords.FindIndex(w => w.Row.IsHovered()); // and not where the mouse is: whoever plays by a script has another one
+        Pointed = at < 0 ? null : _shopWords[at].Set;
         if (at < 0) at = Math.Max(0, _shopWords.FindIndex(w => w.Chosen));
         // With its name before it: the words stand under the last row, and may be about the first.
         string words = $"{Strong(C.Text, _shopWords[at].Name)}  {Ui.Tint(C.Dim, _shopWords[at].Words)}";
@@ -575,17 +575,23 @@ public sealed partial class SteamHud : Control
                     _shopWords.Add((head, kind, _openKind == kind ? "Point at a place to see it in the house. A click only marks it: you pay when you build there." : _game.Kinds(same), _openKind == kind && chosen == null, null));
                 }
                 if (places && _openKind != kind) continue;
-                long cost = _game.CostOf(set);
-                var row = Entry(places ? Cap(set.Title[(kind.Length + 2)..]) : set.Title, free >= cost ? $"{cost}" : $"{Math.Max(0, Math.Floor(_game.Purse.Crowns)):0} of {cost}", ToneOf(set), set == chosen, () => SetChosen?.Invoke(set));
-                row.TooltipText = "A click marks its place. You pay when you build there.";
-                if (places)
+                if (places && same[0] == set)
                 {
-                    var inset = new MarginContainer();
-                    inset.AddThemeConstantOverride("margin_left", 22);
-                    inset.AddChild(row);
-                    _shopRows.AddChild(inset);
+                    // A line at their left holds the places together, or the next machine would pass for one of them.
+                    var group = new PanelContainer();
+                    var line = new StyleBoxFlat { DrawCenter = false, BorderColor = C.Accent, BorderWidthLeft = 2, ContentMarginLeft = 14, ExpandMarginLeft = -8 };
+                    group.AddThemeStyleboxOverride("panel", line);
+                    group.AddChild(_placeRows = Column(6));
+                    _shopRows.AddChild(group);
                 }
-                else _shopRows.AddChild(row);
+                long cost = _game.CostOf(set);
+                var row = Entry(places ? Cap(set.Title[(kind.Length + 2)..]) : set.Title, free >= cost ? $"{cost}" : $"{cost} ({cost - Math.Max(0, Math.Floor(_game.Purse.Crowns)):0} short)", ToneOf(set), set == chosen, () => SetChosen?.Invoke(set));
+                if (places) _placeRows.AddChild(row);
+                else
+                {
+                    row.TooltipText = "A click marks its place. You pay when you build there.";
+                    _shopRows.AddChild(row);
+                }
                 _shopWords.Add((row, set.Title, set == chosen ? Ui.Tint(C.Accent, "Its place glows: click it there.") : _game.AboutOf(set), set == chosen, set));
             }
         if (hand)
