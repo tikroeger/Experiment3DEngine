@@ -22,6 +22,9 @@ public static class SteamDefs
     public const int HeaterGives = 10;
     private const string Exhaust = "exhaust";
 
+    /// <summary>The bearing that runs dry is the outer one, beyond the wheel at the far end: it is oiled from before or behind that, not from among the pipes at the other end.</summary>
+    private static WorkPlace[] AtTheWheel(int end) => [new(LargeMachines.Bearing, new(end, 0, 0)) { From = [new(end, 0, -1), new(end, 0, 1)] }];
+
     public static EntityDefTable Entities()
     {
         var defs = EntityDefTable.CreateDefault();
@@ -29,8 +32,8 @@ public static class SteamDefs
         defs.Add(new EntityDef("coal") { Carriable = true, Weight = 1, Stack = 20, Bulk = "coal", BulkUnits = Scuttle, Verbs = take });
         defs.Add(new EntityDef("ash") { Carriable = true, Weight = 1, Stack = 20, Bulk = "ash", BulkUnits = Scuttle, Verbs = take });
         defs.Add(new EntityDef("box") { BlocksMovement = true, Verbs = box });
-        defs.Add(new EntityDef(SmallEngine) { Size = new(2, 1, 1), BlocksMovement = true, Verbs = new VerbDef[] { new(PlantHands.OpenMore, 1, 1), new(PlantHands.OpenLess, 1, 1) } });
-        defs.Add(new EntityDef(NewEngine) { Size = new(3, 2, 1), BlocksMovement = true, Verbs = new VerbDef[] { new(PlantHands.OpenMore, 1, 1), new(PlantHands.OpenLess, 1, 1) } });
+        defs.Add(new EntityDef(SmallEngine) { Size = new(2, 1, 1), WorkPlaces = AtTheWheel(1), BlocksMovement = true, Verbs = new VerbDef[] { new(PlantHands.OpenMore, 1, 1), new(PlantHands.OpenLess, 1, 1) } });
+        defs.Add(new EntityDef(NewEngine) { Size = new(3, 2, 1), WorkPlaces = AtTheWheel(2), BlocksMovement = true, Verbs = new VerbDef[] { new(PlantHands.OpenMore, 1, 1), new(PlantHands.OpenLess, 1, 1) } });
         defs.Add(new EntityDef(CoalStore) { Size = new(5, 2, 2), BlocksMovement = true });
         defs.Add(new EntityDef(TownMain) { BlocksMovement = true });
         defs.Add(new EntityDef(SteamPump) { Verbs = new VerbDef[] { new(PlantHands.OpenMore, 1, 1), new(PlantHands.OpenLess, 1, 1) } });
