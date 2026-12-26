@@ -281,7 +281,7 @@ public sealed partial class SteamHud : Control
     {
         private const float Tall = 56, Low = 34;
         /// <summary>From four cards on the column reaches far down: whoever has nothing to say but how the day goes says it in one line.</summary>
-        private bool IsLow => Customer.Signed && !Asks && Hud._cards.Count(v => v.Visible) > 3 && !(Hud._game.ThreadsStrain && Customer.Spins && Customer.Open);
+        private bool IsLow => Customer.Signed && !Asks && Hud._cards.Count(v => v.Visible) > 3;
         public required SteamHud Hud;
         public required Customer Customer;
         private Button _sign = null!, _yes = null!, _no = null!;
@@ -291,7 +291,7 @@ public sealed partial class SteamHud : Control
         {
             CustomMinimumSize = new(Wide, Tall);
             MouseDefaultCursorShape = CursorShape.PointingHand;
-            TooltipText = "Click to go there.";
+            TooltipText = $"They want {Customer.Def.Wants} units of power, and pay up to {Customer.CrownsAnHour:0.0} crowns an hour. Click to go there.";
             MouseEntered += () => _hover = true;
             MouseExited += () => _hover = false;
             AddChild(_sign = LowButton("Sign", () => Hud.SignAsked?.Invoke(Customer), size: Ui.Body));
@@ -317,11 +317,7 @@ public sealed partial class SteamHud : Control
             // Of those one does not know yet, one card is enough.
             Visible = Known(Customer) || Hud._game.Customers.First(c => !Known(c)) == Customer;
             float tall = IsLow ? Low : Tall;
-            if (CustomMinimumSize.Y != tall)
-            {
-                CustomMinimumSize = new(Wide, tall);
-                TooltipText = IsLow ? $"They pay up to {Customer.CrownsAnHour:0.0} crowns an hour. Click to go there." : "Click to go there.";
-            }
+            if (CustomMinimumSize.Y != tall) CustomMinimumSize = new(Wide, tall);
             QueueRedraw();
         }
 
@@ -354,10 +350,11 @@ public sealed partial class SteamHud : Control
             };
             if (IsLow)
             {
-                bool calm = state != RushState.On && (c.Service == Service.Well || now == "closed for today") && Hud._game.ComingUp(c) == null;
-                string brief = waits ? "waits" : state == RushState.On ? $"rush: gets {c.Share / 10} %" : Hud._game.ComingUp(c) is var (_, need) ? $"needs {need} turns" : c.Service == Service.Badly ? $"only {c.Share / 10} %" : now;
+                bool strains = now.StartsWith("threads break", StringComparison.Ordinal); // in the same line: a card that grew now would slide away from under the mouse
+                bool calm = !strains && state != RushState.On && (c.Service == Service.Well || now == "closed for today") && Hud._game.ComingUp(c) == null;
+                string brief = strains ? $"breaks in {Math.Max(1, c.HoldsFor)} s" : waits ? "waits" : state == RushState.On ? $"rush: gets {c.Share / 10} %" : Hud._game.ComingUp(c) is var (_, need) ? $"needs {need} turns" : c.Service == Service.Badly ? $"only {c.Share / 10} %" : now;
                 if (calm && today >= 0) Ui.WriteRight(this, new(Wide - 12, 23), c.Late ? "from tomorrow" : $"today {today} %", Ui.Small, c.Late ? C.Dim : today >= 95 ? C.Good : C.Warn);
-                else Ui.WriteRight(this, new(Wide - 12, 23), brief, Ui.Small, color);
+                else Ui.WriteRight(this, new(Wide - 12, 23), brief, Ui.Small, strains ? C.Bad : color);
                 return;
             }
             Ui.Write(this, new(16, 46), now, Ui.Small, now.StartsWith("threads break", StringComparison.Ordinal) ? C.Bad : color);
@@ -587,10 +584,11 @@ public sealed partial class SteamHud : Control
             Ui.Write(this, new(146, 98), "In the fire", Ui.Small, C.Dim);
             Ui.Write(this, new(146, 119), coal == 0 ? "no coal" : coal == 1 ? "1 bucket" : $"{coal} buckets", Ui.Body, coal == 0 ? C.Bad : coal < 2 ? C.Warn : C.Text, bold: true);
             Ui.Write(this, new(248, 98), "In the box", Ui.Small, C.Dim);
-            Ui.Write(this, new(248, 119), $"{left}", Ui.Body, left < 10 ? C.Bad : C.Text, bold: true);
+            Ui.Write(this, new(248, 119), left == 1 ? "1 bucket" : $"{left} buckets", Ui.Body, left < 10 ? C.Bad : C.Text, bold: true);
 
             Ui.Write(this, new(248, 30), "Water", Ui.Small, C.Dim);
             Ui.Write(this, new(248, 56), $"{_level / 10:0} %", Ui.Large, _level < 250 ? C.Bad : _level < 400 ? C.Warn : C.Good, bold: true);
+            Ui.Write(this, new(248, 74), _level < 250 ? "under the line" : "red line: 25 %", Ui.Small, _level < 250 ? C.Bad : C.Dim);
             var glass = new Rect2(346, 14, 26, 104);
             DrawRect(glass.Grow(4), C.Accent.Darkened(0.45f));
             DrawRect(glass, new Color(0.10f, 0.09f, 0.09f));
@@ -701,6 +699,8 @@ public sealed partial class SteamHud : Control
             + $"{Strong(C.Accent, "At noon")} most of them shut and want nothing. The fire does not know that.\n"
             + $"{Strong(C.Accent, "The pump")} runs on steam of the boiler. Without pressure only the filling cock brings water.\n"
             + $"{Strong(C.Accent, "Pay")} is by amount, from half of what they want on. A good day is 95 %.\n"
+            + $"{Strong(C.Accent, "Due tonight")} are the rent, the wages, and the coal burnt so far: so it grows through the day.\n"
+            + $"{Strong(C.Accent, "Power")} is counted in units. Rest the mouse on a customer's card to see how many they want.\n"
             + $"{Strong(C.Accent, "Listen.")} A machine sounds wrong before it looks wrong. Click it to put your ear to it.\n"
             + $"{Strong(C.Accent, "Speed")} goes back to normal by itself when somebody asks for you or something is wrong.",
             860, ("Go on", "play", CloseSheet));
