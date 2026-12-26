@@ -534,6 +534,7 @@ public partial class SteamMain : Node3D
                 if (SignOf(c) is { Text.Length: > 0 } sign) _machineTags.Add(sign);
             _machineTags.RemoveAll(t => UnderPanel(t));
         }
+        _cursor.SpokenOf = SpokenOf();
         _tags.Tags.Clear();
         if ((_pointed3 -= delta) > 0 && _advice.Where is { } at) _tags.Tags.Add(new(new Vector3(at.X + 0.5f, at.Y + 1.5f, at.Z + 0.5f), "here", Ui.Colours.Accent, 2));
         if (_marks.Shown is { } set && _marks.Top is { } top && _game.NextOf(set) is { } piece)
@@ -552,6 +553,13 @@ public partial class SteamMain : Node3D
         _tags.Tags.AddRange(_cursor.Tags);
         _tags.Tags.AddRange(_machineTags);
         RunAutomation();
+    }
+
+    /// <summary>The machine that the card asks the player to do something with: for ten seconds after the card has changed, while it is shown, and as long as something breaks otherwise.</summary>
+    private int? SpokenOf()
+    {
+        if (_advice.Where is not { } at || Covered || !(_pointed3 > 0 || _advice.Urgent || _advice.Do != null && Time.GetTicksMsec() - _advisedAt < 10_000)) return null;
+        return _game.World.Entities.At(at).FirstOrDefault(e => _sim.Machines.Of(e) != null)?.Id;
     }
 
     /// <summary>Would a panel cover the middle of these words? The words of <see cref="TagLayer"/> stand a line above their place.</summary>
