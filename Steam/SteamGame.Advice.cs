@@ -419,6 +419,11 @@ public sealed partial class SteamGame
     /// <summary>What promises that begin within the hour will want on top of now.</summary>
     private int SoonMore => _wishes.Where(w => w.State == RushState.Agreed && Clock.TimeOfDay > w.Def.BeginsAt - 3600).Sum(w => w.Def.Extra);
 
+    /// <summary>Joined now they would soon stand for want of work, for the floor before them stands as well.</summary>
+    private bool HasNoWork(Customer c) => LivesOn(c) is { Open: true, Away: false, Idles: true };
+    /// <summary>Does this one live on that one, or on somebody who does?</summary>
+    private bool LivesOnToo(Customer c, Customer from) => LivesOn(c) is { } o && (o == from || LivesOnToo(o, from));
+
     private Advice? LetOnAgain()
     {
         // By hand one may cut off whoever has a promise as well, or forget them. It is said twenty minutes ahead: whoever looks only now and then would otherwise lose the first of the hour.
@@ -428,12 +433,17 @@ public sealed partial class SteamGame
         if (!_customers.Any(c => c.Open && !c.Away) && _customers.Where(c => c.Signed && !c.Away && c.CutOff && c.Def.Hours.Any(h => h.From > Clock.TimeOfDay)).MinBy(c => (!CanBeGood(c), WantsNow(c))) is { } noon
             && _customers.Where(c => c.Signed && !c.Away && (!c.CutOff || c == noon) && c.Def.Hours.Any(h => h.From > Clock.TimeOfDay)).Sum(WantsNow) <= Makes)
             return new($"Let them on again: {noon.Def.Title}", "It is noon and nobody pulls at the shaft. Joined now, they begin with the others.", noon.Def.Cell, () => { CutOff(noon, false); return Reason.None; }, Act: "Let them on", Holds: () => noon.CutOff);
-        int wants = _customers.Where(c => c.Signed && c.Open && !c.Away && !c.CutOff).Sum(WantsNow);
+        // Whoever stands for want of work takes nothing. But with a promise still to come today the works keep what that leaves: letting in others for it broke more promises than it helped.
+        bool free = _wishes.All(w => w.State is not (RushState.Agreed or RushState.On));
+        int wants = _customers.Where(c => c.Signed && c.Open && !c.Away && !c.CutOff && !(free && c.Bare)).Sum(WantsNow);
         // Nor just before a promise for which they would have to go again.
         int soon = SoonMore;
-        if (_customers.Where(c => (soon == 0 || wants + soon + WantsNow(c) <= Makes) && ShaftTurns >= WellUp(c) && c.Signed && c.Open && !c.Away && c.CutOff && wants + WantsNow(c) <= MakesNow).MinBy(c => (!CanBeGood(c), WantsNow(c))) is { } back)
-            return new($"Let them on again: {back.Def.Title}", $"The shaft makes {ShaftTurns} turns and has speed to spare. One after the other, and no more than it bears.", back.Def.Cell, () => { CutOff(back, false); return Reason.None; }, Act: "Let them on", Holds: () => back.CutOff);
-        return null;
+        if (_customers.Where(c => (soon == 0 || wants + soon + WantsNow(c) <= Makes) && ShaftTurns >= WellUp(c) && c.Signed && c.Open && !c.Away && c.CutOff && wants + WantsNow(c) <= MakesNow).MinBy(c => (HasNoWork(c), !CanBeGood(c), WantsNow(c))) is not { } back) return null;
+        // With work again they would pull as well: if that is too much they wait until there is power for them too.
+        var waits = _customers.Where(c => free && c.Bare && !c.CutOff && c.Signed && c.Open && !c.Away && LivesOnToo(c, back) && wants + WantsNow(back) + WantsNow(c) > MakesNow).ToList();
+        return new($"Let them on again: {back.Def.Title}", waits.Count == 0 ? $"The shaft makes {ShaftTurns} turns and has speed to spare. One after the other, and no more than it bears."
+            : $"The {waits[0].Def.Title.ToLowerInvariant()} stands for want of {waits[0].Def.Stuff} and takes nothing. Let the {back.Def.Title.ToLowerInvariant()} work in its place; it comes back when there is power for both.", back.Def.Cell,
+            () => { CutOff(back, false); foreach (var c in waits) CutOff(c, true); return Reason.None; }, Act: "Let them on", Holds: () => back.CutOff);
     }
 
     /// <summary>Too little pressure to drive even the pump; and until there is clearly enough again, or the card would change with every breath of the needle.</summary>
