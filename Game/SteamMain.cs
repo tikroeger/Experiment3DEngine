@@ -231,6 +231,7 @@ public partial class SteamMain : Node3D
             _sounds.Ring("ui_warning");
             _rung = Time.GetTicksMsec();
         }
+        if (news.Great) _sounds.Ring("ui_cheer");
         if (news.Bad || news.Calls) SlowDown(news.Text);
     }
 
