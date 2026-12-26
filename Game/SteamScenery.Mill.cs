@@ -18,7 +18,7 @@ public static partial class SteamScenery
 
     /// <summary>The mill of the steam game: terraces of 4 m, with the names that shop and cards use for them.</summary>
     public static readonly Storey[] MillStoreys = { new(1, 16) { Name = "CELLAR", NameAt = 15.06f }, new(5, 10, (10, 11)) { Name = "ENGINE FLOOR", NameAt = 7.94f },
-        new(9, 5, (20, 21)) { Name = "SHAFT FLOOR", NameAt = 18.30f } };
+        new(9, 5, (20, 21)) { Name = "SHAFT FLOOR", NameAt = 18.75f } };
 
     /// <summary>A stair of the map along the foot of a wall, one cell wide: from its lowest to its highest step in X and Y, and the Z of its open side.</summary>
     public readonly record struct Stair(float FromX, float ToX, float FromY, float ToY, float Side)
@@ -188,7 +188,7 @@ public static partial class SteamScenery
             b.Add(ModelKit.Box(Brass, new(wide + 0.08f, 0.70f, 0.03f), 0.008f), new(0, 0, 0.015f));
             b.Add(ModelKit.Box(Stuff.Enamel(new(0.045f, 0.125f, 0.095f), 0.45f), new(wide, 0.62f, 0.04f), 0.008f), new(0, 0, 0.022f));
         }
-        b.Add(ModelKit.Text(b.Paint(new(0.93f, 0.84f, 0.62f), 0.6f), name, 0.44f), new(0, 0, bare ? 0.012f : 0.045f));
+        b.Add(ModelKit.Text(b.Paint(new(0.93f, 0.84f, 0.62f), 0.6f), name, bare ? 0.36f : 0.44f), new(0, 0, bare ? 0.012f : 0.045f));
         return b.Build("NameBoard");
     }
 
