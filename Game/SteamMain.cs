@@ -59,6 +59,12 @@ public partial class SteamMain : Node3D
     private readonly Dictionary<Customer, long> _paid = new();
 
     private int _speed = 1;
+    /// <summary>So many steps in place of one, for hours in which all is well: one of them in some two seconds. Every step is reckoned as at any other pace, and it stops at the first new card with something to do.</summary>
+    private const int UntilNeeded = 16;
+    /// <summary>The cards the player ran on past with it, and when.</summary>
+    private readonly Dictionary<string, (int Day, long Tick)> _passed = new();
+    /// <summary>What is seen and heard goes no faster than this.</summary>
+    private int Shown => Math.Min(_speed, 4);
     /// <summary>When the great order was kept, in real milliseconds; 0 for not yet.</summary>
     private ulong _wonAt;
     private bool _paused, _byPlayer, _pageShown, _hadCoin;
@@ -172,7 +178,7 @@ public partial class SteamMain : Node3D
         if (!IsHouse) _stage.AddChild(SteamGoods.Create(game, SteamScenery.GoodsBeside()));
         _stage.AddChild(SteamScenery.Worn(game));
         float Hour() => game.Clock.TimeOfDay / 3600f;
-        float Pace() => Still || game.Phase != SteamPhase.Day ? 0 : _speed;
+        float Pace() => Still || game.Phase != SteamPhase.Day ? 0 : Shown;
         if (_stage.FindChild("MillWindows", true, false) is MillWindows mill) mill.Paused = () => Pace() == 0;
         _stage.AddChild(_life = IsHouse ? SteamScenery.MillLife(Hour, Pace) : SteamScenery.YardLife(Hour, Pace));
         bool Won() => game.Done || game.OrderIsKept;
@@ -222,6 +228,7 @@ public partial class SteamMain : Node3D
         _paid.Clear();
         _coins.Clear();
         _card.Done();
+        _passed.Clear();
         (_selected, _pageShown, _words, _speed, _paused) = (null, false, 0, 1, false);
         foreach (var agent in _sim.Agents) AddPerson(agent);
     }
@@ -454,6 +461,9 @@ public partial class SteamMain : Node3D
         return "That save is damaged or from another version.";
     }
 
+    /// <summary>Whoever runs on past a card has seen it: a question or something to buy is not held out again that day, any other care for an hour (1800 steps). What is urgent always stops.</summary>
+    private bool IsPassed(Advice next) => !next.Urgent && (next.Title == _advice.Title || _passed.TryGetValue(next.Title, out var at) && at.Day == _game.Day && (next.Or != null || next.Buys != null || _sim.Tick - at.Tick < 1800));
+
     // ---- per frame ----
 
     public override void _PhysicsProcess(double delta)
@@ -464,12 +474,19 @@ public partial class SteamMain : Node3D
             _bot?.Act(_game);
             _game.Step();
         }
+        // Looked at here and not with the words of the screen: between two of those, minutes would go by.
+        if (_speed == UntilNeeded && _game.Advise(_marks.Shown) is { Wants: true } next && !IsPassed(next))
+        {
+            SlowDown(next.Title);
+            _card.Done();
+            _words = 0;
+        }
     }
 
     public override void _Process(double delta)
     {
         bool still = Still || _game.Phase != SteamPhase.Day;
-        float pace = still ? 0 : _speed;
+        float pace = still ? 0 : Shown;
         const int every = Simulation.MaterialInterval;
         float between = Mathf.Min(1, (_sim.Tick % every + (still ? 0 : _speed * (float)Engine.GetPhysicsInterpolationFraction())) / every);
         (_pipes.Pace, _machines.Pace, _belts.Pace, _blasts.Pace) = (pace, pace, pace, pace);
@@ -482,7 +499,7 @@ public partial class SteamMain : Node3D
             if (_people.All(v => v.Agent != agent)) AddPerson(agent);
         if (_game.Phase != SteamPhase.Day && !_pageShown) ShowEndOfDay();
 
-        (_sounds.Hall.Paused, _sounds.Hall.Fast) = (still, _speed);
+        (_sounds.Hall.Paused, _sounds.Hall.Fast) = (still, Shown);
         _voices.Step(delta * pace);
         _floors.Step(still ? 0 : delta);
         // Whoever clicks a machine puts an ear to it.
