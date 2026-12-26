@@ -631,6 +631,29 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.True(game.IsBuilt(game.Set("engine")));
         Assert.True(game.Of(SteamDefs.NewEngine).Single().Node!.TotalCycles > 0);
         Assert.DoesNotContain(game.Shop, s => s.Name == "engine");
+
+        // Taken down, only the engine itself is missing: its pipe and its shaft still lie there.
+        Assert.True(game.Sim.Building.TakeDown([game.Sim.Building.ThingOf(game.Of(SteamDefs.NewEngine).Single().Entity!)!]).Ok);
+        game.Step();
+        Assert.Equal(game.Things[SteamDefs.NewEngine].Cost, game.CostOf(game.Set("engine")));
+    }
+
+    /// <summary>Whoever was cut off and has been promised something is let on again before the hour begins, also by somebody who looks at the card only every twelve seconds.</summary>
+    [Fact]
+    public void WhoeverHasAPromiseIsLetOnBeforeItBegins()
+    {
+        var game = new SteamGame();
+        var bot = new AdviceBot(12);
+        var begun = new HashSet<Wish>();
+        while (game.Day < 3)
+        {
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            bot.Act(game);
+            game.Step();
+            foreach (var on in game.Wishes.Where(w => w.State == RushState.On && begun.Add(w)))
+                Assert.False(game.Customer(on.Def.Customer).CutOff, $"{on.Def.Customer} on day {game.Day} at {game.Clock.TimeText}");
+        }
+        Assert.True(begun.Count >= 4);
     }
 
     /// <summary>On the first morning the clock stands until the shaft turns. Whoever waits and looks around is told the same thing all the time: open the valve.</summary>
