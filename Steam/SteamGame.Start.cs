@@ -79,7 +79,7 @@ public sealed partial class SteamGame
         if (cold == 0)
             return asked > Crack ? null : new("The tall engine is warm", $"The water is out. Now open the throttle all the way: from then on the works make {WithIt} units.", tall.Cell, () => SetOpening(tall, 1000), Act: "Open it all the way", Holds: () => IsUnproved(tall) && OpeningAsked(tall) <= Crack);
         if (asked > Crack)
-            return new("Too far: the tall engine is cold", "Opened all the way now, water strikes in its cylinder, and that hurts the bearing. Back to a crack until it is warm.", tall.Cell, () => SetOpening(tall, Crack), Urgent: true, Act: "Back to a crack", Holds: () => ColdFor(tall) > 0 && OpeningAsked(tall) > Crack);
+            return new("Too far: the tall engine is cold", "Somebody is on the way to open it all the way. Cold as it is, water would strike in its cylinder and hurt the bearing. There is still time: only a crack, until it is warm.", tall.Cell, () => SetOpening(tall, Crack), Urgent: true, Act: "Back to a crack", Holds: () => ColdFor(tall) > 0 && OpeningAsked(tall) > Crack);
         if (asked > 0)
             return new("The tall engine warms up", $"About {Math.Max(5, (cold * ClockRate / 60 + 4) / 5 * 5)} minutes more, then the water is out of its cylinder. Leave the throttle as it is until then.", tall.Cell);
         // Not in the middle of a promise, nor with hardly any steam. Whoever wants to can do it all the same, at the engine.

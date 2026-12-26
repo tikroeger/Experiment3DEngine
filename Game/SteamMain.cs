@@ -555,7 +555,7 @@ public partial class SteamMain : Node3D
             _hud.Advise(advice);
             _sounds.Hall.Warnings(_warnings);
             // A fault one knows is not written down either until it is spoken of: the ear comes first.
-            _hud.Hear(_warnings.Where(w => IsPlain(w) && !_game.IsHushed(w.Condition)).OrderByDescending(w => w.Strength * w.Gain).Select(CaptionOf).Distinct().Take(2).ToList());
+            _hud.Hear(_warnings.Where(w => IsPlain(w) && !_game.IsHushed(w.Condition)).OrderByDescending(w => w.Strength * w.Gain).Select(CaptionOf).Prepend(_blowAt > 0 && Time.GetTicksMsec() < _blowAt + 4000 ? "heavy thuds (water)" : "").Where(c => c != "").Distinct().Take(2).ToList());
             _hud.Status();
             _hud.Shop(_marks.Shown, _cursor.Tool == BuildTool.Build ? _cursor.Def!.Name : "");
             _marks.Glimpse = _cursor.Tool == BuildTool.None ? _hud.Pointed : null;

@@ -211,7 +211,7 @@ public sealed partial class SteamGame
 
         // A promise made in the morning and a shaft that has sagged since: said while there is still time to bring it up. After all that has a cure of its own, for a dry bearing or a narrow damper may be the reason.
         if (_wishes.FirstOrDefault(w => w.State == RushState.Agreed && Clock.TimeOfDay > w.Def.BeginsAt - 2700) is { } soon && open && ShaftTurns < WellUp(Customer(soon.Def.Customer)))
-            return new($"Not fast enough for {soon.Def.From}", $"You have promised the {Customer(soon.Def.Customer).Def.Title.ToLowerInvariant()} more from {soon.Def.From} on, and the shaft makes only {ShaftTurns} turns. It should have {WellUp(Customer(soon.Def.Customer))} by then: less load until it has, or more steam.", Customer(soon.Def.Customer).Def.Cell, Choose: true);
+            return new($"Not fast enough for {soon.Def.From}", $"You have promised the {Customer(soon.Def.Customer).Def.Title.ToLowerInvariant()} more from {soon.Def.From} on, and the shaft makes only {ShaftTurns} turns. It should have {WellUp(Customer(soon.Def.Customer))} by then: less load until it has, or more steam.{TallIsCold}", Customer(soon.Def.Customer).Def.Cell, Choose: true);
 
         // Before anything that can be bought or signed: a promise that runs does not wait until a piece is built.
         if (WakeIt(fires) is { } wake) return wake;
