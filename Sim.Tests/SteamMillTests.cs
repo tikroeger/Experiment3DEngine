@@ -1072,21 +1072,24 @@ public class SteamMillTests
     [Fact]
     public void WhatIsBoughtWithTonightsMoneyIsCalledThat()
     {
-        var game = new SteamGame("steam-mill");
-        var bot = new AdviceBot();
         int seen = 0;
-        for (int i = 0; i < 60 * 60 * 12 && game.Day < 3; i++)
+        foreach (int every in new[] { 4, 8, 12, 16 })
         {
-            if (game.Phase == SteamPhase.Day && game.Advise() is { Title: "What to buy first?" } card)
-                foreach (var set in game.Shop.Where(game.BringsDebt))
-                {
-                    seen++;
-                    Assert.True(game.CostOf(set) <= game.Purse.Free && 100L * game.CostOf(set) > game.Purse.Cents - game.DueTonight);
-                    Assert.Contains("in debt", game.AboutOf(set));
-                    Assert.True(card.How.Contains("orange") || card.How.Contains(set.Title.Split(": ")[0].ToLowerInvariant()), card.How); // or another place for the same is named
-                }
-            bot.Act(game);
-            game.Step();
+            var game = new SteamGame("steam-mill");
+            var bot = new AdviceBot(every);
+            for (int i = 0; i < 60 * 60 * 12 && game.Day < 3; i++)
+            {
+                if (game.Phase == SteamPhase.Day && game.Advise() is { Title: "What to buy first?" } card)
+                    foreach (var set in game.Shop.Where(game.BringsDebt))
+                    {
+                        seen++;
+                        Assert.True(game.CostOf(set) <= game.Purse.Free && 100L * game.CostOf(set) > game.Purse.Cents - game.DueTonight);
+                        Assert.Contains("in debt", game.AboutOf(set));
+                        Assert.True(card.How.Contains("orange") || card.How.Contains(set.Title.Split(": ")[0].ToLowerInvariant()), card.How); // or another place for the same is named
+                    }
+                bot.Act(game);
+                game.Step();
+            }
         }
         Assert.True(seen > 0);
     }

@@ -143,11 +143,12 @@ public sealed partial class SteamGame
         // A needle that hangs while a boiler full of steam stands behind a shut valve: no waiting, no coal and no damper helps as much as that valve.
         if (started && pressure < GoodNeedle && UpperPressure > pressure + 20 && OpenUpper(true) is { } joins) return joins with { Urgent = true };
         bool near = RushIsNear;
+        var fresh = near ? null : _wishes.FirstOrDefault(w => w.State == RushState.Asked && Clock.TimeOfDay < w.Def.AsksAt + 2400);
         if (hungry != null && pressure <= 400) return Coal(); // and not "shut the damper" for a needle that falls by itself in a moment
         foreach (var fire in fires)
             if (pressure > 400 && OpeningAsked(fire) > 100 && Sim.Machines.Of(fire) is { Node: not null } m && HolderOf(m) == null)
                 return new("Too much steam", "The safety valve blows, and that is coal thrown away. Shut the damper of the firebox.", fire.Cell, () => SetOpening(fire, 100));
-            else if (IsHigh() && started && !near && // the first steam has only just been let into a cold pipe: that needle falls by itself
+            else if (IsHigh() && started && !near && fresh == null && // it can wait for a yes or a no: from 4 bar on it is another card; the first steam has only just been let into a cold pipe: that needle falls by itself
                 OpeningAsked(fire) > 500 && Sim.Machines.Of(fire) is { Node: not null } wide && HolderOf(wide) == null)
                 return new("The needle is high", "The fire makes more than they take just now. Shut the damper to a half, before the valve blows.", fire.Cell, () => SetOpening(fire, 500));
 
@@ -159,7 +160,7 @@ public sealed partial class SteamGame
         // And before anything that is only care: the question the level is won with.
         if (!Done && _wishes.FirstOrDefault(w => w.State == RushState.Asked && w.Def.Wins) is { } great) return Asks(great);
         // What has only just been wished for goes before all care that can wait: Yes and No stand in the row already, and here is what it brings.
-        if (!near && _wishes.FirstOrDefault(w => w.State == RushState.Asked && Clock.TimeOfDay < w.Def.AsksAt + 2400) is { } fresh) return Asks(fresh);
+        if (fresh != null) return Asks(fresh);
         // Not before, whatever the needle says: it would boil away what has just come in. And also if the damper has been opened by hand meanwhile.
         if (fires.Where(f => LentBy(f) != null && (below.Contains(f) ? level : Sim.Networks.FindGauge("glass_2")?.Value ?? 0) >= 400).Select(f => LentBy(f)!).ToList() is { Count: > 0 } lent)
         {
