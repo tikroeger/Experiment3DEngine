@@ -41,15 +41,17 @@ public sealed partial class TagLayer : Control
         const int size = Ui.Small;
         var taken = new List<Rect2>();
         var room = GetViewportRect();
-        var frame = Framed is { } f ? OnScreen(camera, f).Grow(6) : default;
+        var frame = Framed is { } f ? FrameOf(camera, f) : default;
         // Its own name is the one that hangs nearest to it.
-        int own = Framed is { } thing ? Enumerable.Range(0, Tags.Count).Where(i => IsPlain(Tags[i]) && thing.Grow(0.7f).HasPoint(Tags[i].At)).OrderBy(i => Tags[i].At.DistanceSquaredTo(thing.GetCenter())).FirstOrDefault(-1) : -1;
+        int own = Framed is { } thing ? Enumerable.Range(0, Tags.Count).Where(i => IsPlain(Tags[i]) && !Tags[i].Person && thing.Grow(0.7f).HasPoint(Tags[i].At)).OrderBy(i => Tags[i].At.DistanceSquaredTo(thing.GetCenter())).FirstOrDefault(-1) : -1;
+        if (Framed is { } framed) DrawCorners(camera, framed); // before the words, which it must not cross out
         for (int k = 0; k < Tags.Count; k++)
         {
             var tag = Tags[k];
             if (tag.Weight == 0 && camera.Size > Far.X || tag.Weight == 1 && camera.Size > Far.Y) continue;
             float wide = font.GetStringSize(tag.Text, fontSize: size).X;
             var box = new Rect2((camera.UnprojectPosition(tag.At) - new Vector2(wide / 2 + 7, 22)).Round(), new Vector2(wide + 14, 21));
+            if (k == own) box.Position = new Vector2(frame.GetCenter().X - box.Size.X / 2, frame.Position.Y - box.Size.Y - 6).Round(); // over the frame, not across the machine
             if (!room.Intersects(box) || box.Position.X < Left) continue;
             if (Framed != null && k != own && IsPlain(tag) && frame.Intersects(box)) continue;
             // One above the other where they would cover each other.
@@ -60,22 +62,25 @@ public sealed partial class TagLayer : Control
             DrawRect(new Rect2(box.Position, new Vector2(3, box.Size.Y)), tag.Color);
             DrawString(font, box.Position + new Vector2(8, 15.5f), tag.Text, fontSize: size, modulate: tag.Color);
         }
-        if (Framed is { } framed) DrawCorners(camera, framed);
     }
 
     /// <summary>Only a name or a reading: what warns has a strong colour, and what must be seen has the greatest weight.</summary>
     private static bool IsPlain(Tag tag) => tag.Weight < 2 && Mathf.Max(tag.Color.R, Mathf.Max(tag.Color.G, tag.Color.B)) - Mathf.Min(tag.Color.R, Mathf.Min(tag.Color.G, tag.Color.B)) < 0.35f;
 
-    private static Rect2 OnScreen(Camera3D camera, Aabb box)
+    /// <summary>The frame on the screen: around the thing, and never so small that it is lost among everything else.</summary>
+    private static Rect2 FrameOf(Camera3D camera, Aabb box)
     {
         var on = new Rect2(camera.UnprojectPosition(box.GetEndpoint(0)), Vector2.Zero);
         for (int i = 1; i < 8; i++) on = on.Expand(camera.UnprojectPosition(box.GetEndpoint(i)));
-        return on;
+        on = on.Grow(6);
+        const float least = 84;
+        var more = new Vector2(Mathf.Max(0, least - on.Size.X), Mathf.Max(0, least - on.Size.Y)) / 2;
+        return on.GrowIndividual(more.X, more.Y, more.X, more.Y);
     }
 
     private void DrawCorners(Camera3D camera, Aabb box)
     {
-        var on = OnScreen(camera, box).Grow(6 + 3 * Mathf.Sin(Time.GetTicksMsec() / 1000f * Mathf.Tau * 0.6f));
+        var on = FrameOf(camera, box).Grow(3 * Mathf.Sin(Time.GetTicksMsec() / 1000f * Mathf.Tau * 0.6f));
         float arm = Mathf.Clamp(0.28f * Mathf.Min(on.Size.X, on.Size.Y), 9, 26);
         // First dark and wide, then gold: so it is seen before the fire as well as before the night.
         foreach (var (colour, wide) in new[] { (new Color(0, 0, 0, 0.6f), 6f), (Ui.Colours.Accent, 3f) })

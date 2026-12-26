@@ -526,7 +526,7 @@ public partial class SteamMain : Node3D
             {
                 // At the coal box the head is close under the panel of the day, and other words would push the name up behind it: then it stands at the feet.
                 var feet = new Vector3(agent.Cell.X + 0.5f, agent.Cell.Y, agent.Cell.Z + 0.5f);
-                var name = new Tag(feet + Vector3.Up * 2.1f, agent.Name, Ui.Colours.Text, 1);
+                var name = new Tag(feet + Vector3.Up * 2.1f, agent.Name, Ui.Colours.Text, 1, Person: true);
                 _machineTags.Add(UnderPanel(name, lines: 2) ? name with { At = feet + Vector3.Down * 0.2f } : name);
             }
             var turns = new HashSet<int>(); // engines on one shaft turn alike: the number is written once

@@ -6,7 +6,8 @@ using Sim;
 
 /// <summary>A few words to be written beside a place in the world; drawn by a <see cref="TagLayer"/>.</summary>
 /// <param name="Weight">0 only when the view is near, 1 usually, 2 always.</param>
-public readonly record struct Tag(Vector3 At, string Text, Color Color, int Weight = 1);
+/// <param name="Person">The name of somebody, never that of the machine they stand at.</param>
+public readonly record struct Tag(Vector3 At, string Text, Color Color, int Weight = 1, bool Person = false);
 
 /// <summary>
 /// Moves the machines that an <see cref="EntityView"/> shows: wheels, needles, fires, levels, arms, steam from valves. Everything is read from
