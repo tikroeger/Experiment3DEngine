@@ -76,6 +76,9 @@ public sealed class SteamBot(SteamBot.Plan plan)
         // A better engine does it all with less steam.
         foreach (var old in game.Of(SteamDefs.SmallEngine).ToList())
             if (game.Modern.Any(m => !m.Broken && m.Node!.LastCycles > 0)) Turn(game, old.Entity!, 0);
+        // The tall one wants a crack of steam first.
+        foreach (var tall in game.Of(LargeMachines.Upright).Where(m => !m.Broken && SteamGame.IsUnproved(m.Entity!)).ToList())
+            if (game.OpeningAsked(tall.Entity!) is var set && set != (SteamGame.ColdFor(tall.Entity!) > 0 ? SteamGame.Crack : 1000)) game.SetOpening(tall.Entity!, set == 0 ? SteamGame.Crack : 1000);
         if (game.Find("pump") is { } pump && game.HolderOf(game.Sim.Machines.Of(pump)!) == null) Turn(game, pump, Math.Clamp((680 - level) * 5, 50, 1000));
         if (game.Find("cock") is { } cock) Turn(game, cock, level < 350 && pressure < 100 ? 1000 : 0);
     }

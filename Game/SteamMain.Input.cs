@@ -103,6 +103,7 @@ public partial class SteamMain
             lines.Add(Ui.Tint(fault.Stage >= FaultStage.Seen ? Ui.Colours.Bad : Ui.Colours.Warn, fault.Name == SteamGame.Joint
                 ? "The joint behind it hisses. It costs a little steam now, and more every hour." : fault.Stage >= FaultStage.Seen ? "A bearing smokes, and will seize." : "A bearing chirps, once in every turn: it has run dry."));
         if (e.Def.Name is SteamDefs.SmallEngine or SteamDefs.NewEngine or LargeMachines.Upright && m.Node != null) lines.Add($"Turns {_sim.Networks.Reading(m.Node, 1)} times a minute.");
+        if (SteamGame.ColdFor(e) > 0) lines.Add(Ui.Tint(Ui.Colours.Warn, "Cold. First a crack of steam, a quarter open, until no more water comes out."));
         if (e.Def.Name == "firebox") lines.Add(_game.CoalOn(e) is var coal && coal == 0 ? Ui.Tint(Ui.Colours.Bad, "No coal in the fire.") : $"{coal} bucket{(coal == 1 ? "" : "s")} of coal in the fire; at full fire one lasts ten seconds.");
         if (e.Def.Name == "box") lines.Add($"{_sim.Machines.CountOf(e, _game.World.EntityDefs[e.Get(InstrumentKeys.Name).AsText == "coal" ? "coal" : "ash"])} buckets in it. The dealer fills up the coal overnight; you pay for what was burnt.");
         if (m.Gauge is { } gauge) lines.Add($"It shows {MachineView.Words(gauge.Quantity, _sim.Networks.Read(gauge))}.");

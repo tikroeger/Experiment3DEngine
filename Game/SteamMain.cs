@@ -245,6 +245,17 @@ public partial class SteamMain : Node3D
 
     // ---- what the game tells ----
 
+    /// <summary>Blows of iron still to be heard, and when the next one comes.</summary>
+    private int _blows;
+    private ulong _blowAt;
+
+    private void StrikeOn()
+    {
+        if (_blows == 0 || Time.GetTicksMsec() < _blowAt) return;
+        _sounds.Ring("engine_knock", 1);
+        (_blows, _blowAt) = (_blows - 1, Time.GetTicksMsec() + 260);
+    }
+
     private void OnNews(SteamNews news)
     {
         // News without words: something can be heard that the player knows. Time slows down, and the ear has some seconds before the eye is told.
@@ -262,7 +273,8 @@ public partial class SteamMain : Node3D
         // Four floors may break in the same moment: one bell for them, not four on top of each other.
         if (news.Bad && Time.GetTicksMsec() - _rung > 1000)
         {
-            _sounds.Ring("ui_warning");
+            if (news.Knocks) (_blows, _blowAt) = (3, 0);
+            else _sounds.Ring("ui_warning");
             _rung = Time.GetTicksMsec();
         }
         if (news.Great)
@@ -517,6 +529,7 @@ public partial class SteamMain : Node3D
         if (_game.Phase != SteamPhase.Day && !_pageShown) ShowEndOfDay();
 
         (_sounds.Hall.Paused, _sounds.Hall.Fast) = (still, Shown);
+        StrikeOn();
         _voices.Step(delta * pace);
         _floors.Step(still ? 0 : delta);
         // Whoever clicks a machine puts an ear to it.
@@ -568,7 +581,7 @@ public partial class SteamMain : Node3D
             var turns = new HashSet<int>(); // engines on one shaft turn alike: the number is written once
             foreach (string name in new[] { LargeMachines.Upright, SteamDefs.NewEngine, SteamDefs.SmallEngine })
                 foreach (var engine in _game.Of(name))
-                    if (!engine.Broken && engine.Node != null && (turns.Add(_sim.Networks.Reading(engine.Node, 1)) || IsNear(Middle(engine.Entity!)))) _machineTags.Add(new(Middle(engine.Entity!) + Vector3.Down * (engine.Entity!.Def.Size.Y / 2f + 1.9f), $"{SteamDefs.Title(name)}: {_sim.Networks.Reading(engine.Node, 1)} turns", Ui.Colours.Text, 1));
+                    if (!engine.Broken && engine.Node != null && (SteamGame.IsUnproved(engine.Entity!) || turns.Add(_sim.Networks.Reading(engine.Node, 1)) || IsNear(Middle(engine.Entity!)))) _machineTags.Add(new(Middle(engine.Entity!) + Vector3.Down * (engine.Entity!.Def.Size.Y / 2f + 1.9f), $"{SteamDefs.Title(name)}: {(!SteamGame.IsUnproved(engine.Entity!) || engine.Node.Opening > SteamGame.Crack ? $"{_sim.Networks.Reading(engine.Node, 1)} turns" : SteamGame.ColdFor(engine.Entity!) == 0 ? "warm" : engine.Node.Opening > 0 ? "warms up" : "cold")}", Ui.Colours.Text, 1)); // the shaft drags a cold one round with it
             foreach (var c in _game.Customers)
                 if (SignOf(c) is { Text.Length: > 0 } sign) _machineTags.Add(sign);
             _machineTags.RemoveAll(t => UnderPanel(t));

@@ -19,7 +19,11 @@ public enum SteamPhase
 /// <param name="Bad">Trouble, not success.</param>
 /// <param name="Great">The great order of the level has been kept: the moment it is won.</param>
 /// <param name="Calls">Somebody waits for the player: an offer, a question, a sound that should not be there.</param>
-public sealed record SteamNews(string Text, Int3? Where = null, bool Bad = false, bool Calls = false, bool Great = false);
+public sealed record SteamNews(string Text, Int3? Where = null, bool Bad = false, bool Calls = false, bool Great = false)
+{
+    /// <summary>It is a blow of iron, and is to be heard as one.</summary>
+    public bool Knocks { get; init; }
+}
 
 /// <summary>
 /// A works that lives by what it delivers: customers pay for steam and power by amount and only if it is good enough, good service brings offers of more,
@@ -64,7 +68,7 @@ public sealed partial class SteamGame
         Purse = new Purse { Cents = (long)Math.Round(Level.Purse * 100), Limit = (long)Math.Round(Level.Limit * 100) };
         Sim.Building.Funds = Purse;
         Sim.Building.Unlocked = (_, def) => IsUnlocked(def.Name);
-        Sim.Building.Built += (_, _) => _sets = default;
+        Sim.Building.Built += (_, thing) => { _sets = default; ComesCold(thing); };
         Sim.Building.TakenDown += (_, _) => _sets = default;
         Sim.Building.TakeDownRule = (_, thing) => thing.Entity is { } e && e.Get(Given).AsBool ? BelongsToTheWorks : Reason.None;
         if (LevelPlant.Spawn(Sim, map, (_, e) => e.Set(Given, true), LevelMovers.Register(new(), Sim)) is { Count: > 0 } left) throw new InvalidDataException($"{Level.Map}: nobody knows what a {left[0].Type} is");
@@ -166,6 +170,7 @@ public sealed partial class SteamGame
                     Reckon(c);
                 }
                 MindStock();
+                WarmUp();
             }
         }
         if (_waiting != null && Sim.Tick % 6 == 0) PlaceWaiting();
