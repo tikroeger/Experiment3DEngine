@@ -219,6 +219,43 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.DoesNotContain(game.Customers, c => c.CutOff);
     }
 
+    /// <summary>The county fair is told of on the evening before. Whoever signs the fairground too late to get ready for it gets the offer on the next morning, also after a load.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheCountyFairWaitsForWhoeverSignsLate(bool late)
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(new("yard", ["weavers", "printers"], ["regulators", "boiler", "engine"]));
+        void Until(int day, long time)
+        {
+            while (game.Day < day || game.Phase == SteamPhase.Night || game.Clock.TimeOfDay < time)
+            {
+                if (game.Phase == SteamPhase.Night && game.Day == 3) Assert.Contains("the fairground will want 23 units of power", game.Tidings());
+                bot.Act(game);
+                game.Step();
+            }
+        }
+        var fair = game.Customer("fair");
+        Until(4, late ? 14 * Hour + 600 : 7 * Hour);
+        Assert.True(game.Accept(fair).IsNone);
+        Until(4, late ? 14 * Hour + 1500 : 8 * Hour);
+        Assert.Equal(!late, game.Wishes.Any(w => w.Def.Customer == "fair"));
+        if (!late) return;
+        using var file = new MemoryStream();
+        game.Save(file);
+        file.Position = 0;
+        game = new SteamGame();
+        game.Load(file);
+        fair = game.Customer("fair");
+        Assert.Contains("had to wait a day", game.Tidings());
+        Until(5, 6 * Hour + 1200);
+        Assert.Equal(17, game.Wishes.Single(w => w.Def.Customer == "fair").Def.Extra);
+        Until(5, 8 * Hour);
+        Assert.Single(game.Wishes, w => w.Def.Customer == "fair"); // and not the one of that day as well
+        Assert.Equal("", game.Tidings());
+    }
+
     /// <summary>If a dry bearing braked the shaft while a promise ran, the page blames the bearing and not the engines.</summary>
     [Fact]
     public void ABrokenPromiseBlamesTheDryBearing()
