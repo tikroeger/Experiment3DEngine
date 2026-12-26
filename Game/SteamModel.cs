@@ -144,6 +144,7 @@ public sealed partial class SteamModel : Node3D
         if (puffs != null)
         {
             Joints(signs, puffs);
+            Drip(signs, puffs);
             Mouths(signs, puffs);
             Exhausts(signs, puffs);
             Wafts(signs, puffs);
@@ -213,6 +214,60 @@ public sealed partial class SteamModel : Node3D
                 bits.SetInstanceTransform(i, new(Basis.LookingAt(now, Mathf.Abs(now.Normalized().Y) > 0.99f ? Vector3.Right : Vector3.Up).Scaled(Vector3.One * Mathf.Max(0.0001f, Mathf.Sqrt(size))), place));
             }
         });
+    }
+
+    /// <summary>
+    /// The drain cocks of a cylinder, at its foot. "drains" is how much water still stands in it, 1 to 0: that shoots out in an arc with a little steam, and leaves a puddle
+    /// that dries once it is over. Brass cocks that are always there, so that one knows where to look.
+    /// </summary>
+    /// <param name="at">Between the two cocks; they point along +Z.</param>
+    /// <param name="floor">How far below that the water falls.</param>
+    public SteamModel Drains(Vector3 at, float apart, float floor)
+    {
+        const int each = 16;
+        const float lasts = 0.62f;
+        float down = (floor + 0.35f * lasts) * 2 / (lasts * lasts), wet = 0, before = -1;
+        var water = new StandardMaterial3D { AlbedoColor = new(0.42f, 0.66f, 0.80f), Roughness = 0.1f, EmissionEnabled = true, Emission = new(0.22f, 0.44f, 0.56f), EmissionEnergyMultiplier = 0.45f }; // bluer than steam
+        var drops = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new BoxMesh { Size = new(0.045f, 0.045f, 0.15f), Material = water }, InstanceCount = 2 * each };
+        var jets = new MultiMeshInstance3D { Name = "Drains", Multimesh = drops, Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, CustomAabb = new(new(-1, -floor - 0.2f, -0.2f), new(2, floor + 0.8f, 1.6f)), Visible = false };
+        With(jets, (n, s, t) =>
+        {
+            float left = Mathf.Clamp(s["drains"], 0, 1);
+            n.Visible = left > 0;
+            if (left <= 0) return;
+            for (int i = 0; i < 2 * each; i++)
+            {
+                int side = i < each ? -1 : 1, k = i % each;
+                float gone = Mathf.PosMod(t + (k + 0.5f * (side + 1) / 2) * lasts / each, lasts), shake = Mathf.Sin(k * 7.3f + side) * 0.07f;
+                var way = new Vector3(side * 0.12f + shake, 0.35f + shake, 0.95f + 0.45f * left);
+                var place = way * gone + Vector3.Down * 0.5f * down * gone * gone + Vector3.Right * side * apart / 2;
+                // Less and less water: every other drop fails, then most.
+                float size = k % 4 < 1 + 3 * left ? 0.6f + 0.4f * left : 0.0001f;
+                drops.SetInstanceTransform(i, new(Basis.LookingAt(way + Vector3.Down * down * gone, Vector3.Up).Scaled(Vector3.One * size), place));
+            }
+        });
+        var film = new StandardMaterial3D { AlbedoColor = new(0.05f, 0.045f, 0.04f, 0.62f), Roughness = 0.12f, MetallicSpecular = 0.4f, Transparency = BaseMaterial3D.TransparencyEnum.Alpha };
+        var puddle = new MeshInstance3D { Name = "Puddle", Mesh = new CylinderMesh { TopRadius = 0.5f, BottomRadius = 0.5f, Height = 0.004f, RadialSegments = 36, Rings = 0, Material = film }, Position = at + new Vector3(0, 0.006f - floor, 0.72f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
+        With(puddle, (n, s, t) =>
+        {
+            float dt = before < 0 ? 0 : t - before;
+            before = t;
+            wet = Mathf.MoveToward(wet, s["drains"] > 0 ? 1 : 0, dt / (s["drains"] > 0 ? 5 : 25));
+            n.Visible = wet > 0.02f;
+            n.Scale = new(1.7f * Mathf.Sqrt(Mathf.Max(wet, 0.01f)), 1, 0.8f * Mathf.Sqrt(Mathf.Max(wet, 0.01f)));
+        });
+        foreach (int side in new[] { -1, 1 }) _drains.Add(at + new Vector3(side * apart / 2, 0, 0.10f));
+        return this;
+    }
+
+    private readonly List<Vector3> _drains = new();
+    private float _drained;
+
+    private void Drip(SteamSigns signs, SoftPuffs puffs)
+    {
+        if (_drains.Count == 0 || signs["drains"] <= 0 || _time < _drained) return;
+        _drained = _time + 0.32f;
+        foreach (var at in _drains) puffs.Add(GlobalTransform * at, new Color(0.93f, 0.92f, 0.90f, 0.42f), 0.32f, 0.55f, 1.1f);
     }
 
     /// <summary>A joint out of which steam blows, a thread at first and then a plume.</summary>

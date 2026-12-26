@@ -38,6 +38,13 @@ public static partial class SteamProps
             foreach (float x in new[] { 0.84f, 1.46f }) b.Add(ModelKit.Disc(Brass, 0.19f, 0.05f, 0.01f, 28), new(x, 1.5f, 0), AlongX);
             Pipe(b, Copper, 0.105f, new(-0.40f, 1.32f, 0), new(-1.0f, 1.32f, 0), new(-1.0f, 2.22f, 0));
             Turned(b, Brass, new(-1.0f, 2.16f, 0), default, 28, (0.11f, 0), (0.15f, 0.02f), (0.13f, 0.09f), (0.20f, 0.22f), (0.185f, 0.225f), (0.10f, 0.08f));
+            // Two cocks at its foot, for the water that stands in it while it is cold.
+            foreach (int s in new[] { -1, 1 })
+            {
+                b.Rod(Brass, new(s * 0.26f, 1.13f, 0.36f), new(s * 0.26f, 1.13f, 0.60f), 0.030f, 12);
+                b.Add(SoftMesh.Ball(Brass, 0.055f, 0.055f, 0.055f, 12), new(s * 0.26f, 1.13f, 0.52f));
+                b.Rod(Red, new(s * 0.26f, 1.15f, 0.52f), new(s * 0.26f, 1.27f, 0.52f), 0.016f, 8);
+            }
             // The dial looks to the front, under the wheel.
             Dial(b, new(0, 1.50f, bore + 0.10f), 0.27f, good: 0.60f);
 
@@ -178,7 +185,7 @@ public static partial class SteamProps
             b.Add(ModelKit.Turned(Brass, 18, 30, (0.05f, 0), (0.09f, 0.03f), (0.06f, 0.05f)), new(0.62f, top + 0.97f, 0.97f));
         }));
         model.AddChild(Lamplight.Of(new OmniLight3D { LightColor = new(1f, 0.76f, 0.46f), OmniRange = 6.5f, LightEnergy = 2.6f, LightSpecular = 0.6f, Position = new(0.7f, top + 1.6f, 2.4f) }, opal));
-        return model.Bearing(new(0, axis, -0.60f), 0.15f, 0.21f).Joint("leaking_joint", new(1.46f, 1.5f, 0), 0.14f).Gland(new(0, top + 0.20f, 0.08f));
+        return model.Bearing(new(0, axis, -0.60f), 0.15f, 0.21f).Joint("leaking_joint", new(1.46f, 1.5f, 0), 0.14f).Gland(new(0, top + 0.20f, 0.08f)).Drains(new(0, 1.13f, 0.60f), 0.52f, 1.13f - deck);
     }
 
     /// <summary>A bevel wheel that turns about Y before it is laid as <paramref name="lie"/> says, with its teeth towards +Y at an angle of 45 degrees.</summary>
