@@ -89,7 +89,8 @@ void fragment() {
 	float upright = 1.0 - smoothstep(0.3, 0.7, abs(up.y));
 	for (int i = 0; i < (cut ? 0 : grains); i++) {
 		// The mesh keeps colours in 256 steps and rounds down: the darker a tone, the further off its hue may be.
-		if (distance(tone, grain_colour[i]) > max(0.012, 0.0068 / max(most, 0.1))) continue;
+		// On what is loose the tones of neighbouring cells are blended as well, and each of the three parts may be a whole step off.
+		if (distance(tone, grain_colour[i]) > max(0.012, (loose ? 0.0125 : 0.0068) / max(most, 0.1))) continue;
 		vec4 shape = grain_shape[i];
 		float pixel = 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
 		if (grain_laid[i] != 0) {

@@ -273,6 +273,7 @@ public static partial class SteamProps
     {
         const float throwOf = 0.12f, rod = 0.42f, wheel = 0.76f, wheelX = 0.40f, wide = 0.20f, x = -0.42f, foot = 0.5f, head = 1.22f;
         var model = new SteamModel { Name = "OldEngine" };
+        var bright = Stuff.Enamel(new(0.13f, 0.36f, 0.27f), 0.28f); // lighter than other iron: it stands low between pipes, and in the evening its legs sank into the floor
         model.With(Part("Body", b =>
         {
             // Two blocks of stone, and between them the pit in which the wheel runs: it is higher than the shaft stands over the ground.
@@ -289,10 +290,10 @@ public static partial class SteamProps
                 // Four stout legs that lean together under the cylinder, with a heavy plate on them.
                 foreach (int e in new[] { -1, 1 })
                 {
-                    b.Add(ModelKit.Box(Green, new(0.11f, 0.94f, 0.12f), 0.02f), new(x + e * 0.20f, 0.60f, s * 0.31f), new(s * -7, 0, 0));
+                    b.Add(ModelKit.Box(bright, new(0.11f, 0.94f, 0.12f), 0.02f), new(x + e * 0.20f, 0.60f, s * 0.31f), new(s * -7, 0, 0));
                     b.Add(ModelKit.Box(Brass, new(0.15f, 0.05f, 0.17f), 0.012f), new(x + e * 0.20f, 0.17f, s * 0.36f));
                 }
-                b.Add(ModelKit.Box(Green, new(0.36f, 0.07f, 0.06f), 0.012f), new(x, 0.52f, s * 0.325f));
+                b.Add(ModelKit.Box(bright, new(0.36f, 0.07f, 0.06f), 0.012f), new(x, 0.52f, s * 0.325f));
                 b.Add(ModelKit.Box(Steel, new(0.09f, 0.40f, 0.025f), 0.006f), new(x, 0.88f, s * 0.085f));
             }
             foreach (float bx in new[] { x - 0.20f, x + 0.20f, 0.78f })
@@ -301,7 +302,7 @@ public static partial class SteamProps
                 b.Add(ModelKit.Disc(Brass, 0.085f, 0.12f, 0.01f, 18), new(bx, foot, 0), AlongX);
                 Oiler(b, new(bx, foot + 0.11f, 0));
             }
-            b.Add(ModelKit.Box(Green, new(0.62f, 0.09f, 0.74f), 0.02f), new(x, head - 0.17f, 0));
+            b.Add(ModelKit.Box(bright, new(0.62f, 0.09f, 0.74f), 0.02f), new(x, head - 0.17f, 0));
             b.Add(ModelKit.Box(Brass, new(0.635f, 0.018f, 0.755f), 0.006f), new(x, head - 0.17f, 0));
             b.Add(ModelKit.Box(Green, new(0.14f, 0.28f, 0.26f), 0.015f), new(x - 0.32f, head + 0.09f, 0));
             Turned(b, Brass, new(x, head - 0.19f, 0), default, 16, (0.04f, 0), (0.055f, 0.01f), (0.055f, 0.05f));
