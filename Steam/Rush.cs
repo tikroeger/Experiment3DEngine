@@ -8,7 +8,8 @@ namespace Steam;
 /// <param name="Extra">Units in each step beyond what they want anyway.</param>
 /// <param name="Pays">So many times the usual price, for everything that arrives in that time.</param>
 /// <param name="Why">What they say, with their name before it.</param>
-public sealed record RushDef(int Day, string Customer, string Asks, string From, string To, int Extra, double Pays, string Why)
+/// <param name="Eve">Of a large one: said on the evening before. Such a wish is not lost to whoever signs its customer too late: it then comes on the next day.</param>
+public sealed record RushDef(int Day, string Customer, string Asks, string From, string To, int Extra, double Pays, string Why, string? Eve = null)
 {
     public long AsksAt { get; } = SteamLevel.TimeOf(Asks);
     public long BeginsAt { get; } = SteamLevel.TimeOf(From);
@@ -23,8 +24,8 @@ public sealed class Wish(RushDef def)
     public RushDef Def => def;
     public RushState State { get; internal set; } = RushState.Asked;
     internal long Wanted, Got, Cents;
-    /// <summary>Seconds in which they got less than they were promised, those of them with a low needle, those with a bearing so dry that it brakes the shaft, and the slowest shaft in that time. Not in a save: it is only for the words at the end.</summary>
-    internal int Short, Weak, Dragged, Slowest = int.MaxValue;
+    /// <summary>Seconds in which they got less than they were promised, those of them in which they were cut off, those with a low needle, those with a bearing so dry that it brakes the shaft, and the slowest shaft in that time. Not in a save: it is only for the words at the end.</summary>
+    internal int Short, Off, Weak, Dragged, Slowest = int.MaxValue;
     internal bool Warned;
     /// <summary>Still to be answered, to come or going on.</summary>
     public bool Stands => State is RushState.Asked or RushState.Agreed or RushState.On;
@@ -49,7 +50,7 @@ public sealed partial class SteamGame
     /// <summary>Units a customer wants in a step just now.</summary>
     public int WantsNow(Customer c) => c.Def.Wants + (WishOf(c) is { State: RushState.On } wish ? wish.Def.Extra : 0);
 
-    private string WhyShort(Wish wish) => wish.Short == 0 ? "too little arrived" : wish.Weak * 2 > wish.Short ? "the needle was too low" : wish.Dragged * 2 > wish.Short ? $"the needle was good, but a dry bearing braked the shaft down to {wish.Slowest} turns" : $"the needle was good, but the shaft sagged to {wish.Slowest} turns, for more was wanted than the engines make";
+    private string WhyShort(Wish wish) => wish.Short == 0 ? "too little arrived" : wish.Off * 2 > wish.Short ? "you had cut them off" : wish.Weak * 2 > wish.Short ? "the needle was too low" : wish.Dragged * 2 > wish.Short ? $"the needle was good, but a dry bearing braked the shaft down to {wish.Slowest} turns" : $"the needle was good, but the shaft sagged to {wish.Slowest} turns, for more was wanted than the engines make";
 
     /// <summary>Yes or no to a customer who waits for it.</summary>
     public Reason Answer(Customer c, bool yes)
@@ -60,15 +61,37 @@ public sealed partial class SteamGame
         return Reason.None;
     }
 
+    private int DayOfRushes(int day) => Level.Rushes.Length == 0 ? 0 : (day - 1) % Level.Rushes.Max(r => r.Day) + 1;
+
+    /// <summary>A large wish that found its customer not signed in time. It is written on the coal box, which every level has, and so is in the save.</summary>
+    private RushDef? PutOff
+    {
+        get => Find("coal")?.Get("PutOff") is { } kept && int.TryParse(kept.AsText, out int at) && at >= 0 && at < Level.Rushes.Length ? Level.Rushes[at] : null;
+        set => Find("coal")?.Set("PutOff", value == null ? "-1" : $"{Array.IndexOf(Level.Rushes, value)}");
+    }
+
+    /// <summary>On the evening before a large wish, also one that was put off: what is coming, so that one can buy for it or sign them in time; "" on others.</summary>
+    public string Tidings()
+    {
+        if ((PutOff ?? Level.Rushes.FirstOrDefault(r => r.Eve != null && r.Day == DayOfRushes(Day + 1))) is not { } rush) return "";
+        var c = Customer(rush.Customer);
+        if (PutOff == rush && !c.Signed && DayOfRushes(Day) != rush.Day) return ""; // said once; it still waits for them
+        return $"{rush.Eve}{(PutOff == rush ? " It had to wait a day, for nobody was there to turn it." : "")} From {rush.From} to {rush.To} the {c.Def.Title.ToLowerInvariant()} will want {c.Def.Wants + rush.Extra} units of power, for {rush.Pays:0.#} times the pay."
+            + (c.Signed ? "" : " They have not signed yet: who signs them in the morning gets the offer.");
+    }
+
     /// <summary>Every second. What a day brings is said in its first hour, so that there is time to get ready for it, or to say no.</summary>
     private void HurryAlong()
     {
         long now = Clock.TimeOfDay;
-        int today = Level.Rushes.Length == 0 ? 0 : (Day - 1) % Level.Rushes.Max(r => r.Day) + 1;
+        int today = DayOfRushes(Day);
         foreach (var asks in Level.Rushes)
         {
-            if (asks.Day != today || now < asks.AsksAt || now >= asks.BeginsAt || _wishes.Any(w => w.Def == asks || w.Stands && w.Def.Customer == asks.Customer) || Customer(asks.Customer) is not { Signed: true, Away: false } who) continue;
+            bool late = now > asks.BeginsAt - (asks.Eve != null ? 2 * 3600 : 2700); // nobody can get ready for it any more
+            if (late && asks.Eve != null && asks.Day == today && now < asks.BeginsAt && _wishes.All(w => w.Def != asks)) PutOff = asks;
+            if (asks.Day != today && PutOff != asks || now < asks.AsksAt || late || _wishes.Any(w => w.Def == asks || w.Def.Customer == asks.Customer && (w.Stands || w.Def.Eve != null)) || Customer(asks.Customer) is not { Signed: true, Away: false } who) continue;
             _wishes.Add(new(asks));
+            if (PutOff == asks) PutOff = null;
             Say($"{who.Def.Title}: {asks.Why}", who.Def.Cell, calls: true);
             break; // one after the other
         }
@@ -89,7 +112,7 @@ public sealed partial class SteamGame
                         Purse.Book(Entry.Sold, -back);
                     }
                     Record(well ? $"{c.Def.Title}: well done! That rush brought {came / 100.0:0.0} crowns."
-                        : $"{c.Def.Title}: you had promised. Only {wish.Got * 100 / Math.Max(1, wish.Wanted)} % of it came: {WhyShort(wish)}. So they pay the usual price and want {back / 100.0:0.0} crowns back.", c.Def.Cell, !well);
+                        : $"{c.Def.Title}: you had promised. Only {wish.Got * 100 / Math.Max(1, wish.Wanted)} % of it came: {WhyShort(wish)}. So they pay the usual price{(back > 0 ? $" and want {back / 100.0:0.0} crowns back" : "")}.", c.Def.Cell, !well);
                 }
                 wish.State = RushState.None;
             }

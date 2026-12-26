@@ -219,6 +219,68 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.DoesNotContain(game.Customers, c => c.CutOff);
     }
 
+    /// <summary>The county fair is told of on the evening before. Whoever signs the fairground too late to get ready for it gets the offer on the next morning, also after a load.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheCountyFairWaitsForWhoeverSignsLate(bool late)
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(new("yard", ["weavers", "printers"], ["regulators", "boiler", "engine"]));
+        void Until(int day, long time)
+        {
+            while (game.Day < day || game.Phase == SteamPhase.Night || game.Clock.TimeOfDay < time)
+            {
+                if (game.Phase == SteamPhase.Night && game.Day == 3) Assert.Contains("the fairground will want 23 units of power", game.Tidings());
+                bot.Act(game);
+                game.Step();
+            }
+        }
+        var fair = game.Customer("fair");
+        Until(4, late ? 14 * Hour + 600 : 7 * Hour);
+        Assert.True(game.Accept(fair).IsNone);
+        Until(4, late ? 14 * Hour + 1500 : 8 * Hour);
+        Assert.Equal(!late, game.Wishes.Any(w => w.Def.Customer == "fair"));
+        if (!late) return;
+        using var file = new MemoryStream();
+        game.Save(file);
+        file.Position = 0;
+        game = new SteamGame();
+        game.Load(file);
+        fair = game.Customer("fair");
+        Assert.Contains("had to wait a day", game.Tidings());
+        Until(5, 6 * Hour + 1200);
+        Assert.Equal(17, game.Wishes.Single(w => w.Def.Customer == "fair").Def.Extra);
+        Until(5, 8 * Hour);
+        Assert.Single(game.Wishes, w => w.Def.Customer == "fair"); // and not the one of that day as well
+        Assert.Equal("", game.Tidings());
+    }
+
+    /// <summary>Whoever cuts off the one they have promised is told so at once, and the page does not blame the works.</summary>
+    [Fact]
+    public void APromiseToSomebodyWhoIsCutOff()
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(new("yard", ["weavers", "printers", "fair"], ["regulators", "boiler", "engine"]));
+        bool told = false;
+        while (game.Day < 4 || game.Clock.TimeOfDay < 16 * Hour + 1860)
+        {
+            bot.Act(game);
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            if (game.Day == 4 && game.Clock.TimeOfDay > 14 * Hour + 1860)
+            {
+                if (!game.Customer("fair").CutOff) game.CutOff(game.Customer("fair"), true);
+                told |= game.Advise().Title == "Fairground: cut off, and promised";
+            }
+            game.Step();
+        }
+        Assert.True(told);
+        string note = Assert.Single(game.Page.Notes, n => n.Contains("Fairground: you had promised"));
+        Assert.Contains("you had cut them off. So they pay the usual price", note);
+        Assert.DoesNotContain("want 0.0 crowns", note);
+        Assert.Contains(game.Page.Notes, n => n.Contains("Cut off: Fairground"));
+    }
+
     /// <summary>If a dry bearing braked the shaft while a promise ran, the page blames the bearing and not the engines.</summary>
     [Fact]
     public void ABrokenPromiseBlamesTheDryBearing()

@@ -217,6 +217,14 @@ public partial class SteamMain
         await Picture("05-offer");
         await ClickButton("Sign");
         Check(_game.Customer("weavers").Signed, "the weavers did not sign");
+        // Two with the same buttons, one right after the other: they act on the one that the panel names.
+        await ClickThing("joinery");
+        await Frames(3);
+        await ClickThing("weavers");
+        await ClickButton("Cut them off");
+        Check(_game.Customer("weavers").CutOff && !_game.Customer("joinery").CutOff, "the button cut off somebody else than the panel names");
+        await ClickButton("Let them on again");
+        Check(!_game.Customer("weavers").CutOff, "the weavers were not let on again");
         await Until("money for the heater", () => { KeepFire(); return _game.Purse.Free >= _game.CostOf(_game.Set("heater")); }, 400);
         await ClickButton("Exhaust heater");
         await Settle();
