@@ -168,7 +168,7 @@ public sealed partial class SteamModel : Node3D
         ring.AddChild(light);
         // Dark and dense right over the brass, where it hangs, and greyer and wider as it climbs over the machine: in one light blue it was taken for a gleam or for mist.
         _joints.Add(new("dry_bearing", at + Vector3.Up * 1.5f * radius, new(0.050f, 0.044f, 0.046f), 0.17f + radius, 0.32f, 1.2f, 0.045f));
-        _joints.Add(new("dry_bearing", at + Vector3.Up * radius, new(0.30f, 0.30f, 0.32f), 0.30f + radius, 2.6f, 2.7f, 0.055f));
+        _joints.Add(new("dry_bearing", at + Vector3.Up * radius, new(0.27f, 0.27f, 0.29f), 0.30f + radius, 1.5f, 2.6f, 0.055f));
         return With(ring, (n, s, t) =>
         {
             float hot = Mathf.Clamp((s.Seen("dry_bearing") - 0.15f) / 0.60f, 0, 1);
