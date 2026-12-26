@@ -228,7 +228,7 @@ public sealed partial class SteamModel : Node3D
         const float lasts = 0.62f;
         float down = (floor + 0.35f * lasts) * 2 / (lasts * lasts), wet = 0, before = -1;
         var water = new StandardMaterial3D { AlbedoColor = new(0.42f, 0.66f, 0.80f), Roughness = 0.1f, EmissionEnabled = true, Emission = new(0.22f, 0.44f, 0.56f), EmissionEnergyMultiplier = 0.45f }; // bluer than steam
-        var drops = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new BoxMesh { Size = new(0.045f, 0.045f, 0.15f), Material = water }, InstanceCount = 2 * each };
+        var drops = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new BoxMesh { Size = new(0.08f, 0.08f, 0.20f), Material = water }, InstanceCount = 2 * each };
         var jets = new MultiMeshInstance3D { Name = "Drains", Multimesh = drops, Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, CustomAabb = new(new(-1, -floor - 0.2f, -0.2f), new(2, floor + 0.8f, 1.6f)), Visible = false };
         With(jets, (n, s, t) =>
         {
@@ -267,7 +267,7 @@ public sealed partial class SteamModel : Node3D
     {
         if (_drains.Count == 0 || signs["drains"] <= 0 || _time < _drained) return;
         _drained = _time + 0.32f;
-        foreach (var at in _drains) puffs.Add(GlobalTransform * at, new Color(0.93f, 0.92f, 0.90f, 0.42f), 0.32f, 0.55f, 1.1f);
+        foreach (var at in _drains) puffs.Add(GlobalTransform * at, new Color(0.93f, 0.92f, 0.90f, 0.50f), 0.55f, 0.9f, 1.5f);
     }
 
     /// <summary>A joint out of which steam blows, a thread at first and then a plume.</summary>
