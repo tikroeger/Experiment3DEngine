@@ -1037,7 +1037,7 @@ public class SteamMillTests
         var card = new AdviceBot();
         while (game.Clock.TimeOfDay < 11 * 3600 + 1800)
         {
-            card.Act(game);
+            if (game.Advise().Buys == null) card.Act(game); // with a new engine it would be another question
             game.Step();
         }
         Assert.True(game.Customers.Count(c => c.Spins) >= 2, string.Join(", ", game.Customers.Select(c => $"{c.Name} {(c.CutOff ? "cut off" : c.Spins ? "runs" : "stands")}")));
