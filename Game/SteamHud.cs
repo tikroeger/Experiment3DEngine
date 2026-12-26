@@ -723,7 +723,7 @@ public sealed partial class SteamHud : Control
         string Money(long cents) => Ui.Tint(cents < 0 ? C.Bad : C.Good, $"{cents / 100.0:+0.0;-0.0;0.0}");
         string text = "[table=3]";
         foreach (var (title, cents, share) in page.Sold)
-            text += $"[cell]{title}        [/cell][cell][right]{Money(cents)}      [/right][/cell][cell]{Ui.Tint(share >= Customer.Enough ? C.Good : C.Warn, $"got {share / 10} % of what they wanted")}{(_game.Customers.Any(c => c.Def.Title == title && c.Late) ? Ui.Tint(C.Dim, "; signed during the day, counts from tomorrow") : "")}[/cell]";
+            text += $"[cell]{title}        [/cell][cell][right]{Money(cents)}      [/right][/cell][cell]{Ui.Tint(share >= Customer.Enough ? C.Good : C.Warn, $"got {share / 10} % of {(page.Notes.Any(n => n.Contains($"{title}: you had promised")) ? "the usual, but not the rush" : "what they wanted")}")}{(_game.Customers.Any(c => c.Def.Title == title && c.Late) ? Ui.Tint(C.Dim, "; signed during the day, counts from tomorrow") : "")}[/cell]";
         foreach (var (what, cents) in page.Spent)
             text += $"[cell]{NameOf(what)}        [/cell][cell][right]{Money(cents)}      [/right][/cell][cell]{(what == Entry.Coal && _game.StoreSaved(cents) is > 0 and var saved ? Ui.Tint(C.Good, $"by the wagon; the store saved {saved / 100.0:0.0}") : " ")}[/cell]";
         text += $"[cell][b]Total[/b][/cell][cell][right][b]{Money(sum)}[/b]      [/right][/cell][cell][b]{Crowns(_game.Purse.Cents)} crowns in the purse[/b][/cell][/table]\n\n";

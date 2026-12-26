@@ -163,7 +163,7 @@ public sealed partial class SteamGame
         // What is wished for later today stands on their card all the time; here only when it is new, and once more when it is time to say something.
         if ((!open || pressure >= SinkingNeedle) && _wishes.FirstOrDefault(w => w.State == RushState.Asked && (Clock.TimeOfDay < w.Def.AsksAt + 3600 || Clock.TimeOfDay > w.Def.BeginsAt - 3600)) is { } wish)
         {
-            return new($"Yes or no: {Customer(wish.Def.Customer).Def.Title.ToLowerInvariant()}", $"{Capital(wish.Def.Why)} {SumOf(wish)} The higher price is for the whole of it: if a tenth is missing they pay as usual. A no costs nothing.", Customer(wish.Def.Customer).Def.Cell, Holds: () => wish.State == RushState.Asked);
+            return new($"Yes or no: {Customer(wish.Def.Customer).Def.Title.ToLowerInvariant()}", $"{Capital(wish.Def.Why)}\n{SumOf(wish)}{(Day == 1 ? " A no costs nothing." : "")}", Customer(wish.Def.Customer).Def.Cell, Holds: () => wish.State == RushState.Asked);
         }
         if (chosen != null && IsOpen(chosen) && !IsBuilt(chosen) && NextOf(chosen) is { } first && CostOf(first) <= Purse.Free)
             return new($"{chosen.Title}: build it", $"Click the outline that glows. {(chosen.Pieces.Length > 1 ? $"There are {chosen.Pieces.Length} pieces, {CostOf(chosen)} crowns in all; n" : "N")}ext is the {SteamDefs.Title(first.Thing)}.{Drags(first)}{(TakesTheLastPlaceOf(chosen) is { Length: > 0 } gone ? $" With it there is no place left for a {gone}." : "")}", first.Corners[0], () => Place(chosen), Act: "Show the place", Buys: chosen, Holds: () => !IsBuilt(chosen));
@@ -189,8 +189,11 @@ public sealed partial class SteamGame
         static bool Helps(SetDef s) => s.Name.Split('_')[0] is "engine" or "boiler";
         // Somebody waits whom the works cannot carry, and there is money for what would: then it is worth a morning that begins in debt. Said with the bill, for that is the question.
         if (!pays.Any(Helps) && _customers.Any(c => IsOffered(c) && !HasRoom(c)) && shop.Where(s => Helps(s) && CostOf(s) <= Purse.Free && Purse.Cents - due - 100L * CostOf(s) >= -Debt).MinBy(s => (s.Name.StartsWith("engine", StringComparison.Ordinal) != Fires > 1, TakesTheLastPlaceOf(s) != "", CostOf(s))) is { } brave)
-            return new($"{brave.Title}: buy it now?", $"There is money for {brave.Said}, {CostOf(brave)} crowns. But {due / 100} are owed tonight, and you would begin tomorrow with {(Purse.Cents - due) / 100 - CostOf(brave)}. With it there is power for {_customers.First(c => IsOffered(c) && !HasRoom(c)).Def.Title.ToLowerInvariant()} as well.",
+        {
+            string other = string.Concat(shop.Where(s => s != brave && s.Name.Split('_')[0] == brave.Name.Split('_')[0] && CostOf(s) <= Purse.Free).Take(1).Select(s => $" Or for {s.Said}, {CostOf(s)}."));
+            return new($"{brave.Title}: buy it now?", $"There is money for {brave.Said}, {CostOf(brave)} crowns.{other} But {due / 100} are owed tonight, and you would begin tomorrow with {(Purse.Cents - due) / 100 - CostOf(brave)}. With it there is power for {_customers.First(c => IsOffered(c) && !HasRoom(c)).Def.Title.ToLowerInvariant()} as well.",
                 brave.Pieces[0].Corners[0], () => Place(brave), Act: "Show the places", Buys: brave);
+        }
         if (pays.Count > 0)
         {
             // Both ways are good ones, so what is a little too dear is named as well.
@@ -267,10 +270,32 @@ public sealed partial class SteamGame
     /// <summary>What a wish comes to, together with all the others at that hour.</summary>
     public string SumOf(Wish wish)
     {
-        int all = PeakWith(wish);
-        return $"All together want {all} units of power then, and the works make about {Makes}: "
-            + (all > Makes ? $"{all - Makes} too much. Buy something before then, or somebody else has to do without for as long as it lasts." : all * 10 > Makes * 9 ? "that can be done, but only just: with a fast shaft, and no bearing that runs dry in the middle of it." : "that can be done.");
+        int all = PeakWith(wish), carried = Carries(wish);
+        var (rush, usual) = Brings(wish);
+        return $"Brings about {rush:0} crowns instead of {usual:0}, if nine tenths of it come.\nTogether they want {all} units then, and the works make about {Makes}: "
+            + (all > Makes ? carried == 0 ? $"{all - Makes} too much. Buy something before then, or somebody else has to do without for as long as it lasts." : carried >= (wish.Def.EndsAt - wish.Def.BeginsAt) / 60 ? $"{all - Makes} too much, but the heavy wheels carry that as long as it lasts, if they turn fast when it begins."
+                : $"{all - Makes} too much. The heavy wheels carry that for about {Span(carried)}, then somebody has to do without." : all * 10 > Makes * 9 ? "that can be done, but only just, with a fast shaft and no dry bearing." : "that can be done.");
     }
+
+    /// <summary>What a wish is worth if it is kept, and what they would pay in that time anyway, in crowns.</summary>
+    public (double Rush, double Usual) Brings(Wish wish)
+    {
+        var c = Customer(wish.Def.Customer);
+        double usual = c.CrownsAnHour * (wish.Def.EndsAt - wish.Def.BeginsAt) / 3600;
+        return (usual * (c.Def.Wants + wish.Def.Extra) / c.Def.Wants * wish.Def.Pays, usual);
+    }
+
+    /// <summary>
+    /// For how many minutes the shaft carries the load of a wish before the first customers get less than they want, or 0 if it cannot be fast when the wish begins, for they want nearly all there is already in the hour before. Measured with 32, 35 and 39 units in the mill: 108, 58 and 38 minutes. That is what the wheels hold,
+    /// 380 units for a minute, over what the works give for good, nine tenths of what they make at their best.
+    /// </summary>
+    public int Carries(Wish wish)
+    {
+        int over = PeakWith(wish) * 10 - Makes * 9;
+        return over <= 0 ? int.MaxValue : MostWanted(wish.Def.BeginsAt - 3600, wish.Def.BeginsAt, null) * 100 > Makes * 92 ? 0 : 3800 / over;
+    }
+
+    private static string Span(int minutes) => minutes switch { < 25 => $"{Math.Max(5, minutes / 5 * 5)} minutes", < 40 => "half an hour", < 53 => "three quarters of an hour", < 75 => "an hour", _ => $"{(minutes + 15) / 30 * 0.5:0.#} hours" };
 
     /// <summary>Does today still count for them, and can it still become one of the good days that the level asks for?</summary>
     private static bool CanBeGood(Customer c) => !c.Late && (c.GoodDay || c.WantedToday == 0);
@@ -401,10 +426,12 @@ public sealed partial class SteamGame
     private bool HasRoom(Customer c) => Peak(c) <= Makes;
 
     /// <summary>What all want together at the worst moment of a wish, with what else has been promised for then.</summary>
-    public int PeakWith(Wish wish)
+    public int PeakWith(Wish wish) => MostWanted(wish.Def.BeginsAt, wish.Def.EndsAt, wish);
+
+    private int MostWanted(long from, long to, Wish? wish)
     {
         int most = 0;
-        for (long at = wish.Def.BeginsAt; at < wish.Def.EndsAt; at += 900)
+        for (long at = from; at < to; at += 900)
             most = Math.Max(most, _customers.Where(c => c.Signed && c.Def.OpenAt(at)).Sum(c => c.Def.Wants)
                 + _wishes.Where(w => (w == wish || w.State is RushState.Agreed or RushState.On) && w.Def.BeginsAt <= at && at < w.Def.EndsAt).Sum(w => w.Def.Extra));
         return most;
