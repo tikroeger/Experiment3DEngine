@@ -59,7 +59,7 @@ public sealed partial class SteamGame
     private void TellBurst(NetworkAlarm alarm, string kind)
     {
         if (kind == "boiler")
-            Record($"The {BoilerName(alarm.Cell)} has burst! {(alarm.Value < 1000 ? "It was fired without water" : "There was too much pressure in it")}. The town's fitter can mend it.", alarm.Cell, true);
+            Record($"The {BoilerName(alarm.Cell)} has burst! {(alarm.Value < 1000 || Sim.Networks.FindGauge(IsUp(alarm.Cell) ? "glass_2" : "glass") is { Value: < 20 } ? "It was fired without water" : "There was too much pressure in it")}. The town's fitter can mend it.", alarm.Cell, true);
         else if (!Of("boiler").Any(b => b.Broken)) Record($"The {kind} has burst! The town's fitter can put it back.", alarm.Cell, true); // else it is part of the same mishap, and the card counts them
     }
 

@@ -231,7 +231,7 @@ public sealed partial class SteamHud : Control
 
     public static Color ColourOf(Service service) => service switch
     {
-        Service.Well => C.Good, Service.Short => C.Warn, Service.Badly or Service.Away => C.Bad, _ => C.Dim,
+        Service.Well => C.Good, Service.Short => C.Warn, Service.Badly or Service.Away or Service.Ties => C.Bad, _ => C.Dim,
     };
 
     // ---- left: what to do next, and the customers ----
@@ -348,14 +348,14 @@ public sealed partial class SteamHud : Control
                 : Hud._game.ComingUp(c) is var (turns, needs) ? $"the shaft turns {turns}, needs {needs}" : c.Service switch
             {
                 _ when Hud._game.ThreadsStrain && c.Spins && c.Open => $"threads break in {Math.Max(1, c.HoldsFor)} s",
-                Service.Well => c.Spins ? "threads run" : "well served", Service.Short => $"gets {c.Share / 10} %", Service.Badly => $"gets {c.Share / 10} %: too little to pay", Service.CutOff => "cut off", Service.Away => "gone for today",
+                Service.Well => c.Spins ? "threads run" : "well served", Service.Short => $"gets {c.Share / 10} %", Service.Badly => $"gets {c.Share / 10} %: too little to pay", Service.CutOff => "cut off", Service.Away => "gone for today", Service.Ties => $"ties threads until {Hud._game.TiedAt(c)}",
                 _ => NextOpening(c),
             };
             if (IsLow)
             {
                 bool strains = now.StartsWith("threads break", StringComparison.Ordinal); // in the same line: a card that grew now would slide away from under the mouse
                 bool calm = !strains && state != RushState.On && (c.Service == Service.Well || now == "closed for today") && Hud._game.ComingUp(c) == null;
-                string brief = strains ? $"breaks in {Math.Max(1, c.HoldsFor)} s" : waits ? "waits" : state == RushState.On ? $"rush: gets {c.Share / 10} %" : Hud._game.ComingUp(c) is var (_, need) ? $"needs {need} turns" : c.Service == Service.Badly ? $"only {c.Share / 10} %" : now;
+                string brief = strains ? $"breaks in {Math.Max(1, c.HoldsFor)} s" : waits ? "waits" : state == RushState.On ? $"rush: gets {c.Share / 10} %" : Hud._game.ComingUp(c) is var (_, need) ? $"needs {need} turns" : c.Service == Service.Badly ? $"only {c.Share / 10} %" : c.Service == Service.Ties ? $"ties until {Hud._game.TiedAt(c)}" : now;
                 if (calm && today >= 0) Ui.WriteRight(this, new(Wide - 12, 23), c.Late ? "from tomorrow" : $"today {today} %", Ui.Small, c.Late ? C.Dim : today >= 95 ? C.Good : C.Warn);
                 else Ui.WriteRight(this, new(Wide - 12, 23), brief, Ui.Small, strains ? C.Bad : color);
                 return;

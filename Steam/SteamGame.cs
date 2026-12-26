@@ -156,7 +156,11 @@ public sealed partial class SteamGame
             if (++_steps >= StepsASecond)
             {
                 _steps = 0;
-                foreach (var c in _customers) Reckon(c);
+                foreach (var c in _customers)
+                {
+                    if (c.Ties > 0) c.Ties--;
+                    Reckon(c);
+                }
             }
         }
         if (_waiting != null && Sim.Tick % 6 == 0) PlaceWaiting();
@@ -188,7 +192,7 @@ public sealed partial class SteamGame
             if (was != c.Open && !c.Away) (c.Open ? opened : shut).Add(c);
             if (NodeOf(c) is not { } node) continue;
             node.Throttle = node.Def.MaxCycles; // a save has the one of its day, when the largest wish may have been a smaller one
-            node.Opening = c.Open && !c.CutOff && !c.Away ? 1000 * WantsNow(c) / node.Def.MaxCycles : 0; // the node rounds up
+            node.Opening = c.Open && !c.Idles && !c.Away ? 1000 * WantsNow(c) / node.Def.MaxCycles : 0; // the node rounds up
         }
         // Nothing is said of the end of a day, whose page says it, nor of what the player has only just signed.
         if (shut.Count > 0 && _customers.Any(c => c.Signed && !c.Away && c.Def.Hours[^1].To > Clock.TimeOfDay))
@@ -275,7 +279,7 @@ public sealed partial class SteamGame
         }
         else if (c.Waits > 0) { c.Waits--; return; }
         else if (++c.MoodFor >= (c.Share >= Steam.Customer.Half ? 4 : 2)) (c.MoodFor, c.Mood) = (0, Math.Max(0, c.Mood - 1));
-        if (c.Share >= Steam.Customer.Half || c.CutOff) { c.BadFor = 0; return; }
+        if (c.Share >= Steam.Customer.Half || c.Idles) { c.BadFor = 0; return; }
         if (++c.BadFor < Steam.Customer.Patience) return;
         c.BadFor = 0;
         if (++c.Complaints < Steam.Customer.TooMany) { Say($"{c.Def.Title}: they complain. Hardly anything arrives.", c.Def.Cell, true); return; }
@@ -286,16 +290,16 @@ public sealed partial class SteamGame
     /// <summary>Turns a minute of the line shaft, as the customers have them.</summary>
     public int ShaftTurns => _customers.Select(c => c.Node).FirstOrDefault(n => n != null) is { } node ? Math.Max(0, Sim.Networks.Reading(node, 0)) : 0;
     /// <summary>Do threads run on a shaft that is too slow for them? They hold for some seconds more: time enough to cut a floor off.</summary>
-    public bool ThreadsStrain => Phase == SteamPhase.Day && _customers.Any(c => c.Spins && c.Open && !c.Away && !c.CutOff && ShaftTurns < c.Breaks);
+    public bool ThreadsStrain => Phase == SteamPhase.Day && _customers.Any(c => c.Spins && c.Open && !c.Away && !c.Idles && ShaftTurns < c.Breaks);
 
     /// <summary>
-    /// Threads run once the shaft has had its full speed for some seconds. If it then sags under what they can bear they strain, and after a while they break: that costs,
-    /// and the floor has to come up again. A shaft that all but stops gives them no time.
+    /// Threads run once the shaft has had its full speed for some seconds. If it then sags under what they can bear they strain, and after a while they break: then the
+    /// floor stands until they are tied again, and with it what it pays, its good day and what it was promised. A shaft that all but stops gives them no time.
     /// </summary>
     private void MindThreads(Customer c)
     {
         if (c.Def.Thread <= 0 || c.Node is not { } node) return;
-        if (c.CutOff || c.Away) { c.Steadily = 0; return; }
+        if (c.Idles || c.Away) { c.Steadily = 0; return; }
         const int full = Steam.Customer.Steady + Steam.Customer.Holds;
         int turns = Math.Max(0, Sim.Networks.Reading(node, 0));
         if (!c.Spins)
@@ -315,9 +319,17 @@ public sealed partial class SteamGame
         if (c.Steadily > Steam.Customer.Steady) return;
         c.Steadily = 0;
         c.Broken++;
-        Purse.Book(Entry.Threads, -(long)Math.Round(c.Def.Thread * 100));
-        Record($"{c.Def.Title}: the shaft sagged and the threads broke. That costs {c.Def.Thread:0.#} crowns.", c.Def.Cell, true);
+        c.Ties = c.Def.Thread * 60 / ClockRate;
+        Record($"{c.Def.Title}: the shaft sagged and {ThreadsBroke}. The floor stands until {TiedAt(c)}.", c.Def.Cell, true);
     }
+
+    private const string ThreadsBroke = "the threads broke";
+
+    /// <summary>When a floor that ties its threads runs again, as on the clock.</summary>
+    public string TiedAt(Customer c) => ScenarioClock.FormatTime((Clock.TimeOfDay + c.Ties * ClockRate + 59) / 60 * 60);
+
+    /// <summary>Did threads of theirs break since then today? The page of the day knows.</summary>
+    private bool BrokeSince(Customer c, string from) => _notes.Any(n => n.Contains($"{c.Def.Title}: ") && n.Contains(ThreadsBroke) && string.CompareOrdinal(n[..5], from) >= 0);
 
     private void Tell(NetworkAlarm alarm)
     {
