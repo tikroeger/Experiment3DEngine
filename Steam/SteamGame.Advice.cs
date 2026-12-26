@@ -386,9 +386,9 @@ public sealed partial class SteamGame
 
     private Advice? LetOnAgain()
     {
-        // By hand one may cut off whoever has a promise as well, or forget them.
-        if (_customers.FirstOrDefault(c => c.CutOff && c.Open && !c.Away && WishOf(c) is { State: RushState.On } && ShaftTurns >= WellUp(c)) is { } promised)
-            return new($"{promised.Def.Title}: cut off, and promised", $"You have promised them more until {WishOf(promised)!.Def.To}, and they get nothing. The shaft makes {ShaftTurns} turns.", promised.Def.Cell, () => { CutOff(promised, false); return Reason.None; }, Act: "Let them on", Holds: () => promised.CutOff);
+        // By hand one may cut off whoever has a promise as well, or forget them. It is said twenty minutes ahead: whoever looks only now and then would otherwise lose the first of the hour.
+        if (_customers.FirstOrDefault(c => c.CutOff && c.Open && !c.Away && WishOf(c) is { } w && (w.State == RushState.On || w.State == RushState.Agreed && Clock.TimeOfDay >= w.Def.BeginsAt - 1200) && ShaftTurns >= WellUp(c)) is { } promised)
+            return new($"{promised.Def.Title}: cut off, and promised", $"You have promised them more {(WishOf(promised)!.State == RushState.On ? "until" : $"from {WishOf(promised)!.Def.From} to")} {WishOf(promised)!.Def.To}, and they get nothing. The shaft makes {ShaftTurns} turns.", promised.Def.Cell, () => { CutOff(promised, false); return Reason.None; }, Act: "Let them on", Holds: () => promised.CutOff);
         // Over noon nobody pulls at the shaft: whoever was cut off before can be joined again, if the works can carry all of them afterwards.
         if (!_customers.Any(c => c.Open && !c.Away) && _customers.Where(c => c.Signed && !c.Away && c.CutOff && c.Def.Hours.Any(h => h.From > Clock.TimeOfDay)).MinBy(c => (!CanBeGood(c), WantsNow(c))) is { } noon
             && _customers.Where(c => c.Signed && !c.Away && (!c.CutOff || c == noon) && c.Def.Hours.Any(h => h.From > Clock.TimeOfDay)).Sum(WantsNow) <= Makes)

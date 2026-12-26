@@ -613,6 +613,24 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.InRange(other.Customers[0].Share, 990, 1000);
     }
 
+    /// <summary>Whoever was cut off and has been promised something is let on again before the hour begins, also by somebody who looks at the card only every twelve seconds.</summary>
+    [Fact]
+    public void WhoeverHasAPromiseIsLetOnBeforeItBegins()
+    {
+        var game = new SteamGame();
+        var bot = new AdviceBot(12);
+        var begun = new HashSet<Wish>();
+        while (game.Day < 3)
+        {
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            bot.Act(game);
+            game.Step();
+            foreach (var on in game.Wishes.Where(w => w.State == RushState.On && begun.Add(w)))
+                Assert.False(game.Customer(on.Def.Customer).CutOff, $"{on.Def.Customer} on day {game.Day} at {game.Clock.TimeText}");
+        }
+        Assert.True(begun.Count >= 4);
+    }
+
     /// <summary>On the first morning the clock stands until the shaft turns. Whoever waits and looks around is told the same thing all the time: open the valve.</summary>
     [Theory]
     [InlineData("steam-yard")] [InlineData("steam-mill")]
