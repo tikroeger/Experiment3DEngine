@@ -888,7 +888,7 @@ public sealed partial class SteamHud : Control
             + $"{Strong(C.Accent, "Due tonight")} are the rent, the wages, and the coal burnt so far: so it grows through the day.\n"
             + $"{Strong(C.Accent, "Power")} is counted in units. Rest the mouse on a customer's card to see how many they want.\n"
             + $"{Strong(C.Accent, "Listen.")} A machine sounds wrong before it looks wrong. Click it to put your ear to it.\n"
-            + $"{Strong(C.Accent, "Speed")} goes back to normal by itself when somebody asks for you or something is wrong.",
+            + $"{Strong(C.Accent, "Speed")} goes back to normal by itself when somebody asks for you or something is wrong. {Strong(C.Accent, "Next")} runs on through quiet hours until there is something to do.",
             860, ("Go on", "play", CloseSheet));
     }
 
