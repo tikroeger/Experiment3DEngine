@@ -146,7 +146,7 @@ public sealed partial class SteamGame
                 wish.Glass = Glasses.DefaultIfEmpty(1000).Min();
                 Say($"{c.Def.Title}: the rush begins, until {wish.Def.To}.", c.Def.Cell);
             }
-            else if (wish.State == RushState.On && !wish.Warned && Pressure < GoodNeedle && PromiseInDanger() == null) // that card says it already, and asks
+            else if (wish.State == RushState.On && !wish.Warned && Pressure < GoodNeedle && Sim.Tick % 60 == 0 && PromiseInDanger() == null) // that card says it already, and asks; once a second, for it looks far ahead
             {
                 // Once, and once for all that run: it rings, and ends the fast time.
                 var run = _wishes.Where(w => w.State == RushState.On && !w.Warned).ToList();
