@@ -44,9 +44,9 @@ public static partial class SteamScenery
     private static readonly Vector3[] Lamps = { new(2.6f, 3, 3.6f), new(3.4f, 1, 13.4f) };
     /// <summary>Short ones on piers in the low wall to the street, so that no post stands before shaft and engines.</summary>
     private static readonly Vector3[] LowLamps = { new(19, 1, 13.6f), new(19, 1, 8.6f) };
-    /// <summary>On the walls: between the places of the customers, by the old engine, and where the fire is tended: behind boiler and coal, and over the ash pan. With the way they face, in degrees.</summary>
-    private static readonly (Vector3 At, float Turn)[] WallLamps = { (new(12.5f, 2.3f, 3.10f), 0), (new(14.5f, 2.3f, 3.10f), 0), (new(16.5f, 2.3f, 3.10f), 0), (new(11.02f, 1.9f, 5.5f), 90),
-        (new(5.2f, 3.3f, 3.12f), 0), (new(9.6f, 3.3f, 3.12f), 0), (new(7.4f, 1.95f, 9.02f), 0) };
+    /// <summary>On the walls: in the middle of the customers, by the old engine, and where the fire is tended: behind boiler and coal, and over the ash pan. With the way they face, in degrees.</summary>
+    private static readonly (Vector3 At, float Turn)[] WallLamps = { (new(14.5f, 2.3f, 3.10f), 0), (new(11.02f, 1.9f, 5.5f), 90),
+        (new(6.2f, 3.3f, 3.12f), 0), (new(7.4f, 1.95f, 9.02f), 0) };
 
     /// <summary>The lamps inside the <see cref="EngineYard"/> of level 1, by whose light the crew works in the evening.</summary>
     public static Node3D YardLamps()
@@ -61,7 +61,7 @@ public static partial class SteamScenery
             Put(root, pier.Build("Pier"), at.X, at.Z, 0, at.Y);
             Put(root, SteamHall.LampPost(1.45f), at.X, at.Z, 0, at.Y + 0.94f);
         }
-        foreach (var (at, turn) in WallLamps) Put(root, SteamHall.Sconce(at.X < 11 ? 2.0f : 1.1f, at.X < 11 ? 6 : 4.5f), at.X, at.Z, turn, at.Y);
+        foreach (var (at, turn) in WallLamps) Put(root, SteamHall.Sconce(2.4f, 7.5f), at.X, at.Z, turn, at.Y);
         return root;
     }
 }

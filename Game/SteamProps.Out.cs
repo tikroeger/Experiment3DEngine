@@ -96,14 +96,14 @@ public static partial class SteamProps
             model.With(Part("Bulbs", b =>
             {
                 const float wide = 0.50f, high = 0.40f;
-                b.Add(ModelKit.Box(Stuff.Enamel(new(0.42f, 0.055f, 0.045f), 0.35f, 0.3f), new(2 * wide + 0.13f, 2 * high + 0.13f, 0.03f), 0.03f), new(0, 1.60f, -0.012f));
-                b.Add(ModelKit.Box(Stuff.Enamel(new(0.86f, 0.78f, 0.60f), 0.4f, 0.2f), new(2 * wide + 0.08f, 2 * high + 0.08f, 0.03f), 0.025f), new(0, 1.60f, -0.004f));
+                b.Add(ModelKit.Box(Brass, new(2 * wide + 0.13f, 2 * high + 0.13f, 0.03f), 0.03f), new(0, 1.60f, -0.012f));
+                b.Add(ModelKit.Box(Stuff.Enamel(new(0.20f, 0.022f, 0.022f), 0.35f, 0.3f), new(2 * wide + 0.08f, 2 * high + 0.08f, 0.03f), 0.025f), new(0, 1.60f, -0.004f));
                 for (int i = 0; i < 20; i++)
                 {
                     // Six along the top and the bottom, four up each side, evenly round the frame.
                     var at = i < 6 ? new Vector2(-wide + 2 * wide * (i + 0.5f) / 6, high) : i < 10 ? new(wide, high - 2 * high * (i - 5.5f) / 4)
                         : i < 16 ? new(wide - 2 * wide * (i - 9.5f) / 6, -high) : new(-wide, -high + 2 * high * (i - 15.5f) / 4);
-                    b.Add(SoftMesh.Ball(glow, 0.034f, 0.034f, 0.034f, 8), new(at.X, 1.60f + at.Y, 0.035f));
+                    b.Add(SoftMesh.Ball(glow, 0.038f, 0.038f, 0.038f, 8), new(at.X, 1.60f + at.Y, 0.035f));
                 }
             }));
             model.AddChild(Lamplight.Of(new OmniLight3D { LightColor = new(1f, 0.80f, 0.50f), OmniRange = 3.2f, LightEnergy = 1.3f, LightSpecular = 0.2f, Position = new(0.2f, 1.6f, 0.7f) }, glow));

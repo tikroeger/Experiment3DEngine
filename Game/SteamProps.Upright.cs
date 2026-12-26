@@ -169,6 +169,15 @@ public static partial class SteamProps
             Swing(n, s);
             (n.Position, n.Scale) = (new(0, axis + 0.55f, -legZ + 0.02f), Vector3.One * 0.95f);
         });
+        // A lamp of its own, before the wheel and high up, by which it is oiled in the evening.
+        var opal = new StandardMaterial3D { AlbedoColor = new(1f, 0.80f, 0.50f), Roughness = 0.4f, EmissionEnabled = true, Emission = new(1f, 0.72f, 0.38f), EmissionEnergyMultiplier = 1.8f };
+        model.With(Part("Lamp", b =>
+        {
+            b.Rod(Brass, new(0.62f, top, legZ + 0.1f), new(0.62f, top + 1.0f, 0.95f), 0.022f, 10);
+            b.Add(SoftMesh.Ball(opal, 0.12f, 0.12f, 0.12f, 18), new(0.62f, top + 1.10f, 0.98f));
+            b.Add(ModelKit.Turned(Brass, 18, 30, (0.05f, 0), (0.09f, 0.03f), (0.06f, 0.05f)), new(0.62f, top + 0.97f, 0.97f));
+        }));
+        model.AddChild(Lamplight.Of(new OmniLight3D { LightColor = new(1f, 0.76f, 0.46f), OmniRange = 6.5f, LightEnergy = 2.6f, LightSpecular = 0.6f, Position = new(0.7f, top + 1.6f, 2.4f) }, opal));
         return model.Bearing(new(0, axis, -0.60f), 0.15f, 0.21f).Joint("leaking_joint", new(1.46f, 1.5f, 0), 0.14f).Gland(new(0, top + 0.20f, 0.08f));
     }
 

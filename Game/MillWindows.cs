@@ -101,8 +101,8 @@ public sealed partial class MillWindows : Node3D
             float sag = 1.0 - (1.0 - 0.30 * strain) * (1.0 - depth * crest * crest);
             vec3 lamp = mix(light, vec3(light.r, light.g * 0.62, light.b * 0.35), strain * 0.7);
             float red = alarm; // one flare that fades: rows as wide as the mill must never flash quickly, red least of all
-            ALBEDO = mix(glass, lamp * 0.6 * (1.0 - sag), on);
-            EMISSION = mix(lamp * on * 0.34 * (1.0 - sag), vec3(0.75, 0.035, 0.012), red);
+            ALBEDO = mix(glass, lamp * 0.45 * (1.0 - sag), on);
+            EMISSION = mix(lamp * on * 0.17 * (1.0 - sag), vec3(0.75, 0.035, 0.012), red);
             ROUGHNESS = mix(0.35, 0.7, on);
         }
         """;

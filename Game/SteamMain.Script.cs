@@ -250,6 +250,11 @@ public partial class SteamMain
         Check(_speed == 4, "3 does not make it fast");
         await Until("the evening", () => { KeepFire(); return _pageShown; }, 500);
         await Picture("09-page");
+        var evening = _game;
+        await Press(Key.F5);
+        await Press(Key.F9);
+        await Frames(3);
+        Check(_game != evening && _pageShown && _hud.SheetShown && _game.Day == 1, "the save of the evening was not loaded with its page");
         await ClickButton("Next day");
         Check(_game.Day == 2 && _game.Phase == SteamPhase.Day, "the next day did not come");
         await Picture("10-morning");
