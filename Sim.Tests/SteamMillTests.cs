@@ -66,20 +66,28 @@ public class SteamMillTests
     {
         var game = new SteamGame(Mill);
         var bot = new SteamBot(new("mill", ["carding", "spinning", "weaving", "finishing"], buys ? [boiler, "engine_top", "regulators", tall] : [boiler, "engine_top", "regulators"]));
+        var sums = new List<string>();
+        double promised = 0;
         while (game.Day < 6 || game.Phase != SteamPhase.Night)
         {
             Assert.True(game.Day <= 6 && game.Phase != SteamPhase.Lost, $"day {game.Day}, {game.Phase}");
             if (game.CanHireAnother) game.Hire();
             bot.Act(game);
+            if (game.Day == 6 && game.Asked is { } order) { sums.Add(game.SumOf(order)); promised += game.Brings(order).Rush; }
             if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), game.Day == 6 || game.PeakWith(wish) <= game.Makes);
             game.Step();
         }
         Assert.Equal(buys, game.IsBuilt(game.Set(tall)));
+        // What the card had said of it in the morning.
+        Assert.Equal(2, sums.Count);
+        Assert.All(sums, w => Assert.Contains(buys ? "that can be done." : "too much", w));
         var kept = game.Page.Notes.Where(n => n.Contains("well done")).ToList();
         string all = string.Join("; ", game.Page.Notes);
         Assert.True(buys ? kept.Count == 2 : kept.Count == 0, all);
         if (!buys) return;
         Assert.True(game.Makes >= 44, $"{game.Makes}");
+        double paid = kept.Sum(n => double.Parse(n.Split("brought ")[1].Split(' ')[0], System.Globalization.CultureInfo.InvariantCulture));
+        Assert.InRange(paid, promised * 0.9, promised * 1.02);
         Assert.All(game.Customers, c => Assert.True(c.GotToday * 100 >= c.WantedToday * 95, $"{c.Def.Name}: {all}"));
         using var memory = new MemoryStream();
         game.Save(memory);
