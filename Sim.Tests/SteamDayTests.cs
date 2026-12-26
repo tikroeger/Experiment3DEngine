@@ -656,6 +656,36 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.True(begun.Count >= 4);
     }
 
+    /// <summary>The storm's card names the boiler that would be enough, and goes on naming it while somebody reads: until half an hour before, when it would not get warm in time.</summary>
+    [Fact]
+    public void TheMachineThatWouldBeEnoughIsNamedUntilItIsTooLate()
+    {
+        var game = new SteamGame();
+        var bot = new AdviceBot(8);
+        while (!(game.Day == 3 && game.Asked is { Def: { Customer: "joinery" } }))
+        {
+            Assert.True(game.Day < 4);
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            if (game.Day == 2 && game.IsOpen(game.Set("engine")) && !game.IsBuilt(game.Set("engine")))
+            {
+                game.Purse.Cents = 10_000; // with the old one alone also two boilers would not be enough
+                game.Place(game.Set("engine"));
+            }
+            if (game.Advise().Buys?.Name.StartsWith("boiler", StringComparison.Ordinal) != true) bot.Act(game);
+            game.Step();
+        }
+        var storm = game.Asked!;
+        game.Purse.Cents = 10_000;
+        Assert.True(game.Clock.TimeOfDay < storm.Def.BeginsAt - 3600);
+        Assert.Contains("Until 16:15 you have promised the printing-house more too.", game.SumOf(storm));
+        while (game.Clock.TimeOfDay < storm.Def.BeginsAt - 1800)
+        {
+            Assert.Contains(" would be enough.", game.SumOf(storm));
+            game.Step();
+        }
+        Assert.DoesNotContain(" would be enough.", game.SumOf(storm));
+    }
+
     /// <summary>An engine that lacks only its pipe and its shaft is finished with an empty purse, and one that does not stand yet is not begun with one.</summary>
     [Fact]
     public void WhatIsBegunIsFinishedOnCredit()

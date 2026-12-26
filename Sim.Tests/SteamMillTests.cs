@@ -82,8 +82,8 @@ public class SteamMillTests
         Assert.Equal(buys, game.IsBuilt(game.Set(tall)));
         // What the card had said of it in the morning.
         Assert.Equal(2, sums.Count);
-        Assert.Contains(buys ? "only just, with a fast shaft" : "somebody has to do without", sums[0]);
-        Assert.Contains("somebody has to do without", sums[1]);
+        Assert.Contains(buys ? "only just, with a fast shaft" : "A tall engine with a third boiler at once (212) would be enough.", sums[0]);
+        Assert.Contains("goes short", sums[1]);
         var kept = game.Page.Notes.Where(n => n.Contains("well done")).ToList();
         string all = string.Join("; ", game.Page.Notes);
         Assert.True(buys ? kept.Count == 2 : kept.Count == 0, all);
@@ -1303,7 +1303,7 @@ public class SteamMillTests
             if (game.Asked is { } wish)
             {
                 bool clashes = game.Wishes.Any(w => w != wish && w.State is RushState.Agreed or RushState.On && w.Def.BeginsAt < wish.Def.EndsAt && wish.Def.BeginsAt < w.Def.EndsAt);
-                Assert.Equal(clashes, game.SumOf(wish).Contains("And you have promised the "));
+                Assert.Equal(clashes, game.SumOf(wish).Contains("ou have promised the "));
                 if (clashes) same++;
                 else free++;
                 game.Answer(game.Customer(wish.Def.Customer), true);
