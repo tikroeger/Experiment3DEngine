@@ -1338,6 +1338,45 @@ public class SteamMillTests
         Assert.True(seen > 0);
     }
 
+    /// <summary>Weavers without yarn take no power. On a low needle they used to keep the place of the spinners, who alone can help them, and no card came until everybody shut.</summary>
+    [Fact]
+    public void WhoeverStandsWithoutWorkKeepsNobodyOut()
+    {
+        var game = new SteamGame(Mill);
+        var bot = new AdviceBot(8);
+        while (!(game.Day == 3 && game.Clock.TimeOfDay > 14 * 3600)) // a day without a promise: nobody answers
+        {
+            Assert.True(game.Day < 4);
+            bot.Act(game);
+            game.Step();
+        }
+        var (carding, spinning, weaving, finishing) = (game.Customer("carding"), game.Customer("spinning"), game.Customer("weaving"), game.Customer("finishing"));
+        Assert.DoesNotContain(game.Wishes, w => w.State is RushState.Agreed or RushState.On);
+        game.CutOff(carding, true);
+        game.CutOff(spinning, true);
+        game.CutOff(weaving, false);
+        game.CutOff(finishing, false);
+        // Only the old engine turns: as little as the new one gives on a low needle.
+        foreach (var engine in game.Of(SteamDefs.NewEngine)) engine.Node!.Opening = 0;
+        foreach (var engine in game.Of(SteamDefs.SmallEngine)) engine.Node!.Opening = 1000;
+        int all = game.WantsNow(weaving) + game.WantsNow(finishing) + game.WantsNow(carding), room = game.WantsNow(finishing) + game.WantsNow(carding);
+        while (!(weaving.Bare && game.MakesNow >= room && game.MakesNow < all))
+        {
+            Assert.True(game.Clock.TimeOfDay < 18 * 3600, $"bare {weaving.Bare}, makes {game.MakesNow}, wanted {room} to {all}");
+            game.Step();
+        }
+        Advice card = game.Advise();
+        for (int i = 0; i < 60 * 20 && !card.Title.StartsWith("Let them on again", StringComparison.Ordinal); i++)
+        {
+            game.Step();
+            card = game.Advise();
+        }
+        Assert.Equal("Let them on again: Carding floor", card.Title); // the spinners have no wool without them
+        Assert.Contains("stands for want of yarn", card.How);
+        Assert.True(card.Do!().IsNone);
+        Assert.Equal((false, true), (carding.CutOff, weaving.CutOff));
+    }
+
     /// <summary>A mill in which the tall engine has just been finished, bought all at once in a quiet hour.</summary>
     private static (SteamGame Game, Machine Tall) WithATallEngine()
     {
