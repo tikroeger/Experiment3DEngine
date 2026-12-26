@@ -348,7 +348,10 @@ public partial class SteamMain : Node3D
         _journal.Write(_game, _game.Phase == SteamPhase.Lost ? "lost" : _game.Done ? "page, done" : "page",
             FormattableString.Invariant($"purse {_game.Purse.Crowns:0.00}; ") + string.Join("; ", _game.Page.Sold.Select(s => $"{s.Title} {s.Share / 10} %")) + "; mood " + string.Join("/", _game.Customers.Where(c => c.Signed).Select(c => c.Mood)));
         if (_game.Phase == SteamPhase.Lost) _hud.ShowLost(BeginDayAgain, () => BeginAnew());
-        else _hud.ShowPage(NextDay);
+        else _hud.ShowPage(NextDay, Works.SkipWhile(w => w.Level != _level).Skip(1).Select(w => (w.Title, (Action)(() =>
+        {
+            if (QuickSave()) Enter(w.Level);
+        }))).FirstOrDefault());
     }
 
     // ---- saving ----

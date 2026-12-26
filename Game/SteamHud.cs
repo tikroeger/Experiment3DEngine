@@ -741,7 +741,8 @@ public sealed partial class SteamHud : Control
     }
 
     /// <summary>The page of the day.</summary>
-    public void ShowPage(Action next)
+    /// <param name="on">Leads on to the next works, once these are won; without a name there are none.</param>
+    public void ShowPage(Action next, (string Name, Action Do) on = default)
     {
         var page = _game.Page;
         long sum = page.Sold.Sum(s => s.Cents) + page.Spent.Sum(s => s.Cents);
@@ -762,7 +763,7 @@ public sealed partial class SteamHud : Control
         if (_game.Tidings() is { Length: > 0 } tidings) text += "\n" + Strong(C.Accent, "What people say: ") + tidings + "\n";
         // Last, for on a full day this is the longest: what counts is to be read without scrolling.
         if (page.Notes.Count > 0) text += $"\n{Strong(C.Accent, "What happened")}\n" + string.Join("\n", page.Notes) + "\n";
-        Page(_game.OrderIsKept ? "The level is won" : _game.Done ? "The works are running" : $"Day {page.Day} is over", text, 760, (_game.Done ? "One more day" : "Next day", "play", next));
+        Page(_game.OrderIsKept ? "The level is won" : _game.Done ? "The works are running" : $"Day {page.Day} is over", text, 760, [(_game.Done ? "One more day" : "Next day", "play", next), .. _game.Done && on.Name != null ? new[] { ($"Save, and on to {on.Name}", "chevrons-right", on.Do) } : []]);
     }
 
     private static string NameOf(Entry what) => what switch { Entry.Built => "Built and mended", Entry.Refunds => "Taken down", Entry.Town => "The town", Entry.Threads => "Broken threads", _ => what.ToString() };

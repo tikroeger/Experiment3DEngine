@@ -43,9 +43,12 @@ public sealed partial class Sheet : Control
         _page.AddChild(column);
         if (title.Length > 0) column.AddChild(Ui.Heading(title));
         // As tall as what is in it, but never taller than the picture: then it scrolls, and the buttons stay in reach.
-        _scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(width, 0) };
+        _scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        // The bar has its own room beside the body. If it took it from the text, that would grow by a line, lose the bar, shrink, and so on for ever.
+        _scroll.CustomMinimumSize = new Vector2(width + _scroll.GetVScrollBar().GetCombinedMinimumSize().X, 0);
         _body = body;
-        body.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        body.CustomMinimumSize = body.CustomMinimumSize with { X = width };
+        body.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         _scroll.AddChild(body);
         column.AddChild(_scroll);
         if (answers.Length > 0)
