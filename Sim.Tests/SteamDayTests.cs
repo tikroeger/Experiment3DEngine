@@ -256,6 +256,27 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.Equal("", game.Tidings());
     }
 
+    /// <summary>A thing that was chosen in the shop waits as long as a promise is in danger.</summary>
+    [Fact]
+    public void APromiseInDangerComesBeforeWhatIsToBeBuilt()
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(new("yard", ["weavers", "printers", "fair"], ["regulators", "boiler", "engine"]));
+        bool told = false;
+        while (game.Day < 4 || game.Phase == SteamPhase.Day)
+        {
+            Assert.True(game.Day <= 4);
+            bot.Act(game);
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), wish.Def.Customer == "fair" || game.PeakWith(wish) <= game.Makes);
+            game.Step();
+            if (game.Day != 4 || game.Sim.Tick % 60 != 0 || game.WishOf(game.Customer("fair")) is not { State: RushState.On } || game.Customers.All(c => !c.Open || c.Share >= Customer.Enough)) continue;
+            var card = game.Advise(game.Set("third_regulator"));
+            Assert.DoesNotContain("build it", card.Title);
+            told |= card.Title == "Fairground: your promise";
+        }
+        Assert.True(told);
+    }
+
     /// <summary>The yard is won on the king's day, by one of his two orders, and by nobody before; also by somebody slow, and by somebody who has said no to all the others.</summary>
     [Theory]
     [InlineData(4, true)] [InlineData(15, true)] [InlineData(4, false)]

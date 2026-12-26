@@ -64,13 +64,16 @@ public partial class SteamMain
         string words = $"[b]{Capital(TitleOf(e))}[/b]";
         if (_sim.Machines.Of(e) is not { } m) return words;
         if (m.Gauge is { } gauge) return $"{words}  {MachineView.Words(gauge.Quantity, _sim.Networks.Read(gauge))}";
-        string trouble = CustomerAt(e) != null ? "" : MachineView.Trouble(m);
+        string trouble = CustomerAt(e) != null ? "" : TroubleOf(m);
         if (Handled(e, m)) words += e.Def.Name == "firebox" && m.Node!.Opening <= Banked ? "  kept low" : m.Node!.Opening == 0 ? "  shut" : $"  {m.Node.Opening / 10} % open";
         return words + (trouble != "" ? "\n" + Ui.Tint(Ui.Colours.Warn, trouble) : "") + (_selected == e ? "" : "\n" + Ui.Tint(Ui.Colours.Dim, "Click to set it or read about it"));
     }
 
     /// <summary>Has it something that is opened and shut by hand?</summary>
     private bool Handled(Entity e, Machine m) => m.Node != null && e.Def.Verb(PlantHands.OpenMore) != null && m.Def?.Regulates != true && CustomerAt(e) == null;
+
+    /// <summary>An engine on a shaft that is fast enough takes a breath now and then. That is no trouble.</summary>
+    private static string TroubleOf(Machine m) => m is { Status: MachineStatus.Blocked, Broken: false, For: "rotation" } ? "" : MachineView.Trouble(m);
 
     private string SheetOf(Entity? e)
     {
@@ -85,7 +88,7 @@ public partial class SteamMain
             if (_game.WishOf(c) is { } wish) lines.Add(Ui.Tint(Ui.Colours.Accent, $"{(wish.State == RushState.Asked ? "They ask for" : "You have promised")} more from {wish.Def.From} to {wish.Def.To}. ") + _game.SumOf(wish));
             return string.Join("\n", lines);
         }
-        string trouble = MachineView.Trouble(m);
+        string trouble = TroubleOf(m);
         if (trouble != "") lines.Add(Ui.Tint(Ui.Colours.Warn, trouble));
         foreach (var (_, fault) in _game.Ails().Where(a => a.Thing == e))
             lines.Add(Ui.Tint(fault.Stage >= FaultStage.Seen ? Ui.Colours.Bad : Ui.Colours.Warn, fault.Name == SteamGame.Joint

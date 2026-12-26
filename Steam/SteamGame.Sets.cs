@@ -49,7 +49,7 @@ public sealed partial class SteamGame
         get
         {
             bool rests = Modern.Any(m => !m.Broken) && Of(SteamDefs.SmallEngine).All(m => OpeningAsked(m.Entity!) == 0);
-            return Sets.Where(s => IsOpen(s) && !IsBuilt(s) && !(rests && s.Pieces.Any(p => p.Thing == SteamDefs.Heater)));
+            return Sets.Where(s => IsOpen(s) && !IsBuilt(s) && !(rests && s.Pieces.Any(p => p.Thing == SteamDefs.Heater))).DistinctBy(s => s.Title); // two ways to the same machine may both be open once it has been taken down
         }
     }
 
