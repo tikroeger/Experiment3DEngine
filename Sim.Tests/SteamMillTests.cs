@@ -1120,6 +1120,28 @@ public class SteamMillTests
         Assert.True(calm > 20, $"{calm}");
     }
 
+    /// <summary>Whoever is sent up to the engine again and again lets the fire go out. That is what the page of the day has to say then, and not that it was the oil can.</summary>
+    [Fact]
+    public void AFireThatWentOutIsBlamedOnWhatItWas()
+    {
+        var game = new SteamGame("steam-mill");
+        var bot = new AdviceBot();
+        while (game.Workers.Count == 0 || game.Pressure < 180 || game.Customers.All(c => !c.Spins)) { bot.Act(game); game.Step(); }
+        var engine = game.Sim.Entities.All.First(e => e.Def.Name == SteamDefs.SmallEngine);
+        Assert.Single(game.Workers);
+        bool out_ = false;
+        for (int i = 0; i < 60 * 60 * 6 && !out_ && game.Phase == SteamPhase.Day; i++)
+        {
+            if (game.Errands.Count == 0) game.SetOpening(engine, game.OpeningAsked(engine) == 500 ? 600 : 500);
+            game.Step();
+            out_ = game.Page.Notes.Any(n => n.Contains("A fire has burnt down"));
+        }
+        Assert.True(out_);
+        Assert.Contains(game.Page.Notes, n => n.Contains("A fire has burnt down: Ada was on another errand"));
+        Assert.DoesNotContain("oil can", game.Question());
+        Assert.Contains("another errand", game.Question());
+    }
+
     /// <summary>The threads have begun to strain in this second, and not a while ago with another needle.</summary>
     private static bool JustStrains(SteamGame game) => game.ThreadsStrain && game.Customers.Where(c => c.Spins).Min(c => c.HoldsFor) >= 19;
 
