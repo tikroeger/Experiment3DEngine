@@ -314,6 +314,7 @@ public sealed partial class SteamHud : Control
         {
             _sign.Visible = Hud._game.IsOffered(Customer);
             _yes.Visible = _no.Visible = Asks;
+            _yes.TooltipText = Hud._game.WishOf(Customer) is { State: RushState.Asked } wish ? Hud._game.SumOf(wish) : "";
             // Of those one does not know yet, one card is enough.
             Visible = Known(Customer) || Hud._game.Customers.First(c => !Known(c)) == Customer;
             float tall = IsLow ? Low : Tall;
@@ -340,7 +341,7 @@ public sealed partial class SteamHud : Control
             var (rush, state) = Hud._game.WishOf(c) is { } wish ? (wish.Def, wish.State) : (null, RushState.None);
             if (Asks) { Ui.Write(this, new(16, 46), $"{rush!.From}-{rush.To}, {(rush.Pays == 2 ? "double" : $"{rush.Pays:0.#} times")} pay?", Ui.Small, C.Accent); return; }
             if (!IsLow) Ui.WriteRight(this, new(Wide - 12, 24), pays, Ui.Small, C.Dim);
-            int today = c.WantedToday == 0 ? -1 : (int)(c.GotToday * 100 / c.WantedToday);
+            int today = !Hud._game.TodaySaysMuch(c) ? -1 : (int)(c.GotToday * 100 / c.WantedToday);
             string now = waits ? "waits for the shaft" : state == RushState.Agreed ? $"wants more from {rush!.From}" : rush != null ? $"rush until {rush.To}: gets {c.Share / 10} %"
                 : Hud._game.ComingUp(c) is var (turns, needs) ? $"the shaft turns {turns}, needs {needs}" : c.Service switch
             {
@@ -457,7 +458,7 @@ public sealed partial class SteamHud : Control
                 long cost = _game.CostOf(set);
                 var row = Entry(set.Title, free >= cost ? $"{cost}" : $"{Math.Max(0, Math.Floor(_game.Purse.Crowns)):0} of {cost}", free >= cost, set == chosen, () => SetChosen?.Invoke(set));
                 _shopRows.AddChild(row);
-                _shopWords.Add((row, set == chosen ? Ui.Tint(C.Accent, "Its place glows: click it there.") : set.About, set == chosen));
+                _shopWords.Add((row, set == chosen ? Ui.Tint(C.Accent, "Its place glows: click it there.") : _game.AboutOf(set), set == chosen));
             }
         if (hand)
         {
@@ -587,7 +588,7 @@ public sealed partial class SteamHud : Control
             Ui.Write(this, new(248, 119), left == 1 ? "1 bucket" : $"{left} buckets", Ui.Body, left < 10 ? C.Bad : C.Text, bold: true);
 
             Ui.Write(this, new(248, 30), "Water", Ui.Small, C.Dim);
-            Ui.Write(this, new(248, 56), $"{_level / 10:0} %", Ui.Large, _level < 250 ? C.Bad : _level < 400 ? C.Warn : C.Good, bold: true);
+            Ui.Write(this, new(248, 56), $"{_level / 10:0} %", Ui.Large, _level < 250 ? C.Bad : _level is < 400 or > 850 ? C.Warn : C.Good, bold: true);
             Ui.Write(this, new(248, 74), _level < 250 ? "under the line" : "red line: 25 %", Ui.Small, _level < 250 ? C.Bad : C.Dim);
             var glass = new Rect2(346, 14, 26, 104);
             DrawRect(glass.Grow(4), C.Accent.Darkened(0.45f));

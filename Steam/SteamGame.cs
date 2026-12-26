@@ -119,7 +119,8 @@ public sealed partial class SteamGame
 
     /// <summary>What the page of the day remembers of what happened, with the time.</summary>
     private readonly List<string> _notes = [];
-    private const int MostNotes = 8;
+    private const string ThreadsStrained = "The threads strained for the first time today";
+    private const int MostNotes = 10;
 
     /// <summary>Said, and kept for the page of the day.</summary>
     private void Record(string text, Int3? where = null, bool bad = false)
@@ -305,7 +306,10 @@ public sealed partial class SteamGame
         c.Steadily = turns >= c.Breaks ? Math.Min(full, c.Steadily + 1) : c.Steadily - (turns >= c.Def.From ? 1 : 4);
         // Said once for all floors, a moment after it begins: a shaft that only grazes the red line is no news. It also ends the fast time.
         if (before > full - 2 && c.Steadily <= full - 2 && _customers.TakeWhile(o => o != c).All(o => !o.Spins || o.Steadily > full - 2))
+        {
             Say($"The threads strain! The shaft makes only {turns} turns.", c.Def.Cell, bad: true);
+            if (_notes.Count < MostNotes && !_notes.Any(n => n.Contains(ThreadsStrained))) _notes.Add($"{Clock.TimeText}  {ThreadsStrained}, at {turns} turns.");
+        }
         if (c.Steadily > Steam.Customer.Steady) return;
         c.Steadily = 0;
         c.Broken++;

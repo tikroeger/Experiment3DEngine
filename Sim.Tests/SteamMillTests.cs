@@ -123,7 +123,86 @@ public class SteamMillTests
         // Whoever buys it knows what a boiler costs then: both are offered together, and its text has the prices as they are.
         var fresh = new SteamGame(Mill);
         Assert.Equal(fresh.Things["boiler"].After!["carding"], fresh.Things["coal_store"].After!["carding"]);
-        Assert.Contains($"for {fresh.CostOf(fresh.Set("boiler_mid"))} crowns instead of {fresh.CostOf(fresh.Set("boiler"))}", fresh.Set("store").About);
+        Assert.Contains($"for {fresh.CostOf(fresh.Set("boiler_mid"))} crowns instead of {fresh.CostOf(fresh.Set("boiler"))}", fresh.AboutOf(fresh.Set("store")));
+        // Once there is a second boiler it is no use to anybody.
+        var two = Play(["boiler_mid"], g => g.IsBuilt(g.Set("boiler_mid")));
+        Assert.DoesNotContain("second boiler", two.AboutOf(two.Set("store")));
+    }
+
+    /// <summary>While threads strain the card speaks of nothing else, and a rush that runs is the last to be cut off. The needle may stand as high as it likes.</summary>
+    [Fact]
+    public void WhileThreadsStrainTheCardStaysWithThem()
+    {
+        var game = new SteamGame(Mill);
+        var card = new AdviceBot();
+        int strained = 0;
+        while (game.Day < 3)
+        {
+            if (game.ThreadsStrain)
+            {
+                strained++;
+                foreach (var fire in game.Of("firebox")) fire.Node!.Opening = 1000;
+                if (game.WaterLevel >= 350 && !game.Of("boiler").Any(b => b.Broken)) Assert.Equal("The threads strain", game.Advise().Title);
+            }
+            else card.Act(game);
+            game.Step();
+            if (strained > 600) return;
+        }
+        Assert.True(strained > 0);
+    }
+
+    /// <summary>A damper that was shut because the needle stood high is opened again before a promise, without waiting until the needle is low.</summary>
+    [Fact]
+    public void APromiseWantsAFullFire()
+    {
+        var game = new SteamGame(Mill);
+        // Follows the card, but buys nothing: with regulators nobody has a damper in hand.
+        void Act()
+        {
+            if (game.Phase == SteamPhase.Night) game.NextMorning();
+            else if (game.Sim.Tick % 240 == 0 && game.Advise() is { Buys: null, Do: { } act }) act();
+        }
+        while (game.Asked == null && game.Day < 5)
+        {
+            Act();
+            game.Step();
+        }
+        var wish = game.Asked!;
+        game.Answer(game.Customer(wish.Def.Customer), true);
+        while (game.Clock.TimeOfDay < wish.Def.BeginsAt - 1800)
+        {
+            Act();
+            game.Step();
+        }
+        var fire = game.Of("firebox").First(f => !f.Broken);
+        for (int i = 0; i < 60 * 60 && game.Clock.TimeOfDay < wish.Def.EndsAt; i++)
+        {
+            fire.Node!.Opening = 500;
+            Assert.NotEqual("The needle is high", game.Advise().Title);
+            if (game.Advise().Title == "Open the damper") return;
+            Act(); // whatever else it wants first
+            game.Step();
+        }
+        Assert.Fail($"never told to open it; {game.Clock.TimeText}, {game.Pressure / 100.0} bar, {game.Advise().Title}");
+    }
+
+    [Fact]
+    public void AWishThatNobodyAnswersIsOnThePage()
+    {
+        var game = new SteamGame(Mill);
+        var card = new AdviceBot();
+        while (game.Asked == null && game.Day < 5)
+        {
+            card.Act(game);
+            game.Step();
+        }
+        var wish = game.Asked!;
+        while (game.Clock.TimeOfDay < wish.Def.BeginsAt + 60)
+        {
+            card.Act(game);
+            game.Step();
+        }
+        Assert.Contains(game.Page.Notes, n => n.Contains($"{game.Customer(wish.Def.Customer).Def.Title}: nobody answered them"));
     }
 
     [Fact]
