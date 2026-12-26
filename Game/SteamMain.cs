@@ -155,6 +155,7 @@ public partial class SteamMain : Node3D
         _pointer = new Pointer(game.World, view) { People = _people, Things = _things };
 
         var puffs = SoftPuffs.Create(420);
+        puffs.Wind = SteamScenery.Wind;
         _stage.AddChild(puffs);
         _stage.AddChild(_pipes = PipeView.Create(_sim, view, puffs, SteamProps.Pipes));
         _stage.AddChild(_machines = MachineView.Create(_sim, _things, _pipes, puffs));

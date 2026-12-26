@@ -72,6 +72,7 @@ public sealed partial class SteamSheet : Node3D
         AddChild(_stage = new Node3D { Name = "Page" });
         _models.Clear();
         _stage.AddChild(_puffs = SoftPuffs.Create(320));
+        _puffs.Wind = SteamScenery.Wind;
         _page = page;
         _puffs.Ragged = 1;
         _game = null;

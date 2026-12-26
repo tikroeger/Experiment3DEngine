@@ -210,6 +210,8 @@ public sealed partial class SteamView : Node3D
         s.Tended -= dt;
         s.Signs["door"] = Mathf.MoveToward(s.Signs.Door, s.Tended > 0 ? 1 : 0, 2.5f * dt);
         s.Signs["damper"] = node.Opening / 1000f;
+        // One with a stack of its own shows from afar that it burns; fresh coal makes it dark for a while.
+        s.Signs["smoke"] = Mathf.MoveToward(s.Signs["smoke"], s.Tended > 0 ? 0.80f : 0.44f, (s.Tended > 0 ? 0.5f : 0.05f) * dt);
         // One on a flue shows by its colour what air it gets: 0.5 is just right.
         if (node.Def.Fire != null && node.Air > 0)
             s.Signs["air"] = Mathf.MoveToward(s.Signs.Air, node.Air <= 1000 ? 0.10f + 0.40f * (node.Air - NetworkSim.Smoulders) / (1000f - NetworkSim.Smoulders) : Mathf.Min(1, 0.5f + 0.4f * (node.Air - 1000) / 1000f), 0.5f * dt);
