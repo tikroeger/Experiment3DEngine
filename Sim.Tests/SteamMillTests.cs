@@ -1291,6 +1291,64 @@ public class SteamMillTests
         Assert.Equal(wish.Since, other.WishOf(other.Customer(late.Name))!.Since);
     }
 
+    /// <summary>
+    /// All who run have a promise, and the threads strain: if the first promise is over before they break, nobody is to be cut off for it. On day 3 a card had said "cut off the finishing floor" thirteen minutes before the end,
+    /// and that cost the promise. Also if the other one goes on for longer: then it is the one that is over that can be cut off afterwards.
+    /// </summary>
+    [Theory]
+    [InlineData("16:30")] [InlineData("17:30")]
+    public void NobodyIsCutOffForAPromiseThatIsNearlyOver(string weavingUntil)
+    {
+        int seen = 0;
+        for (int every = 4; every <= 20 && seen < 3; every += 2)
+        {
+            var game = new SteamGame(Mill);
+            int circus = Array.FindIndex(game.Level.Rushes, r => r.Day == 3 && r.Customer == "weaving");
+            var old = game.Level.Rushes[circus];
+            game.Level.Rushes[circus] = new(old.Day, old.Customer, old.Asks, old.From, weavingUntil, old.Extra, old.Pays, old.Why);
+            var bot = new AdviceBot(every);
+            string kept = "";
+            bool broke = false;
+            game.News += n =>
+            {
+                if (n.Text.Contains("well done")) kept += n.Text;
+                broke |= n.Text.Contains("threads broke");
+            };
+            while (game.Day < 3 || game.Day == 3 && game.Clock.TimeOfDay < 16.4 * 3600 && !game.Advise().How.StartsWith("Hold on!", StringComparison.Ordinal))
+            {
+                if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+                bot.Act(game);
+                game.Step();
+            }
+            var card = game.Advise();
+            if (!card.How.StartsWith("Hold on!", StringComparison.Ordinal)) continue;
+            seen++;
+            Assert.Null(card.Do);
+            Assert.Contains(weavingUntil == "16:30" ? "last until 16:30, and then your promises are over" : "last until 16:30, and then the finishing floor's promise is over", card.How);
+            Assert.All(game.Customers, c => Assert.True(!c.CutOff || game.WishOf(c) is not { State: RushState.On }));
+            (kept, broke) = ("", false);
+            while (game.Clock.TimeOfDay < 16.5 * 3600) game.Step();
+            for (int i = 0; i < 60; i++) game.Step();
+            Assert.Contains("Finishing floor: well done", kept);
+            Assert.False(broke);
+            if (weavingUntil == "16:30") continue;
+            if (game.Advise() is { Title: "The threads strain", Do: { } cut }) cut();
+            Assert.False(game.Customer("weaving").CutOff); // theirs goes on
+        }
+        Assert.True(seen > 0);
+    }
+
+    /// <summary>Threads go four times as fast on a shaft under the slowest speed of their floor, and one that is short of steam sinks that far.</summary>
+    [Theory]
+    [InlineData(6, 188, 13, 0.5, true)] // the evening of day 3
+    [InlineData(12, 188, 13, 0.5, false)] // no time left to do anything afterwards
+    [InlineData(6, 165, 13, 0.5, false)] // under 170 already
+    [InlineData(2, 165, 13, 0.5, true)]
+    [InlineData(6, 180, 13, 5, false)] // under it in two seconds
+    [InlineData(6, 180, 20, 5, false)]
+    [InlineData(6, 180, 13, 0, true)]
+    public void ThreadsHoldOutOrNot(double seconds, int turns, int holds, double sinks, bool holdsOut) => Assert.Equal(holdsOut, SteamGame.HoldOut(seconds, turns, 170, holds, sinks));
+
     /// <summary>An offer for hours that somebody else has been promised says so by name, and only then.</summary>
     [Fact]
     public void AnOfferNamesWhoWasPromisedTheSameHours()

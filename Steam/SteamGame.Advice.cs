@@ -357,7 +357,12 @@ public sealed partial class SteamGame
             int bears = Math.Min(MakesNow * 3 / 4, MakesNow - lacks * 10 / (3 * left));
             // Whoever has a promise, now or within the hour, stays on as long as there is anybody else to cut off: a broken thread costs two crowns, a broken promise fifty.
             var held = takes.Where(IsDue).ToList();
-            if (held.Count == takes.Count) held.Clear();
+            if (held.Count == takes.Count)
+            {
+                if (OverSoon(takes, wants) is { } over)
+                    return new("The threads strain", $"Hold on! {ShaftTurns} turns are too slow, but the threads last until {over.Def.To}, and then {(takes.Count(c => WishOf(c)!.Def.EndsAt == over.Def.EndsAt) > 1 ? "your promises are" : $"the {Customer(over.Def.Customer).Def.Title.ToLowerInvariant()}'s promise is")} over. Cut nobody off before: that would cost a promise.", Customer(over.Def.Customer).Def.Cell, Urgent: true);
+                held.Clear();
+            }
             var stay = Enumerable.Range(0, 1 << takes.Count).Select(some => takes.Where((c, i) => (some >> i & 1) != 0 || held.Contains(c)).ToList()).Where(some => some.Count == held.Count || some.Sum(WantsNow) <= bears)
                 .MaxBy(some => some.Sum(Worth) + some.Sum(WantsNow))!; // first whoever has a promise, then whoever can still have a good day
             var off = stay.Count < takes.Count ? takes.Except(stay).ToList() : [takes.Except(held).MinBy(c => (Worth(c), WantsNow(c)))!]; // strong enough, and yet it has sagged: one less helps it up
@@ -369,6 +374,24 @@ public sealed partial class SteamGame
         if (Sim.Tick - _strainedAt is >= 0 and < 5 * 60 && takes.Any(c => c.Spins) && ShaftTurns < takes.Max(c => c.Breaks) + 15)
             return new("The threads strain", $"Just saved: the shaft makes {ShaftTurns} turns, and the threads need {takes.Max(c => c.Breaks)}. Wait a moment.", takes[0].Def.Cell);
         return null;
+    }
+
+    /// <summary>
+    /// All who still run have a promise: the first of these that is over before the threads break, so that nobody has to be cut off for it. Under its slowest speed a floor's threads go four times as fast,
+    /// and the shaft may sink that far on the way: some three turns in ten seconds for each of power that is missing. A few seconds have to be left, for then somebody can be cut off for nothing.
+    /// </summary>
+    private Wish? OverSoon(List<Customer> takes, int wants)
+    {
+        if (takes.Select(WishOf).Where(w => w is { State: RushState.On }).MinBy(w => w!.Def.EndsAt) is not { } first) return null;
+        double left = (first.Def.EndsAt - Clock.TimeOfDay) / (double)ClockRate, sinks = Math.Max(0, wants - MakesNow) * 0.3;
+        return takes.Where(c => c.Spins).All(c => HoldOut(left, ShaftTurns, c.Def.From, c.HoldsFor, sinks)) ? first : null;
+    }
+
+    /// <summary>Do threads that hold for so many seconds more hold out for these, on a shaft that is too slow and loses so many turns a second?</summary>
+    internal static bool HoldOut(double seconds, int turns, int from, int holds, double sinks)
+    {
+        double above = turns < from ? 0 : sinks > 0 ? (turns - from) / sinks : seconds;
+        return Math.Min(seconds, above) + 4 * Math.Max(0, seconds - above) <= holds - 3;
     }
 
     /// <summary>Has their day gone on for an hour? Before that "5 % today" reads like a fault, and is only the shaft that comes up to speed.</summary>
