@@ -482,7 +482,7 @@ public sealed partial class SteamGame
         // The boiler upstairs has a main valve of its own. It is shut only to tighten a joint, and is not to be forgotten then.
         if (started && OpeningOf("main") >= 1000 && OpenUpper(false) is { } upper) return upper;
         if (OpeningOf("main") >= 1000) return null;
-        if (Sim.Machines.Faults.Warmth(main) >= 1000) return new("Main valve: all the way", "The pipe is warm: now it can have all the steam.", main.Cell, Opens("main", 1000));
+        if (Sim.Machines.Faults.Warmth(main) >= 1000) return new(OpeningAsked(main) == 0 ? "Open the main valve" : "Main valve: all the way", "The pipe is warm: now it can have all the steam.", main.Cell, Opens("main", 1000));
         if (OpeningOf("main") == 0)
             return new("Open the main valve", (started ? "" : "There is steam enough, and behind the valve the engine is waiting. ") + "The pipe is cold: whoever is patient opens it a quarter first, and all the way when it is warm.", main.Cell, Opens("main", 250));
         return started ? null : new("The pipe warms", "The first steam is on its way to the engine. Its wheel is heavy: it takes a moment to turn.", main.Cell);

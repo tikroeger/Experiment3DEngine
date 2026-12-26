@@ -470,7 +470,7 @@ public class SteamMillTests
         int lowest = game.Pressure, seconds = 0;
         for (; seconds < 240 && game.OpeningAsked(valve) == 0; seconds++)
         {
-            Assert.True(game.Advise().Title != "Open the main valve", "it is open");
+            Assert.False(game.Advise().Title is "Open the main valve" or "Main valve: all the way", "it is open");
             for (int i = 0; i < 60; i++) { card.Act(game); game.Step(); }
             lowest = Math.Min(lowest, game.Pressure);
         }
