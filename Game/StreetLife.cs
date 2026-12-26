@@ -132,6 +132,7 @@ public sealed partial class StreetLife : Node3D
         // At the highest speed they would only rush about.
         float dt = (float)delta * Mathf.Min(_pace(), 2.5f);
         if (dt <= 0) return;
+        if (_comes.TryDequeue(out var come)) come();
         _time += dt;
         for (int i = 0; i < _ways.Count; i++)
         {
@@ -170,15 +171,25 @@ public sealed partial class StreetLife : Node3D
     /// <param name="facing">Which way they look, about Y.</param>
     public void Gather(IReadOnlyList<Vector3> places, IReadOnlyList<Vector3> from, float facing, float seconds)
     {
+        // One in each frame: to make them all at once would be seen as a jerk, at the very moment of the win.
         for (int i = 0; i < places.Count; i++)
         {
-            var p = Person(Clothes(i + 3), i + 20);
-            var start = from[i % from.Count] + new Vector3(0, 0, 0.7f * (i % 3 - 1));
-            // They leave the way they came.
-            (p.Path, p.At, p.Speed, p.Cheers, p.Facing) = (Smooth(new[] { start, start.Lerp(places[i], 0.6f), places[i] }), 0, Pace * (2.0f + 0.5f * _luck.NextSingle()), seconds + 4 * _luck.NextSingle(), facing);
-            p.Root.Visible = true;
-            _people.Add(p);
+            int n = i;
+            _comes.Enqueue(() => Come(n, places[n], from[n % from.Count], facing, seconds));
         }
+    }
+
+    private readonly Queue<Action> _comes = new();
+
+    private void Come(int i, Vector3 place, Vector3 from, float facing, float seconds)
+    {
+        var p = Person(Clothes(i + 3), i + 20);
+        var start = from + new Vector3(0, 0, 0.7f * (i % 3 - 1));
+        // They leave the way they came.
+        (p.Path, p.At, p.Speed, p.Cheers, p.Facing) = (Smooth(new[] { start, start.Lerp(place, 0.6f), place }), 0, Pace * (2.0f + 0.5f * _luck.NextSingle()), seconds + 4 * _luck.NextSingle(), facing);
+        p.Root.Position = start;
+        p.Root.Visible = true;
+        _people.Add(p);
     }
 
     private void Cheer(Walker p, Curve3D path, float dt)
