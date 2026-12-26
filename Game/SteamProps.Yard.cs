@@ -171,10 +171,10 @@ public static partial class SteamProps
             Stack(b, 0.98f, OldStack, 0.12f);
             foreach (float y in new[] { 1.02f, 0.98f + OldStack }) b.Add(Hoop(Brass, 0.155f, 0.11f, 0.05f, 24), new(0, y, 0));
         }, new(-0.82f, 0, -0.80f)));
-        return model.Smokes(new(-0.82f, 0.55f + OldStack, -0.80f), 0.27f); // from inside it: a puff has come some way before one sees it
+        return model.Smokes(new(-0.82f, 0.75f + OldStack, -0.80f), 0.27f, low: true); // from inside it: a puff has come some way before one sees it
     }
 
-    private const float OldStack = 2.6f;
+    private const float OldStack = 1.7f;
     private static StandardMaterial3D? _smoked;
     /// <summary>Soot on a wall over a fire door: black above it, thinner to the sides and upwards.</summary>
     private static StandardMaterial3D Smoked => _smoked ??= new() { AlbedoTexture = Smoke(), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, RenderPriority = 1, Roughness = 0.95f };
