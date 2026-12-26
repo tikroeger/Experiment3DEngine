@@ -201,7 +201,7 @@ public sealed partial class SteamGame
         }
         // Nothing is said of the end of a day, whose page says it, nor of what the player has only just signed.
         if (shut.Count > 0 && _customers.Any(c => c.Signed && !c.Away && c.Def.Hours[^1].To > Clock.TimeOfDay))
-            Say($"{Names(shut)} shut{(shut.Count == 1 ? "s" : "")}. Less steam is wanted now, and the fire does not know it.", shut[0].Def.Cell);
+            Say($"{Names(shut)} shut{(shut.Count == 1 ? "s" : "")}{(shut.All(c => c.Def.Hours.Any(h => h.From > Clock.TimeOfDay)) ? " for noon" : "")}. Less steam is wanted now, and the fire does not know it.", shut[0].Def.Cell);
         opened.RemoveAll(c => c.Def.Hours.All(h => Clock.TimeOfDay - h.From > ClockRate * 2));
         if (opened.Count > 0 && !Clock.Paused) Say($"{Names(opened)} open{(opened.Count == 1 ? "s" : "")}.", opened[0].Def.Cell);
         TendFires();
