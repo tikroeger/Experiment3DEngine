@@ -226,7 +226,7 @@ public sealed partial class SteamGame
         if (GoShort is { Count: > 0 } less) return Short(less);
         if (open && pressure < SinkingNeedle && !AllContent) return LowNeedle();
         if (Find("main_2") is { } shut && OpeningAsked(shut) == 0 && !UpperIsReady && Pressure >= 120)
-            return new("The upper boiler gets up steam", $"It has {UpperPressure / 100.0:0.0} bar so far. Leave its valve shut until it has about as much as the other: a cold boiler would swallow all the steam in the house.", shut.Cell);
+            return new("The upper boiler gets up steam", $"It has {UpperPressure / 100.0:0.0} bar so far, and the one in the cellar {Pressure / 100.0:0.0}. Leave its valve shut until it has about as much as the other: a cold boiler would swallow all the steam in the house.", shut.Cell);
         var shop = Shop.ToList();
         long due = DueTonight, spare = (Purse.Cents - due + Overdraft) / 100;
         var pays = shop.Where(s => CostOf(s) <= Math.Min(Purse.Free, spare)).OrderBy(s => TakesTheLastPlaceOf(s) != "").ToList(); // first what leaves room for the rest
@@ -252,7 +252,7 @@ public sealed partial class SteamGame
                 dear = null; // one thing to weigh is enough
                 now += $" There is money for {owed.Said} as well, but {due / 100} crowns are owed tonight, and you would begin tomorrow in debt.";
             }
-            return new("What to buy first?", now + (dear == null ? "" : $" {Capital(dear.Said)} needs {CostOf(dear) - Purse.Free} crowns more: is it worth waiting for?") + " On the right you can read what each is good for.",
+            return new("What to buy first?", now + (dear == null ? "" : $" {Capital(dear.Said)} needs {CostOf(dear) - Purse.Free} crowns more: is it worth waiting for?") + " On the right you can read what each is good for. A click there only shows its place: you pay when you build.",
                 pays[0].Pieces[0].Corners[0], () => Place(pays[0]), Act: "Show the places", Buys: pays[0]);
         }
         if (_customers.FirstOrDefault(IsOffered) is { } eager)

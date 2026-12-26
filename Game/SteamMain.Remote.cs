@@ -9,7 +9,7 @@ using Sim;
 // Somebody plays from outside, seeing only pictures: `-- --play=remote --remote=folder [--fast=n]`. Each file `folder/N.do` (N = 1, 2, ...) holds commands, one a line; when they are
 // done `folder/N.done` tells the time played and the new lines of the journal. Between two files everything stands still, so that thinking costs no time. With --fast all time runs n
 // times as fast, words and clicks too, so that waiting is short for whoever plays and the same for the game.
-// Commands: key R | move x y | click x y | rclick x y | button words | wait seconds | until words seconds | wheel up|down n | look x z | shot name (JPEG, 1200 wide) | tell (the numbers behind the picture) | quit. Places are pixels
+// Commands: key R | move x y | click x y | rclick x y | button words | over words (points at a button) | wait seconds | until words seconds | wheel up|down n | look x z | shot name (JPEG, 1200 wide) | tell (the numbers behind the picture) | quit. Places are pixels
 // of that picture; look brings a cell to the middle, in place of W A S D; until waits for a line of the journal with these words, or for `any`. Write a file under another name and rename it.
 public partial class SteamMain
 {
@@ -92,6 +92,7 @@ public partial class SteamMain
                 _clicks++;
                 break;
             case "button": await ClickButton(rest); _clicks++; break;
+            case "over": await MoveTo(await ButtonAt(rest)); await Wait(0.5); break;
             case "wait": await Wait(N(1)); break;
             case "until":
                 string words = string.Join(' ', w[1..^1]);
