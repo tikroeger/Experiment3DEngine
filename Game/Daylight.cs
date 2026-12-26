@@ -15,6 +15,8 @@ public partial class Daylight : Node
 
     /// <summary>The hour of the scene, 0 to 24; evening where no clock runs, for then all lamps are lit.</summary>
     public static float Hour { get; private set; } = 20;
+    /// <summary>How much day there is, 0 to 1: what glows is seen only after dark.</summary>
+    public static float Bright => Mathf.SmoothStep(7.0f, 8.6f, Hour) * (1 - Mathf.SmoothStep(16.8f, 18.4f, Hour));
 
     /// <param name="seconds">Seconds since midnight.</param>
     /// <param name="lookAt">The look at an hour from 0 to 24; that of the steam yard if left out.</param>

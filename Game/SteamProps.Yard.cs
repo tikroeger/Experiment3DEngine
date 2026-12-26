@@ -9,17 +9,17 @@ public static partial class SteamProps
     private static Material Rust => Stuff.Enamel(new(0.115f, 0.085f, 0.075f), 0.62f, 0.9f);
     private static Material Soot => Stuff.Enamel(new(0.030f, 0.028f, 0.028f), 0.8f, 0.4f);
 
-    private static void FireLight(SteamModel model, Vector3 at, float reach) =>
+    private static void FireLight(SteamModel model, Vector3 at, float reach, float strong = 1) =>
         model.With(new OmniLight3D { Name = "FireLight", Position = at, OmniRange = reach, OmniAttenuation = 1.3f, LightSpecular = 0.5f }, (n, s, t) =>
         {
             var light = (OmniLight3D)n;
             light.LightColor = HeatColour(Mathf.Max(s.Heat, 0.35f));
-            light.LightEnergy = (1.2f + 1.8f * s.Door) * s.Fire * Flicker(t);
+            light.LightEnergy = strong * (1.2f + 1.8f * s.Door) * s.Fire * Flicker(t);
             light.Visible = s.Fire > 0.02f;
         });
 
     /// <summary>A fire hole with its bars, its door and what glows behind them, facing +Z around a place on the front.</summary>
-    private static void Hearth(SteamModel model, Vector3 at, float tube)
+    private static void Hearth(SteamModel model, Vector3 at, float tube, float reach = 3.2f, float strong = 1)
     {
         float pit = -tube * 0.95f;
         model.With(Part("Hearth", b =>
@@ -34,11 +34,11 @@ public static partial class SteamProps
         var door = FireDoor(tube);
         door.Position = at + new Vector3(-tube * 0.68f, 0, 0.03f);
         model.With(door, (n, s, _) => n.Rotation = new(0, -1.9f * Mathf.SmoothStep(0, 1, s.Door), 0));
-        FireLight(model, at + new Vector3(0, -0.05f, 0.7f), 3.2f);
+        FireLight(model, at + new Vector3(0, -0.05f, 0.7f), reach, strong);
         model.FireMouth(at + new Vector3(0, tube * 0.3f, 0.03f), tube);
-        static bool Lit(Node3D n, SteamSigns s, float t)
+        bool Lit(Node3D n, SteamSigns s, float t)
         {
-            Burn(n, s.Heat, t, 3.2f);
+            Burn(n, s.Heat, t, 3.2f + 0.45f * (strong - 1));
             return true;
         }
     }
@@ -161,7 +161,8 @@ public static partial class SteamProps
             b.Add(ModelKit.Box(Steel, new(1.98f, 0.025f, 0.10f), 0.008f), new(0, 0.125f, 1.0f));
             for (int i = 0; i < 6; i++) b.Add(ModelKit.Disc(Iron, 0.022f, 0.03f, 0.008f, 8), new(-0.85f + 0.34f * i, -0.22f, 1.045f), AlongZ);
         }));
-        Hearth(model, new(0, 0.60f, 0.95f), 0.32f);
+        // Wide, and with light on the ground before it: whether there is fire is what one looks for first.
+        Hearth(model, new(-0.12f, 0.63f, 0.95f), 0.47f, 6.5f, 5);
         // Each time the door is opened a little smoke comes out over it, for thirty years now.
         model.With(new MeshInstance3D { Name = "Blackened", Mesh = new QuadMesh { Size = new(1.72f, 0.84f) }, MaterialOverride = Smoked, Position = new(0, 0.55f, 0.9345f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }, (_, _, _) => { });
         WorkLamp(model, new(-0.92f, 0.97f, 0.88f), new(-0.55f, 2.25f, 1.10f), 1.0f, 2.0f, 4.6f); // over boiler and fire
@@ -171,6 +172,12 @@ public static partial class SteamProps
             Stack(b, 0.98f, OldStack, 0.12f);
             foreach (float y in new[] { 1.02f, 0.98f + OldStack }) b.Add(Hoop(Brass, 0.155f, 0.11f, 0.05f, 24), new(0, y, 0));
         }, new(-0.82f, 0, -0.80f)));
+        // The fire shines up through it: a red mouth, and after dark the smoke is lit from below.
+        var mouth = new StandardMaterial3D { AlbedoColor = new(0.02f, 0.015f, 0.012f), EmissionEnabled = true, Emission = new(1f, 0.34f, 0.08f) };
+        model.With(new MeshInstance3D { Name = "Mouth", Mesh = ModelKit.Disc(mouth, 0.10f, 0.02f, 0.004f, 20), Position = new(-0.82f, 1.075f + OldStack, -0.80f) },
+            (n, s, t) => mouth.EmissionEnergyMultiplier = 4 * s.Heat * Flicker(t));
+        model.With(new OmniLight3D { Name = "MouthLight", LightColor = new(1f, 0.50f, 0.20f), OmniRange = 4.2f, OmniAttenuation = 0.8f, LightSpecular = 0, Position = new(-0.80f, 1.25f + OldStack, -0.40f) }, (n, s, t) =>
+            (n.Visible, ((OmniLight3D)n).LightEnergy) = (s.Fire > 0.02f, 9 * s.Heat * Flicker(t) * (1 - 0.92f * Daylight.Bright)));
         return model.Smokes(new(-0.82f, 0.75f + OldStack, -0.80f), 0.27f, low: true); // from inside it: a puff has come some way before one sees it
     }
 
