@@ -424,6 +424,10 @@ public sealed partial class SteamGame
 
     /// <summary>Joined now they would soon stand for want of work, for the floor before them stands as well.</summary>
     private bool HasNoWork(Customer c) => LivesOn(c) is { Open: true, Away: false, Idles: true };
+    /// <summary>
+    /// Is it worth sending for them today? Not for a quarter of an hour before they shut; and not if they stand without work and whoever could bring them some has gone home.
+    /// </summary>
+    private bool HelpsNow(Customer c) => c.Def.Hours.Where(h => h.From <= Clock.TimeOfDay && Clock.TimeOfDay < h.To).All(h => h.To - Clock.TimeOfDay > 1200) && !(c.Bare && LivesOn(c) is { Open: false });
     /// <summary>Does this one live on that one, or on somebody who does?</summary>
     private bool LivesOnToo(Customer c, Customer from) => LivesOn(c) is { } o && (o == from || LivesOnToo(o, from));
 
@@ -441,12 +445,12 @@ public sealed partial class SteamGame
         int wants = _customers.Where(c => c.Signed && c.Open && !c.Away && !c.CutOff && !(free && c.Bare)).Sum(WantsNow);
         // Nor just before a promise for which they would have to go again.
         int soon = SoonMore;
-        if (_customers.Where(c => (soon == 0 || wants + soon + WantsNow(c) <= Makes) && ShaftTurns >= WellUp(c) && c.Signed && c.Open && !c.Away && c.CutOff && wants + WantsNow(c) <= MakesNow).MinBy(c => (HasNoWork(c), !CanBeGood(c), WantsNow(c))) is not { } back) return null;
+        if (_customers.Where(c => HelpsNow(c) && (soon == 0 || wants + soon + WantsNow(c) <= Makes) && ShaftTurns >= WellUp(c) && c.Signed && c.Open && !c.Away && c.CutOff && wants + WantsNow(c) <= MakesNow).MinBy(c => (HasNoWork(c), !CanBeGood(c), WantsNow(c))) is not { } back) return null;
         // With work again they would pull as well: if that is too much they wait until there is power for them too.
         var waits = _customers.Where(c => free && c.Bare && !c.CutOff && c.Signed && c.Open && !c.Away && LivesOnToo(c, back) && wants + WantsNow(back) + WantsNow(c) > MakesNow).ToList();
         return new($"Let them on again: {back.Def.Title}", waits.Count == 0 ? $"The shaft makes {ShaftTurns} turns and has speed to spare. One after the other, and no more than it bears."
             : $"The {waits[0].Def.Title.ToLowerInvariant()} stands for want of {waits[0].Def.Stuff} and takes nothing. Let the {back.Def.Title.ToLowerInvariant()} work in its place; it comes back when there is power for both.", back.Def.Cell,
-            () => { CutOff(back, false); foreach (var c in waits) CutOff(c, true); return Reason.None; }, Act: "Let them on", Holds: () => back.CutOff);
+            () => { CutOff(back, false); foreach (var c in waits) CutOff(c, true); return Reason.None; }, Act: waits.Count > 0 ? "Swap them" : "Let them on", Holds: () => back.CutOff);
     }
 
     /// <summary>Too little pressure to drive even the pump; and until there is clearly enough again, or the card would change with every breath of the needle.</summary>
