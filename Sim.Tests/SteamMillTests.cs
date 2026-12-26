@@ -455,6 +455,38 @@ public class SteamMillTests
         Assert.True(lowest >= 60, $"{lowest}");
     }
 
+    /// <summary>
+    /// The upper boiler has steam, its main valve is shut, and the needle hangs. That valve is named before anything about waiting, coal or dampers, and by one card that stays:
+    /// it once cost a whole day in which the card said "now it needs time", or that and "Open the damper" in turn. Whoever does what it says has a good needle again.
+    /// </summary>
+    [Fact]
+    public void AShutValveUpstairsIsNamedBeforeAnyWaiting()
+    {
+        var game = Play(["boiler_mid", "engine_top", "regulators"], g => g.Day == 4 && g.Phase == SteamPhase.Day && g.Clock.TimeOfDay > 8 * 3600);
+        var valve = game.Find("main_2")!;
+        Assert.True(game.SetOpening(valve, 0).IsNone);
+        int named = 0;
+        string before = "";
+        int changes = 0;
+        for (int i = 0; i < 3 * 30 * 60; i++)
+        {
+            game.Step();
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), false);
+            if (game.OpeningAsked(valve) > 0 || game.Pressure >= SteamGame.GoodNeedle || !game.UpperIsReady || game.UpperPressure <= game.Pressure + 20) continue;
+            string title = game.Advise().Title;
+            Assert.DoesNotContain(title, new[] { "The needle is low", "Open the damper", "Keep it steady", "What to buy first?" });
+            if (title == "Open the upper main valve") named++;
+            if (title != before) changes++;
+            before = title;
+        }
+        Assert.True(named > 600, $"{named}");
+        Assert.True(changes <= 6, $"{changes} cards in three hours");
+        var hand = new AdviceBot();
+        for (int i = 0; i < 3 * 30 * 60 && game.Phase == SteamPhase.Day; i++) { hand.Act(game); game.Step(); }
+        Assert.Equal(1000, game.OpeningAsked(valve));
+        Assert.True(game.Pressure >= SteamGame.GoodNeedle, $"{game.Pressure}");
+    }
+
     /// <summary>With a boiler on two floors the pipe has steam from both sides. Whoever follows the card gets a leaking joint tight all the same, and both valves are open again afterwards.</summary>
     [Fact]
     public void AJointIsTightenedWithTwoBoilersOnThePipe()

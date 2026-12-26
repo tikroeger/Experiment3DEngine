@@ -180,7 +180,16 @@ public sealed partial class PipeView : Node3D
             if (m.Entity is not { } e) continue;
             foreach (var c in _sim.Building.Connections(e))
             {
-                if (c.World || !c.Joined || c.Side == NetworkSides.None) continue;
+                if (c.World || !c.Joined) continue;
+                if (c.Side == NetworkSides.None)
+                {
+                    // The shaft begins inside the box of its engine, in a cell that the engine leaves free: nothing to draw towards, but it is this one that turns it.
+                    if (c.Role == NetworkPortRole.Output)
+                        for (ushort k = 0; k < kinds.Count; k++)
+                            if (kinds[k].RatedSpeed > 0 && nets.Catalog.RootOf(k) == k && (kinds[k].Name == c.Kind || kinds[k].Medium == c.Medium) && nets.TryGetSegment(c.Beyond, k, out var begins))
+                                driven.TryAdd((c.Beyond, begins.Kind), NetworkSides.None);
+                    continue;
+                }
                 for (ushort k = 0; k < kinds.Count; k++)
                 {
                     if (nets.Catalog.RootOf(k) != k || !(kinds[k].Name == c.Kind || kinds[k].Medium == c.Medium || (c.Medium == PlantKit.Heat && kinds[k].Substance != null))) continue;
@@ -252,7 +261,8 @@ public sealed partial class PipeView : Node3D
 
     /// <summary>
     /// Through which sides the power leaves each piece of shaft for the next. Where all engines are on one side of a joint, or all that take power on the other, there is only
-    /// one answer; between two engines that both have takers beside them it is a guess, and so it is in a ring. Shafts that nothing turns are left out.
+    /// one answer. Else it comes from the side that has more engines for its takers, as if all engines were as strong and all takers as hungry; and a ring is cut open somewhere.
+    /// Shafts that nothing turns are left out.
     /// </summary>
     private Dictionary<(Int3, ushort), NetworkSides> Onwards(Dictionary<(Int3, ushort), NetworkSides> driven, Dictionary<(Int3, ushort), NetworkSides> into)
     {
@@ -276,12 +286,12 @@ public sealed partial class PipeView : Node3D
                 }
             }
             var behind = order.ToDictionary(o => o.At, o => (Engines: driven.ContainsKey(o.At) ? 1 : 0, Takers: (into.GetValueOrDefault(o.At) & ~driven.GetValueOrDefault(o.At)) != 0 ? 1 : 0));
-            int takers = behind.Values.Sum(b => b.Takers);
+            int engines = behind.Values.Sum(b => b.Engines), takers = behind.Values.Sum(b => b.Takers);
             for (int i = order.Count - 1; i > 0; i--)
             {
                 var (at, from, way, back) = order[i];
                 var b = behind[at];
-                if (b.Engines > 0 && b.Takers < takers && b.Takers == 0) on[at] |= back;
+                if (b.Engines * takers > b.Takers * engines || b.Engines > 0 && b.Takers == 0) on[at] |= back;
                 else on[from] |= way;
                 behind[from] = (behind[from].Engines + b.Engines, behind[from].Takers + b.Takers);
             }
@@ -342,7 +352,8 @@ public sealed partial class PipeView : Node3D
         bool sucks = kind.HoldsVacuum && state.Pressure < -20;
         if (kind.Substance != null)
             return new(Step((state.Celsius - 85) / 110), Step(state.Ice / 700f), Step(sucks ? 1 : state.Liquid + state.Gas == 0 ? 0 : 0.35f + Math.Max(state.Level / 400f, state.Pressure / 200f)), state.Creaking ? 1 : 0);
-        if (kind.RatedSpeed > 0) return new(0, 0, 1, state.Creaking ? 1 : 0);
+        // A shaft with a band pales as it comes to a stand: at rest the band means nothing, and it is to wake up with the first steam.
+        if (kind.RatedSpeed > 0) return new(0, 0, look.Winding == null ? 1 : Step(state.Speed / 90f), state.Creaking ? 1 : 0);
         bool live = stats.Delivered > 0 || stats.Offered > 0;
         return new(live ? 1 : 0, 0, live ? 1 : 0.45f, 0);
     }

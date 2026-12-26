@@ -131,6 +131,8 @@ public sealed partial class SteamGame
         if (hungry != null && CoalOn(hungry) == 0) return Coal();
         // Seconds count here, and N must not mean something else every other moment: it stands above everything that can wait, and until the strain is over.
         if (Straining() is { } strain) return strain;
+        // A needle that hangs while a boiler full of steam stands behind a shut valve: no waiting, no coal and no damper helps as much as that valve.
+        if (started && pressure < GoodNeedle && UpperPressure > pressure + 20 && OpenUpper(true) is { } joins) return joins with { Urgent = true };
         bool near = RushIsNear;
         if (hungry != null && pressure <= 400) return Coal(); // and not "shut the damper" for a needle that falls by itself in a moment
         foreach (var fire in fires)
@@ -287,8 +289,12 @@ public sealed partial class SteamGame
         return null;
     }
 
+    /// <summary>Too little pressure to drive even the pump; and until there is clearly enough again, or the card would change with every breath of the needle.</summary>
+    private bool IsFaint() => _faint = Pressure < (_faint ? 130 : 100);
+    private bool _faint;
+
     /// <summary>A damper that nobody holds and that is not all the way open. While the pump gives all it has it waits for two fifths of a glass, or two cards would undo each other; but not on a needle that cannot drive the pump.</summary>
-    private Advice? WideOpen(List<Entity> fires, int level) => (level >= 250 && (Pressure < 100 || OpeningOf("pump") < 1000 || fires.Count < 2) || level >= 400) && fires.FirstOrDefault(f => OpeningAsked(f) < 1000 && Sim.Machines.Of(f) is { Node: not null } m && HolderOf(m) == null) is { } fire
+    private Advice? WideOpen(List<Entity> fires, int level) => (level >= 250 && (IsFaint() || OpeningOf("pump") < 1000 || fires.Count < 2) || level >= 400) && fires.FirstOrDefault(f => OpeningAsked(f) < 1000 && Sim.Machines.Of(f) is { Node: not null } m && HolderOf(m) == null) is { } fire
         ? new("Open the damper", $"{(RushIsNear ? "You have promised more power, and that takes a full fire. " : "More air, more fire. ")}Click the firebox{(IsUp(fire.Cell) ? " upstairs" : "")} and open it all the way.", fire.Cell, () => SetOpening(fire, 1000)) : null;
 
     private Advice Asks(Wish wish) =>
@@ -342,10 +348,11 @@ public sealed partial class SteamGame
     private Advice? OpenUpper(bool needed)
     {
         if (!UpperIsReady || Mains.FirstOrDefault(v => v != Find("main") && OpeningAsked(v) < 1000) is not { } valve) return null;
+        if (InCare(valve) || Ails().Any(a => a.Thing == valve && a.Fault.Name == Joint)) return null; // it is shut to be tightened
         bool warm = Sim.Machines.Faults.Warmth(valve) >= 1000;
         if (!warm && (!needed || OpeningAsked(valve) > 0)) return null;
         return new($"Open the {ValveName(valve)}", $"The boiler up there has {UpperPressure / 100.0:0.0} bar of its own, and its valve is {(OpeningAsked(valve) == 0 ? "still shut" : "only a little open")}. "
-            + (warm ? "Open it, and both work together." : "Its steam can drive the pump in the cellar. The pipe is cold: a quarter first."), valve.Cell, () => SetOpening(valve, warm ? 1000 : 250));
+            + (warm ? "Open it, and both work together." : "All its steam blows away unused. The pipe is cold: a quarter first, and all the way when it is warm."), valve.Cell, () => SetOpening(valve, warm ? 1000 : 250));
     }
 
     private Advice? OpenMain(bool started)
