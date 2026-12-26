@@ -434,8 +434,17 @@ public class SteamMillTests
         Assert.True(wish is { State: RushState.Asked or RushState.Agreed } && wish.Def.BeginsAt > 14 * 3600, $"{wish?.Def.From} {wish?.State}");
         if (wish!.State == RushState.Asked) game.Answer(spinning, true);
         game.CutOff(game.Customers.Single(c => c.Name == "carding"), true);
-        for (; game.Clock.TimeOfDay < wish.Def.BeginsAt - 3600; game.Step())
-            if (game.Sim.Tick % 60 == 0) Assert.False(game.Advise().Title == "Spinning floor: no more carded wool", game.Clock.TimeText);
+        var hand = new AdviceBot(4);
+        int stood = 0;
+        for (; game.Clock.TimeOfDay < 13 * 3600; game.Step())
+        {
+            // Fire, water and oil are minded; who has been cut off stays so.
+            var card = game.Advise();
+            Assert.False(card.Title == "Spinning floor: no more carded wool", game.Clock.TimeText);
+            if (spinning.Bare) stood++;
+            if (card.Act != "Cut them off" && !card.Title.StartsWith("Let them on again")) hand.Act(game);
+        }
+        Assert.True(stood > 0, "they never ran out");
     }
 
     /// <summary>Store below, engine on the engine floor: then no boiler has a place. That may happen, but it is said before, and afterwards what would have to come down.</summary>

@@ -123,6 +123,8 @@ public sealed partial class SteamGame
             }, true, Act: burning.Count > 0 ? "Do both" : null);
         }
         if (OpeningOf("cock") > 0 && (level > 550 || pressure > 150)) return new("Shut the filling cock", "The pump can do it again.", At("cock"), Opens("cock", 0));
+        // The moment the whole level was for: only a boiler that is nearly empty, or something broken, talks over it.
+        if (!Done && OrderIsKept && Glasses.All(g => g >= Dry) && Sim.Tick - _keptAt is >= 0 and < 12 * 60) return new("The great order is kept!", $"{Level.Order!.Who} has what was promised, and tonight the level is won. Bring the day home, and let those on again who did without.");
         if (WaterFor("glass", "pump", below, pressure) is { } water) return water.Do == null && OpenUpper(true) is { } wayOut ? wayOut : water;
         if (WaterFor("glass_2", "pump_2", fires.Except(below).ToList(), UpperPressure) is { } above) return above;
         // Whoever takes their time on the first morning is not to lose the thread over coal and needle: nothing goes on before this valve is open.
@@ -151,8 +153,6 @@ public sealed partial class SteamGame
         foreach (var (glass, pump) in new[] { ("glass", "pump"), ("glass_2", "pump_2") })
             if (Sim.Networks.FindGauge(glass)?.Value > 750 && OpeningOf(pump) > 500 && !IsHeld(pump))
                 return new("Less water", "The glass fills up, and every bucket of cold water costs heat. Shut the pump to a half.", At(pump), Opens(pump, 500));
-        // The moment the whole level was for: nothing that can wait talks over it.
-        if (!Done && OrderIsKept && Sim.Tick - _keptAt is >= 0 and < 12 * 60) return new("The great order is kept!", $"{Level.Order!.Who} has what was promised, and tonight the level is won. Bring the day home, and let those on again who did without.");
         // And before anything that is only care: the question the level is won with.
         if (!Done && _wishes.FirstOrDefault(w => w.State == RushState.Asked && w.Def.Wins) is { } great) return Asks(great);
         // Not before, whatever the needle says: it would boil away what has just come in. And also if the damper has been opened by hand meanwhile.

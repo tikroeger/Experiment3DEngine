@@ -59,6 +59,8 @@ public partial class SteamMain : Node3D
     private readonly Dictionary<Customer, long> _paid = new();
 
     private int _speed = 1;
+    /// <summary>When the great order was kept, in real milliseconds; 0 for not yet.</summary>
+    private ulong _wonAt;
     private bool _paused, _byPlayer, _pageShown, _hadCoin;
     private double _words;
     private readonly AdviceCard _card = new();
@@ -234,7 +236,9 @@ public partial class SteamMain : Node3D
     private void OnNews(SteamNews news)
     {
         // News without words: something can be heard that the player knows. Time slows down, and the ear has some seconds before the eye is told.
-        if (news.Text != "") _hud.Say(news.Text);
+        // The words of the win stand for some seconds, whatever else happens in them: it is in the journal, and what is dangerous stands on the card.
+        if (news.Great) _wonAt = Time.GetTicksMsec();
+        if (news.Text != "" && (news.Great || _wonAt == 0 || Time.GetTicksMsec() - _wonAt > 8000)) _hud.Say(news.Text);
         _journal.Write(_game, news.Bad ? "trouble" : news.Text == "" ? "to be heard" : "news", news.Text);
         if (_byPlayer) return;
         // Four floors may break in the same moment: one bell for them, not four on top of each other.
@@ -250,7 +254,7 @@ public partial class SteamMain : Node3D
             SteamScenery.Gather(_life, IsHouse ? 15.6f : 17.2f, IsHouse ? 5 : 3, IsHouse ? 21 : 18, Feast.Lasts);
             if (_stage.FindChild("MillWindows", true, false) is MillWindows windows) windows.Feast = Feast.Lasts;
         }
-        if (news.Bad || news.Calls) SlowDown(news.Text);
+        if (news.Bad || news.Calls || news.Great) SlowDown(news.Text);
     }
 
     /// <summary>When somebody waits for an answer, something is wrong or can be heard for the first time, time goes at its normal pace again. That a customer opens or shuts is no reason.</summary>
