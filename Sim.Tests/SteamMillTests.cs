@@ -530,6 +530,57 @@ public class SteamMillTests
         if (!stays && first == "Spinning") Assert.Contains(game.Page.Notes, n => n.Contains("they had no more yarn, for the spinning floor stood"));
     }
 
+    /// <summary>On the great day of either level no answer to "who does without" keeps fewer promises than leaving the question, nor does cutting off the only one who can be spared; and a question has more than one answer.</summary>
+    [Theory]
+    [InlineData("steam-yard", 4)] [InlineData("steam-yard", 15)] [InlineData(Mill, 4)] [InlineData(Mill, 15)]
+    public void NoAnswerIsWorseThanNone(string level, int every)
+    {
+        var game = new SteamGame(level);
+        var card = new AdviceBot(every);
+        int great = level == Mill ? 6 : 5, asked = 0;
+        string before = "";
+        while (game.Day < great || game.Phase == SteamPhase.Day)
+        {
+            Assert.True(game.Day <= great && game.Phase != SteamPhase.Lost);
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            if (game.Day == great && game.Sim.Tick % 60 == 0 && game.Advise() is { Act: "Cut them off", Do: not null } asks && asks.Title.EndsWith("your promise"))
+            {
+                Assert.NotEqual(1, asks.Or?.Count);
+                var or = asks.Or?.Select(o => o.Label).ToList() ?? [game.Customers.Single(c => c.Def.Cell == asks.Where).Def.Title.Replace(" floor", "")];
+                string all = string.Join(",", or);
+                if (all != before)
+                {
+                    (before, asked) = (all, asked + 1);
+                    int left = Kept("");
+                    foreach (var answer in or) Assert.True(Kept(answer) >= left, $"{game.Clock.TimeText} {answer}: {asks.How}");
+                }
+            }
+            card.Act(game);
+            game.Step();
+        }
+        Assert.True(asked > 0);
+
+        // How many promises are kept if this one goes, or if the question is left and all the rest done.
+        int Kept(string who)
+        {
+            using var file = new MemoryStream();
+            game.Save(file);
+            file.Position = 0;
+            var other = new SteamGame(level);
+            other.Load(file);
+            int kept = 0;
+            other.News += n => { if (n.Text.Contains("well done")) kept++; };
+            if (who != "") other.CutOff(other.Customers.Single(c => c.Def.Title.Replace(" floor", "") == who), true);
+            var hand = new AdviceBot(6);
+            while (other.Phase == SteamPhase.Day)
+            {
+                if (who != "" || other.Advise() is not { Act: "Cut them off" }) hand.Act(other);
+                other.Step();
+            }
+            return kept;
+        }
+    }
+
     /// <summary>What a floor has lying by, and that it stands for want of it, is in the save; it comes back when the floor before it runs again.</summary>
     [Fact]
     public void AFloorWithoutYarnWaitsAlsoAfterALoad()

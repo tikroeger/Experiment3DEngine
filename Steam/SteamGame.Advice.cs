@@ -299,6 +299,9 @@ public sealed partial class SteamGame
         return null;
     }
 
+    /// <summary>What promises that begin within the hour will want on top of now.</summary>
+    private int SoonMore => _wishes.Where(w => w.State == RushState.Agreed && Clock.TimeOfDay > w.Def.BeginsAt - 3600).Sum(w => w.Def.Extra);
+
     private Advice? LetOnAgain()
     {
         // By hand one may cut off whoever has a promise as well, or forget them.
@@ -310,7 +313,7 @@ public sealed partial class SteamGame
             return new($"Let them on again: {noon.Def.Title}", "It is noon and nobody pulls at the shaft. Joined now, they begin with the others.", noon.Def.Cell, () => { CutOff(noon, false); return Reason.None; }, Act: "Let them on", Holds: () => noon.CutOff);
         int wants = _customers.Where(c => c.Signed && c.Open && !c.Away && !c.CutOff).Sum(WantsNow);
         // Nor just before a promise for which they would have to go again.
-        int soon = _wishes.Where(w => w.State == RushState.Agreed && Clock.TimeOfDay > w.Def.BeginsAt - 3600).Sum(w => w.Def.Extra);
+        int soon = SoonMore;
         if (_customers.Where(c => (soon == 0 || wants + soon + WantsNow(c) <= Makes) && ShaftTurns >= WellUp(c) && c.Signed && c.Open && !c.Away && c.CutOff && wants + WantsNow(c) <= MakesNow).MinBy(c => (!CanBeGood(c), WantsNow(c))) is { } back)
             return new($"Let them on again: {back.Def.Title}", $"The shaft makes {ShaftTurns} turns and has speed to spare. One after the other, and no more than it bears.", back.Def.Cell, () => { CutOff(back, false); return Reason.None; }, Act: "Let them on", Holds: () => back.CutOff);
         return null;
@@ -414,7 +417,7 @@ public sealed partial class SteamGame
                 + (Errands.Count > 0 ? "whoever stokes is on another errand. Give no other until the needle climbs." : "somebody is on the way with some."), empty.Cell, Holds: Low);
         int wants = _customers.Where(c => c.Open && !c.Away && !c.Idles).Sum(WantsNow);
         return wants > Makes
-            ? new(title, bar + $"They want {wants} units of power, and the works make about {Makes}. {(_customers.Any(c => c.Open && !c.Away && !c.Idles && WishOf(c) is not { State: RushState.On }) ? "The needle will go on falling until somebody shuts, or is cut off." : "Nobody is left who could do without, so it stays low until the promise is over: keep coal on the fires and the dampers wide.")}", Find("boiler")?.Cell, Holds: Low)
+            ? new(title, bar + $"They want {wants} units of power, and the works make about {Makes}. {(_wishes.Where(w => w.State == RushState.On).MaxBy(w => w.Def.EndsAt) is { } runs && LastsUntil(null, runs.Def.EndsAt).Comes >= 880 ? $"It will be close, but it can last until {runs.Def.To}: coal on the fires, and the dampers wide." : _customers.Any(c => c.Open && !c.Away && !c.Idles && WishOf(c) is not { State: RushState.On }) ? "The needle will go on falling until somebody shuts, or is cut off." : "Nobody is left who could do without, so it stays low until the promise is over: keep coal on the fires and the dampers wide.")}", Find("boiler")?.Cell, Holds: Low)
             : new(title, bar + $"The damper is open and the works can do it: now it needs time.{(_workers.Count == 1 ? $" Send {Stoker} nowhere else until the needle climbs." : "")}", Find("boiler")?.Cell, Holds: Low);
     }
 
@@ -434,23 +437,24 @@ public sealed partial class SteamGame
         var on = due.MaxBy(w => w.Def.EndsAt)!;
         int now = _customers.Where(c => c.Open && !c.Away && !c.Idles).Sum(WantsNow), wants = now + due.Where(w => w.State == RushState.Agreed).Sum(w => w.Def.Extra), makes = Makes;
         if (wants <= makes) return null;
-        // Not only when somebody goes short already: by then boilers and wheels are empty, and it is too late for the choice. Nine tenths are promised, so the last minutes may be thin.
-        long ends = on.Def.EndsAt, nearly = ends - (ends - on.Def.BeginsAt) / 12, lasts = LastsUntil(null, ends).Sags;
-        if (GoShort.Count == 0 && lasts >= nearly) return null;
-        if (_customers.Where(c => c.Signed && c.Open && !c.Away && !c.Idles && !due.Contains(WishOf(c)!)).ToList() is not { Count: > 0 } others) return null;
-        // While a promise runs nothing can be built in time. One of the others does without: who, is not for the card to say. First the smallest with which it is enough,
-        // and whoever is needed for the promise itself comes last.
-        bool Needed(Customer c) => StarvesIn(c) is var dry && dry < 20 && dry < (ends - Clock.TimeOfDay) / ClockRate;
-        if (others.Any(c => !Needed(c))) others.RemoveAll(Needed);
-        // First whoever helps for longest. Also one who is needed after an hour: somebody else can take their place then.
-        var ways = others.Select(c => (Who: c, Goes: LastsUntil(c, ends))).Select(w => (w.Who, Till: w.Goes.Sags, Good: Math.Min(w.Goes.Sags, w.Goes.Starves), Dry: w.Goes.Starves < w.Goes.Sags))
-            .OrderBy(w => (w.Good < nearly, w.Good < nearly ? -w.Good : 0, WantsNow(w.Who))).Take(3).ToList();
-        // Whoever goes now would take a floor with a promise along before the shaft sags: then it is better left as it is. With a needle that is down already any of the others helps.
-        if (ways[0].Good < nearly && ways[0].Good <= lasts + 600 && (ways[0].Dry || LivesOn(ways[0].Who) is { CutOff: true })) return null; // or would soon stand by itself, for want of work
-        string Till(long till) => till >= ends ? "to the end" : till >= nearly ? "almost to the end" : $"until {ScenarioTime(till)}";
+        // Not only when somebody goes short already: by then boilers and wheels are empty, and it is too late for the choice. But not for nothing either: nine tenths are promised,
+        // and a reserve that ends a while before the promise does may still be enough for that.
+        long ends = on.Def.EndsAt;
+        var (lasts, comes, _) = LastsUntil(null, ends);
+        if (GoShort.Count == 0 && lasts >= ends - (ends - on.Def.BeginsAt) / 12) return null;
+        // While a promise runs nothing can be built in time. One of the others does without: who, is not for the card to say. One whose own supply is cut off soon stands by itself,
+        // and one who would have to come back at once, for yarn is short already, stays.
+        bool Needed(Customer c) => StarvesIn(c) is var dry && dry <= 24 && dry < (ends - Clock.TimeOfDay) / ClockRate;
+        var ways = _customers.Where(c => c.Signed && c.Open && !c.Away && !c.Idles && !due.Contains(WishOf(c)!) && LivesOn(c) is not { CutOff: true } && !Needed(c)).Select(c => (Who: c, Goes: LastsUntil(c, ends)))
+            .OrderBy(w => (-Math.Min(w.Goes.Comes, 940), WantsNow(w.Who))).Take(3).ToList();
+        if (ways.Count == 0) return null;
+        // Where every answer takes a floor with a promise along, unless somebody comes back to it in time, it is asked only if it has to be; and one such answer alone is no question.
+        if (ways.All(w => w.Goes.Starves) && (ways.Count == 1 || comes >= 895 || ways.All(w => LastsUntil(w.Who, ends, true).Comes <= comes + 10))) return null;
+        bool only = ways.Count == 1; // one answer is no question: then the card says it
+        string Till(long till) => till >= ends ? "to the end" : $"until {ScenarioTime(till)}";
         return new($"{Customer(on.Def.Customer).Def.Title}: your promise", $"{(soon != null ? $"From {soon.Def.From} to {on.Def.To}" : $"Until {on.Def.To}")} they want {wants} units, and the works make {makes}. {(GoShort.Count > 0 ? "Already it is not enough." : lasts <= Clock.TimeOfDay + 900 ? "Boilers and wheels hold next to nothing any more." : $"What the boilers hold lasts {Till(lasts)}.")} "
-            + $"Who does without{(ways.Any(w => CanBeGood(w.Who)) ? ", and loses their good day" : "")}?{(ways.All(w => w.Till <= Clock.TimeOfDay + 900) ? " The more units go, the sooner the needle climbs again." : "")}{string.Concat(ways.Select(w => $"\n{Short(w.Who)}, {WantsNow(w.Who)} units{(w.Till <= Clock.TimeOfDay + 900 ? "" : $": {Till(w.Till)}")}.{StarvesWhom(w.Who)}"))}",
-            ways[0].Who.Def.Cell, Cut(ways[0].Who), Act: "Cut them off", Holds: () => on.State == RushState.On && !ways.Any(w => w.Who.CutOff), Or: ways.Select(w => new Choice(Short(w.Who), Cut(w.Who))).ToList());
+            + $"{(only ? $"Only the {ways[0].Who.Def.Title.ToLowerInvariant()} can do without now" : "Who does without")}{(ways.Any(w => CanBeGood(w.Who)) ? ", and loses their good day" : "")}{(only ? "." : "?")}{(ways.All(w => w.Goes.Sags <= Clock.TimeOfDay + 900) ? " The more units go, the sooner the needle climbs again." : "")}{string.Concat(ways.Select(w => $"\n{Short(w.Who)}, {WantsNow(w.Who)} units{(w.Goes.Sags <= Clock.TimeOfDay + 900 ? "" : $": {Till(w.Goes.Sags)}")}.{StarvesWhom(w.Who)}"))}",
+            ways[0].Who.Def.Cell, Cut(ways[0].Who), only, "Cut them off", Holds: () => on.State == RushState.On && !ways.Any(w => w.Who.CutOff), Or: only ? null : ways.Select(w => new Choice(Short(w.Who), Cut(w.Who))).ToList());
         Func<Reason> Cut(Customer c) => () => { CutOff(c, true); return Reason.None; };
     }
 

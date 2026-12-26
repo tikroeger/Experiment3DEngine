@@ -168,7 +168,7 @@
       "breaks": 200,
       "on": "carding",
       "stuff": "carded wool",
-      "stock": 60
+      "stock": 50
     },
     {
       "name": "weaving",
@@ -189,7 +189,7 @@
       "breaks": 200,
       "on": "spinning",
       "stuff": "yarn",
-      "stock": 75
+      "stock": 60
     },
     {
       "name": "finishing",
