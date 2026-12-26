@@ -60,12 +60,13 @@ public sealed partial class SteamSheet
         steel.Rod(bright, new(5, 11.5f, 2.5f), new(18, 11.5f, 2.5f), 0.07f);
         steel.Rod(bright, new(17.5f, 11.5f, 2.5f), new(17.5f, 11.5f, 7.5f), 0.07f);
         steel.Rod(bright, new(17.5f, 5.5f, 7.5f), new(17.5f, 11.5f, 7.5f), 0.07f);
+        steel.Rod(bright, new(9.5f, 5.5f, 7.5f), new(17.5f, 5.5f, 7.5f), 0.07f);
         _stage.AddChild(steel.Build("Shafts"));
         foreach (float x in new[] { 5.5f, 8.5f, 11.5f, 14.5f }) Put(SteamProps.ShaftOut(), x, 11, 1.5f, 90);
 
         Put(SteamProps.MillBoiler(1), 8.6f, 1, 13.6f);
         Put(SteamProps.UprightEngine(), 5.5f, 1, 11.5f);
-        Put(SteamProps.SlideEngine(), 9, 5, 8);
+        Put(SteamProps.SlideEngine(), 9, 5, 7.5f);
         _stage.AddChild(SteamScenery.MillLife(() => hour, () => 1));
         Put(CharacterModel.Create(SteamCrew.Ada), 9, 1, 15.4f, 180);
         Put(CharacterModel.Create(SteamCrew.Emil), 16.5f, 5, 9.2f, 200);

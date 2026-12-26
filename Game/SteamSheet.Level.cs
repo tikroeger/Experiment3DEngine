@@ -48,6 +48,7 @@ public sealed partial class SteamSheet
         float? hour = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--hour="))?[7..].ToFloat();
         if (!_plain) _stage!.AddChild(Daylight.Create(_look, () => hour is { } h ? (long)(h * 3600) : _game?.Clock.TimeOfDay ?? 0));
         if (!_plain && _tried.Count == 0) _stage.AddChild(SteamScenery.Worn(_game));
+        if (!_plain && _tried.Count == 0) _stage.AddChild(SteamScenery.YardLamps());
         if (!_plain && _tried.Count == 0) _stage.AddChild(SteamScenery.EngineYard()); // what is tried out stands where the street would be
         if (!_plain && _tried.Count == 0) _stage.AddChild(SteamGoods.Create(_game, SteamScenery.GoodsBeside()));
         if (!_plain && _tried.Count == 0) _stage.AddChild(SteamScenery.YardLife(() => hour ?? _game!.Clock.TimeOfDay / 3600f, () => 1));
