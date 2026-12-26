@@ -127,10 +127,10 @@
       "customer": "carding",
       "asks": "10:15",
       "from": "13:00",
-      "to": "14:30",
+      "to": "15:00",
       "extra": 5,
       "pays": 2,
-      "why": "a ship has landed its cotton wet, and wet cotton rots. More than double from 13:00 to 14:30, for double pay?"
+      "why": "a ship has landed its cotton wet, and wet cotton rots. More than double from 13:00 to 15:00, for double pay?"
     }
   ],
   "order": {

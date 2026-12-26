@@ -208,7 +208,7 @@ public sealed partial class SteamGame
 
         // A promise made in the morning and a shaft that has sagged since: said while there is still time to bring it up. After all that has a cure of its own, for a dry bearing or a narrow damper may be the reason.
         if (_wishes.FirstOrDefault(w => w.State == RushState.Agreed && Clock.TimeOfDay > w.Def.BeginsAt - 2700) is { } soon && open && ShaftTurns < WellUp(Customer(soon.Def.Customer)))
-            return new($"Not fast enough for {soon.Def.From}", $"You have promised the {Customer(soon.Def.Customer).Def.Title.ToLowerInvariant()} more from {soon.Def.From} on, and the shaft makes only {ShaftTurns} turns. It should have {WellUp(Customer(soon.Def.Customer))} by then: less load until it has, or more steam.", Customer(soon.Def.Customer).Def.Cell);
+            return new($"Not fast enough for {soon.Def.From}", $"You have promised the {Customer(soon.Def.Customer).Def.Title.ToLowerInvariant()} more from {soon.Def.From} on, and the shaft makes only {ShaftTurns} turns. It should have {WellUp(Customer(soon.Def.Customer))} by then: less load until it has, or more steam.", Customer(soon.Def.Customer).Def.Cell, Choose: true);
 
         // Before anything that can be bought or signed: a promise that runs does not wait until a piece is built.
         if (WakeIt(fires) is { } wake) return wake;
@@ -227,8 +227,8 @@ public sealed partial class SteamGame
         if ((!open || pressure >= SinkingNeedle) && _customers.FirstOrDefault(c => IsOffered(c) && HasRoom(c)) is { } next) // nobody more on a needle that sinks
             return new($"Sign: {next.Def.Title}", $"They pay up to {next.CrownsAnHour:0.0} crowns an hour. Click \"Sign\" on their card.", next.Def.Cell, () => Accept(next), Act: "Sign", Holds: () => IsOffered(next));
         if (Sets.FirstOrDefault(s => IsOpen(s) && IsBegun(s)) is { } begun)
-            return Purse.Free >= CostOf(NextOf(begun)!)
-                ? new($"{begun.Title}: go on building", $"Next is the {SteamDefs.Title(NextOf(begun)!.Thing)}, chalked on the ground.{Drags(NextOf(begun)!)}", NextOf(begun)!.Corners[0], () => Place(begun), Act: "Show the place", Buys: begun, Holds: () => !IsBuilt(begun))
+            return CanPay(begun, NextOf(begun)!)
+                ? new($"{begun.Title}: go on building", $"Next is the {SteamDefs.Title(NextOf(begun)!.Thing)}, chalked on the ground.{Drags(NextOf(begun)!)}{(CostOf(NextOf(begun)!) > Purse.Free ? " What is begun may be finished on credit." : "")}", NextOf(begun)!.Corners[0], () => Place(begun), Act: "Show the place", Buys: begun, Holds: () => !IsBuilt(begun))
                 : new($"{begun.Title}: save up", $"The next piece costs {CrownsOf(CostOf(NextOf(begun)!))}{(Purse.Cents < 0 ? $", and you owe {CrownsOf((int)((99 - Purse.Cents) / 100))}: first that has to be earned" : "")}.", NextOf(begun)!.Corners[0]);
         if (_customers.FirstOrDefault(c => ComingUp(c) != null) is { } turns && ComingUp(turns) is var (runs, needs))
             return new("The engine comes up to speed", $"{runs} turns a minute, and the {turns.Def.Title.ToLowerInvariant()} wants {needs}. The wheel is heavy: give it half a minute, and good pressure.", turns.Def.Cell);
@@ -530,7 +530,7 @@ public sealed partial class SteamGame
                 + (Errands.Count > 0 ? "whoever stokes is on another errand. Give no other until the needle climbs." : "somebody is on the way with some."), empty.Cell, Holds: Low);
         int wants = _customers.Where(c => c.Open && !c.Away && !c.Idles).Sum(WantsNow);
         return wants > Makes
-            ? new(title, bar + $"They want {wants} units of power, and the works make about {Makes}. {(_wishes.Where(w => w.State == RushState.On).MaxBy(w => w.Def.EndsAt) is { } runs && LastsUntil(null, runs.Def.EndsAt).Comes >= Nearly ? $"It will be close, but it can last until {runs.Def.To}: coal on the fires, and the dampers wide." : _customers.Any(c => c.Open && !c.Away && !c.Idles && WishOf(c) is not { State: RushState.On }) ? "The needle will go on falling until somebody shuts, or is cut off." : "Nobody is left who could do without, so it stays low until the promise is over: keep coal on the fires and the dampers wide.")}", Find("boiler")?.Cell, Holds: Low)
+            ? new(title, bar + $"They want {wants} units of power, and the works make about {Makes}. {(_wishes.Where(w => w.State == RushState.On).MaxBy(w => w.Def.EndsAt) is { } runs && LastsUntil(null, runs.Def.EndsAt).Comes >= Nearly ? $"It will be close, but it can last until {runs.Def.To}: coal on the fires, and the dampers wide." : _customers.Any(c => c.Open && !c.Away && !c.Idles && WishOf(c) is not { State: RushState.On }) ? "The needle will go on falling until somebody shuts, or is cut off." : "Nobody is left who could do without, so it stays low until the promise is over: keep coal on the fires and the dampers wide.")}", Find("boiler")?.Cell, Holds: Low, Choose: _customers.Any(c => c.Open && !c.Away && !c.Idles && WishOf(c) is not { State: RushState.On }))
             : new(title, bar + $"The damper is open and the works can do it: now it needs time.{(_workers.Count == 1 ? $" Send {Stoker} nowhere else until the needle climbs." : "")}", Find("boiler")?.Cell, Holds: Low);
     }
 
@@ -586,11 +586,11 @@ public sealed partial class SteamGame
         var helps = Shop.Where(s => s.Name.Split('_')[0] is "engine" or "boiler" or "heater").OrderByDescending(s => steam && s.Name.StartsWith("boiler", StringComparison.Ordinal)).ToList();
         if (steam) title = "Too little steam for everybody";
         string why = $"They want {wants} units of power, and the works make about {makes}. " + (steam ? "The new engine could do more, but one fire boils too little for it. " : "The shaft loses speed for all of them. ");
-        if (steam && NoPlace() is { Length: > 0 } full) return new(title, why + full + " Until then you can cut somebody off.", less[0].Def.Cell);
-        if (helps.Count == 0) return new(title, why + "Cut one of them off for a while, or wait until somebody shuts.", less[0].Def.Cell);
+        if (steam && NoPlace() is { Length: > 0 } full) return new(title, why + full + " Until then you can cut somebody off.", less[0].Def.Cell, Choose: true);
+        if (helps.Count == 0) return new(title, why + "Cut one of them off for a while, or wait until somebody shuts.", less[0].Def.Cell, Choose: true);
         return helps.FirstOrDefault(s => CostOf(s) <= Purse.Free) is { } pays
             ? new(title, why + $"You can pay for {pays.Said}; or cut somebody off for a while.", pays.Pieces[0].Corners[0], () => Place(pays), Act: "Show the places", Buys: pays)
-            : new(title, why + $"{Capital(helps[0].Said)} would help, for {CostOf(helps[0])} crowns. Until then you can cut somebody off.", less[0].Def.Cell);
+            : new(title, why + $"{Capital(helps[0].Said)} would help, for {CostOf(helps[0])} crowns. Until then you can cut somebody off.", less[0].Def.Cell, Choose: true);
     }
 
     /// <summary>What to think about for tomorrow, for the page of the day: what was short today, or what is new.</summary>
@@ -599,7 +599,7 @@ public sealed partial class SteamGame
         // Half a machine earns nothing: whatever else there is to think about, this comes first.
         if (Sets.FirstOrDefault(s => IsOpen(s) && IsBegun(s)) is { } begun)
             return $"{begun.Title}: not finished. Still missing: {Words(begun.Pieces.Where(p => Missing(p).Count > 0).Select(p => $"the {SteamDefs.Title(p.Thing)}")).Replace(" or ", " and ")}, {CostOf(begun)} crowns."
-                + (CostOf(begun) > Purse.Free ? $" The purse has {Purse.Free}." : "");
+                + (CostOf(begun) <= Purse.Free ? "" : OnCredit(begun) ? " That may be done on credit." : $" The purse has {Purse.Free}.");
         if (_workers.Count == 1 && FireUpstairs != null) return $"Two fires on two floors, and only {Stoker} to feed them: one goes out while the other is fed. {Helper} would take the upper one, for {Level.Wage:0.#} crowns a day.";
         if (_workers.Count == 1 && Level.SecondIsUp && Page.Notes.Any(n => n.Contains("A fire has burnt down") && n.Contains(WithTheOil))) return $"A fire went out today: {Stoker} was {WithTheOil}, and nobody stoked. {Helper} would see to the engines, for {Level.Wage:0.#} crowns a day.";
         if (_workers.Count == 1 && Page.Notes.Any(n => n.Contains("A fire has burnt down") && n.Contains(OnAnErrand))) return $"A fire went out today while {Stoker} was {OnAnErrand}. What could have waited until there was fresh coal on?";

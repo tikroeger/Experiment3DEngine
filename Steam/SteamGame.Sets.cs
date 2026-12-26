@@ -107,6 +107,14 @@ public sealed partial class SteamGame
     /// <summary>There is money for it now, but not for it and tonight's bill.</summary>
     public bool BringsDebt(SetDef set) => CostOf(set) <= Purse.Free && Purse.Cents - DueTonight < 100L * CostOf(set);
 
+    /// <summary>
+    /// A machine that stands but lacks its last pipe or shaft earns nothing, and may be finished also with an empty purse: if no more than a quarter of its price is missing, and half of what one may owe is enough for it.
+    /// Nobody gets a machine for nothing that way, but nobody has seventy crowns standing idle for one either.
+    /// </summary>
+    public bool OnCredit(SetDef set) => IsBegun(set) && Stands(set) && CostOf(set) is var rest && rest * 4 <= set.Pieces.Sum(p => ItemsOf(p).Count * Things[p.Thing].Cost) && Purse.Cents - 100L * rest >= -Purse.Limit / 2;
+    /// <summary>Is there money for this piece of it, or credit?</summary>
+    public bool CanPay(SetDef set, PieceDef piece) => CostOf(piece) <= Purse.Free || OnCredit(set);
+
     /// <summary>One sentence for whoever has built the house so full that the machine they need finds no place, and the way out.</summary>
     private string NoPlace()
     {
@@ -152,9 +160,12 @@ public sealed partial class SteamGame
     public Reason Place(SetDef set)
     {
         if (Phase == SteamPhase.Lost || !IsOpen(set) || NextOf(set) is not { } piece) return NotNow;
-        if (Purse.Free < CostOf(piece)) return NoMoney;
+        if (!CanPay(set, piece)) return NoMoney;
         if (DrawingFor(piece) > 0 && BuyDrawing(piece.Thing) is { IsNone: false } not) return not;
-        var done = Sim.Building.Build(new BuildOrder(Missing(piece)));
+        Purse.Credit = OnCredit(set) ? Purse.Limit / 2 : 0;
+        BuildCheck done;
+        try { done = Sim.Building.Build(new BuildOrder(Missing(piece))); }
+        finally { Purse.Credit = 0; }
         if (done.First == BuildReason.AgentInTheWay)
         {
             _waiting = set.Name;
