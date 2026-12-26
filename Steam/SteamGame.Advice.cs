@@ -451,7 +451,7 @@ public sealed partial class SteamGame
         // With work again they would pull as well: if that is too much they wait until there is power for them too.
         var waits = _customers.Where(c => free && c.Bare && !c.CutOff && c.Signed && c.Open && !c.Away && LivesOnToo(c, back) && wants + WantsNow(back) + WantsNow(c) > MakesNow).ToList();
         return new($"Let them on again: {back.Def.Title}", waits.Count == 0 ? $"The shaft makes {ShaftTurns} turns and has speed to spare. One after the other, and no more than it bears."
-            : $"The {waits[0].Def.Title.ToLowerInvariant()} stands for want of {waits[0].Def.Stuff} and takes nothing. Let the {back.Def.Title.ToLowerInvariant()} work in its place; it comes back when there is power for both.", back.Def.Cell,
+            : $"The {waits[0].Def.Title.ToLowerInvariant()} stands for want of {waits[0].Def.Stuff} and takes nothing. Let the {back.Def.Title.ToLowerInvariant()} work in its place; {(LivesOn(waits[0])!.Def.Hours.Any(h => h.From <= Clock.TimeOfDay && h.To - Clock.TimeOfDay > 2700) ? "it comes back when there is power for both" : $"no {waits[0].Def.Stuff} can reach it any more today, so it stays off until tomorrow")}.", back.Def.Cell,
             () => { CutOff(back, false); foreach (var c in waits) CutOff(c, true); return Reason.None; }, Act: waits.Count > 0 ? "Swap them" : "Let them on", Holds: () => back.CutOff);
     }
 
