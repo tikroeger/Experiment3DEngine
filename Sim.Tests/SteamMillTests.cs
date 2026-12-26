@@ -1409,7 +1409,7 @@ public class SteamMillTests
         Assert.Contains(game.Ails(), a => a.Thing == tall.Entity && a.Fault.Name == SteamGame.Bearing);
     }
 
-    /// <summary>The card asks when somebody could do it, and "Later" is heard: until noon, or the next morning.</summary>
+    /// <summary>The card asks when somebody could do it, and whoever says "Ask me at noon" or "tomorrow" is asked then.</summary>
     [Fact]
     public void WhoeverSaysLaterIsAskedAgainLater()
     {

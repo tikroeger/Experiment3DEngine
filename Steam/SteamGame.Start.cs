@@ -42,7 +42,7 @@ public sealed partial class SteamGame
             {
                 if (node.Opening <= Crack || Sim.Networks.Reading(node, 1) < 200) continue;
                 e.Set(Unproved, false);
-                Record($"The tall engine runs! The works make {CouldMake} units now.", e.Cell, bad: false, great: true);
+                Record($"The tall engine runs! The works make {CouldMake} units now.", e.Cell); // "great" is only what the level is won with
             }
             else if (node.Opening > Crack)
             {
@@ -59,22 +59,26 @@ public sealed partial class SteamGame
         }
     }
 
+    /// <summary>What the works make once it runs.</summary>
+    private int WithIt => MakesWith(Fires, Of(SteamDefs.Heater).Any(m => !m.Broken) && Of(SteamDefs.SmallEngine).Any(m => !m.Broken), Modern.Where(Runs).Sum(Drinks) + SteamDefs.TallDrinks);
+
     /// <summary>What there is to do for it; null if there is none, if it runs, or if this is no hour for it.</summary>
     private Advice? FirstStart()
     {
         if (Of(LargeMachines.Upright).FirstOrDefault(m => !m.Broken && IsUnproved(m.Entity!)) is not { Entity: { } tall } || Sets.Any(s => IsBegun(s) && s.Pieces.Any(p => p.Thing == LargeMachines.Upright))) return null;
         int cold = ColdFor(tall), asked = OpeningAsked(tall);
         if (cold == 0)
-            return asked > Crack ? null : new("The tall engine is warm", "No more water comes out of it. Now open the throttle all the way, and listen how it takes hold of the shaft.", tall.Cell, () => SetOpening(tall, 1000), Act: "Open it all the way", Holds: () => IsUnproved(tall) && OpeningAsked(tall) <= Crack);
+            return asked > Crack ? null : new("The tall engine is warm", $"The water is out. Now open the throttle all the way: from then on the works make {WithIt} units.", tall.Cell, () => SetOpening(tall, 1000), Act: "Open it all the way", Holds: () => IsUnproved(tall) && OpeningAsked(tall) <= Crack);
         if (asked > 0)
-            return new("The tall engine warms up", $"A crack of steam, for about {Math.Max(5, (cold * ClockRate / 60 + 4) / 5 * 5)} minutes more. Water spits out of the cylinder: leave the throttle as it is until that is over.", tall.Cell);
+            return new("The tall engine warms up", $"About {Math.Max(5, (cold * ClockRate / 60 + 4) / 5 * 5)} minutes more, then the water is out of its cylinder. Leave the throttle as it is until then.", tall.Cell);
         // Not in the middle of a promise, nor on a needle that is low already. Whoever wants to can do it all the same, at the engine.
         if (RushIsNear || Pressure < GoodNeedle || Day * 86400L + Clock.TimeOfDay < tall.Get(AskAgain).AsNumber) return null;
         var needs = _wishes.Where(w => w.State == RushState.Agreed && PeakWith(w) > CouldMake).MinBy(w => w.Def.BeginsAt);
-        return new("Start the tall engine?", "It stands there cold. Half an hour with the throttle a crack open warms it and lets the water out, then it can have all the steam. Opened all the way while it is cold, it knocks. "
-            + (Quiet ? "Now nobody misses the steam." : "The floors would miss that steam now; at noon and in the evening nobody does.")
-            + (needs == null ? "" : $" The {Customer(needs.Def.Customer).Def.Title.ToLowerInvariant()} makes it {PeakWith(needs)} units from {needs.Def.From} on, and without the tall engine you make {CouldMake}."), tall.Cell,
+        bool morning = Clock.TimeOfDay < 12 * 3600;
+        return new("Start the tall engine?", "It is cold. Open the throttle a crack for half an hour, until it is warm and the water is out, and then all the way. If you open it all the way while it is cold, it knocks, and that hurts its bearing.\n"
+            + (Quiet ? "Now is a good hour: nobody needs the steam." : $"Warming takes steam that the floors need now. {(morning ? "At noon" : "Early tomorrow")} nobody needs it.")
+            + (needs == null ? "" : $" But the {Customer(needs.Def.Customer).Def.Title.ToLowerInvariant()} makes it {PeakWith(needs)} units from {needs.Def.From} on, and without the tall engine you make {CouldMake}."), tall.Cell,
             () => SetOpening(tall, Crack), Holds: () => ColdFor(tall) > 0 && OpeningAsked(tall) == 0,
-            Or: [new("Open it a crack", () => SetOpening(tall, Crack)), new("Later", () => { tall.Set(AskAgain, (int)(Day * 86400L + (Clock.TimeOfDay < 12 * 3600 ? 12 * 3600 : 86400 + Dawn))); return Reason.None; })]);
+            Or: [new("Open it a crack", () => SetOpening(tall, Crack)), new(morning ? "Ask me at noon" : "Ask me tomorrow", () => { tall.Set(AskAgain, (int)(Day * 86400L + (morning ? 12 * 3600 : 86400 + Dawn))); return Reason.None; })]);
     }
 }
