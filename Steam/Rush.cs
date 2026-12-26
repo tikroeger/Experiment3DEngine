@@ -131,7 +131,7 @@ public sealed partial class SteamGame
                 bool kept = OrderIsKept;
                 wish.State = RushState.None;
                 if (!kept && !Done && OrderIsKept) _keptAt = Sim.Tick;
-                if (!kept && !Done && OrderIsKept) Record("That was the great order. Tonight the level is won!", c.Def.Cell, false, great: true);
+                if (!kept && !Done && OrderIsKept) Record("That was the great order. The level is won!", c.Def.Cell, false, great: true);
             }
             else if (now >= wish.Def.BeginsAt && wish.State == RushState.Asked)
             {

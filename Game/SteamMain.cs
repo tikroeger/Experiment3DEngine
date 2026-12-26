@@ -240,8 +240,10 @@ public partial class SteamMain : Node3D
         if (news.Great)
         {
             _wonAt = Time.GetTicksMsec();
-            _card.Done(); // it does not wait until the last card has been read
+            _hud.Cheer();
         }
+        // An offer has its Yes and No in the row at once, so the card with the sums may not come seconds later: neither it nor the win waits until the last one has been read.
+        if (news.Great || news.Calls) _card.Done();
         if (news.Text != "" && (news.Great || _wonAt == 0 || Time.GetTicksMsec() - _wonAt > 8000)) _hud.Say(news.Text);
         _journal.Write(_game, news.Bad ? "trouble" : news.Text == "" ? "to be heard" : "news", news.Text);
         if (_byPlayer) return;

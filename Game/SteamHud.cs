@@ -112,7 +112,69 @@ public sealed partial class SteamHud : Control
         (_hintBox, _hint) = Ui.TextBox(0, 9);
         _hintBox.Visible = false;
         AddChild(_hintBox);
+        AddChild(_plate = new WinPlate { Name = "WinPlate", MouseFilter = MouseFilterEnum.Ignore, Visible = false });
         AddChild(_sheet = Sheet.Create());
+    }
+
+    // ---- the win ----
+
+    private WinPlate _plate = null!;
+
+    /// <summary>The great order is kept: said large, in the middle, for as long as it takes to look up.</summary>
+    public void Cheer() => _plate.Show(_game.Level.Order!.Who);
+
+    /// <summary>A plate of dark enamel with brass lines and stepped corners, between the two columns. It takes no clicks: the works go on under it.</summary>
+    private sealed partial class WinPlate : Control
+    {
+        private const float Lasts = 8, Comes = 0.35f, Goes = 1.2f, Tall = 112, Step = 10;
+        private Label _title = null!, _under = null!;
+        private float _since;
+
+        public override void _Ready()
+        {
+            AddChild(_title = Ui.Heading("The level is won!", 32));
+            AddChild(_under = Line(Ui.Body, C.Text, bold: true));
+            _under.HorizontalAlignment = HorizontalAlignment.Center;
+        }
+
+        public void Show(string who)
+        {
+            _under.Text = $"{who} has what was promised. See the day out.";
+            (_since, Visible) = (0, true);
+            _Process(0);
+        }
+
+        public override void _Process(double delta)
+        {
+            if (!Visible) return;
+            _since += (float)delta;
+            if (_since > Lasts) { Visible = false; return; }
+            float room = GetViewportRect().Size.X - 2 * (Ui.Margin + Wide + Ui.Gap), wide = Math.Min(StatusWide, room);
+            (Size, Position) = (new(wide, Tall), new((GetViewportRect().Size.X - wide) / 2, Ui.Margin + StatusTall + Ui.Gap));
+            (_title.Position, _title.Size) = (new(0, 10), new(wide, 46));
+            (_under.Position, _under.Size) = (new(0, 67), new(wide, 26));
+            Modulate = new(1, 1, 1, Math.Min(1, Math.Min(_since / Comes, (Lasts - _since) / Goes)));
+            QueueRedraw();
+        }
+
+        public override void _Draw()
+        {
+            Vector2[] Stepped(float inset, float step)
+            {
+                float l = inset, t = inset, r = Size.X - inset, b = Size.Y - inset;
+                return [new(l + step, t), new(r - step, t), new(r - step, t + step), new(r, t + step), new(r, b - step), new(r - step, b - step), new(r - step, b), new(l + step, b), new(l + step, b - step), new(l, b - step), new(l, t + step), new(l + step, t + step)];
+            }
+            DrawColoredPolygon(Stepped(0, Step), C.Panel with { A = 0.96f });
+            foreach (var (inset, width) in new[] { (3f, 3f), (10f, 1f) })
+            {
+                var line = Stepped(inset, Step);
+                DrawPolyline([.. line, line[0]], C.Accent, width, true);
+            }
+            // A short line between the two sentences, with a lozenge in its middle.
+            var middle = new Vector2(Size.X / 2, 61);
+            foreach (int side in new[] { -1, 1 }) DrawLine(middle + new Vector2(side * 12, 0), middle + new Vector2(side * Size.X * 0.28f, 0), C.Accent, 1, true);
+            DrawColoredPolygon([middle + new Vector2(0, -5), middle + new Vector2(5, 0), middle + new Vector2(0, 5), middle + new Vector2(-5, 0)], C.Accent);
+        }
     }
 
     // ---- small parts ----
