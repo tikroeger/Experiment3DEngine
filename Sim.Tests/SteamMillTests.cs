@@ -606,6 +606,39 @@ public class SteamMillTests
         }
     }
 
+    /// <summary>
+    /// Day 2, one fire in the cellar and the engines upstairs, more promised to the weavers from 15:00. Whoever follows the card takes on Emil in the morning and keeps it. Whoever
+    /// does not want him keeps it as well: Ada puts on coal before she climbs, and never leaves the cellar with less than three scuttles in the fire.
+    /// </summary>
+    [Theory] [InlineData(true, 4)] [InlineData(true, 12)] [InlineData(false, 4)] [InlineData(false, 12)]
+    public void TheOilCanDoesNotCostThePromiseOfDayTwo(bool emil, int every)
+    {
+        var game = Play(["engine_top"], g => g.Day == 2 && g.Phase == SteamPhase.Day, emil: false);
+        var hand = new AdviceBot(every);
+        bool kept = false, offered = false;
+        int climbs = 0;
+        bool up = false;
+        game.News += n => kept |= n.Text.Contains("Weaving floor: well done");
+        while (game.Day == 2 && game.Phase == SteamPhase.Day)
+        {
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            bool hire = game.Advise().Title == "Take on Emil";
+            offered |= hire;
+            if (emil || !hire) hand.Act(game);
+            game.Step();
+            bool now = game.Sim.Agents.Any(a => a.Name == SteamGame.Stoker && a.Job?.Name == JobNames.Mend), below = game.Sim.Agents.Any(a => a.Name == SteamGame.Stoker && a.Cell.Y < 2);
+            if (now && !up && below && game.Workers.Count == 1)
+            {
+                climbs++;
+                Assert.True(game.Of("firebox").All(f => game.CoalOn(f.Entity!) >= 3), $"{game.Clock.TimeText}: Ada goes, and there is little in the fire");
+            }
+            up = now;
+        }
+        Assert.True(offered, "nobody spoke of Emil");
+        Assert.True(kept, "the promise of the weaving floor");
+        if (!emil) Assert.True(climbs > 0, "she never had to climb");
+    }
+
     /// <summary>Yes and No stand in the row from the moment somebody asks, so the card with what it brings is there as well, unless something breaks or a promise runs.</summary>
     [Theory] [InlineData("steam-yard")] [InlineData(Mill)]
     public void AnOfferHasItsSumsAtOnce(string level)
@@ -1004,7 +1037,7 @@ public class SteamMillTests
         var card = new AdviceBot();
         while (game.Clock.TimeOfDay < 11 * 3600 + 1800)
         {
-            card.Act(game);
+            if (game.Advise().Buys == null) card.Act(game); // with a new engine it would be another question
             game.Step();
         }
         Assert.True(game.Customers.Count(c => c.Spins) >= 2, string.Join(", ", game.Customers.Select(c => $"{c.Name} {(c.CutOff ? "cut off" : c.Spins ? "runs" : "stands")}")));
