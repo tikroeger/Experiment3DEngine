@@ -166,6 +166,7 @@ public class SteamMillTests
         {
             Assert.NotEqual(SteamPhase.Lost, game.Phase);
             if (game.Phase == SteamPhase.Night && game.Day == 6) { Assert.StartsWith("They were not content today, but they will ask once more, in 2 days.", game.Tidings()); Assert.Equal(2, game.DaysToOrder); }
+            if (game.Phase == SteamPhase.Night && game.Day == 7) Assert.StartsWith("Tomorrow Paris asks once more.", game.Tidings());
             if (game.CanHireAnother) game.Hire();
             bot.Act(game);
             if (game.Asked is { } wish)
@@ -214,6 +215,26 @@ public class SteamMillTests
         }
         Assert.True(moved && told);
         Assert.Equal(8, game.Day);
+        while (game.Phase != SteamPhase.Night || game.Day < 11) { bot.Act(game); game.Step(); }
+        Assert.StartsWith("Tomorrow Paris asks once more.", game.Tidings()); // also for whoever has won and goes on
+    }
+
+    /// <summary>Whoever has missed the order in a house without room is told on every evening after what stands in the way, whatever else went wrong that day.</summary>
+    [Fact]
+    public void AfterAMissedOrderThePageSaysWhatStandsInTheWay()
+    {
+        var game = new SteamGame(Mill);
+        var bot = new SteamBot(new("mill", ["carding", "spinning", "weaving", "finishing"], ["boiler_mid", "engine_top", "store", "regulators"]));
+        while (game.Day < 9)
+        {
+            Assert.NotEqual(SteamPhase.Lost, game.Phase);
+            if (game.Phase == SteamPhase.Night && game.Day >= 6) Assert.Contains("if the coal store: cellar did not stand in its place", game.Question());
+            if (game.CanHireAnother) game.Hire();
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            bot.Act(game);
+            game.Step();
+        }
+        Assert.True(game.IsBuilt(game.Set("store")));
     }
 
     /// <summary>A save that was won with a good day, as it was before there were great orders, stays won; one in the middle of its first good day goes on to be praised, and has the great order before it.</summary>
@@ -244,6 +265,59 @@ public class SteamMillTests
         Assert.Equal((true, true, -1), (won.Praised, won.Done, won.DaysToOrder));
         while (won.Day < 7) { other.Act(won); won.Step(); }
         Assert.True(won.Done);
+    }
+
+    /// <summary>Whoever says yes to everything and does what the card says: it never cuts off somebody with a promise while there is anybody without one, and the great order is told once, as such.</summary>
+    [Fact]
+    public void TheCardCutsOffWhoeverHasNoPromise()
+    {
+        var game = new SteamGame(Mill);
+        var hand = new AdviceBot();
+        int great = 0, strained = 0;
+        game.News += n => great += n.Great ? 1 : 0;
+        while (!(game.Phase == SteamPhase.Night && game.Day == 6))
+        {
+            Assert.NotEqual(SteamPhase.Lost, game.Phase);
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            if (game.Sim.Tick % 60 == 0 && game.ThreadsStrain && game.Advise() is { Title: "The threads strain", Act: not null } card)
+            {
+                var on = game.Customers.Where(c => c.Signed && c.Open && !c.Away && !c.CutOff).ToList();
+                bool Promised(Customer c) => game.WishOf(c)?.State == RushState.On;
+                if (on.Any(Promised) && !on.All(Promised))
+                {
+                    strained++;
+                    Assert.All(on.Where(Promised), c => Assert.DoesNotContain("the " + c.Def.Title.ToLowerInvariant(), card.How.Split("Cut off")[^1]));
+                }
+            }
+            hand.Act(game);
+            game.Step();
+        }
+        Assert.True(strained > 0, "nothing ever strained while a promise ran");
+        Assert.Equal((true, 1), (game.Done, great));
+    }
+
+    /// <summary>One pair of hands: coal before oil, or whoever comes back with the can comes back to two cold fires.</summary>
+    [Fact]
+    public void NobodyIsSentToOilWhileAFireIsOut()
+    {
+        var game = Play(["boiler", "engine_top"], g => g.IsBuilt(g.Set("boiler")) && g.IsBuilt(g.Set("engine_top")) && g.Phase == SteamPhase.Day && g.Clock.TimeOfDay > 17.5 * 3600, emil: false);
+        var engine = game.Of(SteamDefs.SmallEngine).First().Entity!;
+        while (game.Sim.Machines.Faults.Value(engine, SteamGame.Bearing) < 350) game.Sim.Machines.Faults.Set(engine, SteamGame.Bearing, 350);
+        var fire = game.Of("firebox").First();
+        for (int i = 0; i < 60 * 200 && game.Of("firebox").All(f => game.CoalOn(f.Entity!) > 0); i++) game.Step();
+        Assert.Contains(game.Of("firebox"), f => game.CoalOn(f.Entity!) == 0);
+        Assert.NotEqual("Oil it", game.Advise().Act);
+    }
+
+    /// <summary>Once it has been taken down there are two ways back to the same machine. The shop names it once.</summary>
+    [Fact]
+    public void TheShopNamesEachThingOnce()
+    {
+        var game = Play(["boiler_mid", "engine_top", "regulators", "tall"], g => g.IsBuilt(g.Set("tall")) && g.Phase == SteamPhase.Day);
+        var engine = game.Of("upright_engine").Single().Entity!;
+        Assert.True(game.Sim.Building.TakeDown([game.Sim.Building.ThingOf(engine)!]).Ok);
+        Assert.Single(game.Shop, s => s.Title.StartsWith("Tall engine", StringComparison.Ordinal));
+        Assert.Equal(game.Shop.Count(), game.Shop.Select(s => s.Title).Distinct().Count());
     }
 
     /// <summary>It stands in the cellar, and whoever oils it stands a floor higher.</summary>

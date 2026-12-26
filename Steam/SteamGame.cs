@@ -17,8 +17,9 @@ public enum SteamPhase
 /// <summary>Something the player should hear of.</summary>
 /// <param name="Where">The place it is about, if there is one.</param>
 /// <param name="Bad">Trouble, not success.</param>
+/// <param name="Great">The great order of the level has been kept: the moment it is won.</param>
 /// <param name="Calls">Somebody waits for the player: an offer, a question, a sound that should not be there.</param>
-public sealed record SteamNews(string Text, Int3? Where = null, bool Bad = false, bool Calls = false);
+public sealed record SteamNews(string Text, Int3? Where = null, bool Bad = false, bool Calls = false, bool Great = false);
 
 /// <summary>
 /// A works that lives by what it delivers: customers pay for steam and power by amount and only if it is good enough, good service brings offers of more,
@@ -115,7 +116,7 @@ public sealed partial class SteamGame
     public Entity? Find(string name) => Sim.Entities.All.FirstOrDefault(e => e.Get(InstrumentKeys.Name).AsText == name);
     public IEnumerable<Machine> Of(string type) => Sim.Machines.All.Where(m => m.Entity is { Placement: EntityPlacement.Cells } e && e.Def.Name == type);
 
-    private void Say(string text, Int3? where = null, bool bad = false, bool calls = false) => News?.Invoke(new(text, where, bad, calls));
+    private void Say(string text, Int3? where = null, bool bad = false, bool calls = false, bool great = false) => News?.Invoke(new(text, where, bad, calls, great));
 
     /// <summary>What the page of the day remembers of what happened, with the time.</summary>
     private readonly List<string> _notes = [];
@@ -123,10 +124,11 @@ public sealed partial class SteamGame
     private const int MostNotes = 14;
 
     /// <summary>Said, and kept for the page of the day.</summary>
-    private void Record(string text, Int3? where = null, bool bad = false)
+    private void Record(string text, Int3? where = null, bool bad = false) => Record(text, where, bad, false);
+    private void Record(string text, Int3? where, bool bad, bool great)
     {
-        if (_notes.Count < MostNotes) _notes.Add($"{Clock.TimeText}  {text}");
-        Say(text, where, bad);
+        if (_notes.Count < MostNotes || great) _notes.Add($"{Clock.TimeText}  {text}");
+        Say(text, where, bad, great: great);
     }
 
     /// <summary>When the last customer of today shuts, and with that the day ends.</summary>
