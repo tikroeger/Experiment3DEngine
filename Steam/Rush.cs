@@ -25,6 +25,7 @@ public sealed class Wish(RushDef def)
     internal long Wanted, Got, Cents;
     /// <summary>Seconds in which they got less than they were promised, those of them with a low needle, those with a bearing so dry that it brakes the shaft, and the slowest shaft in that time. Not in a save: it is only for the words at the end.</summary>
     internal int Short, Weak, Dragged, Slowest = int.MaxValue;
+    internal bool Warned;
     /// <summary>Still to be answered, to come or going on.</summary>
     public bool Stands => State is RushState.Asked or RushState.Agreed or RushState.On;
 }
@@ -41,6 +42,8 @@ public sealed partial class SteamGame
     public Wish? WishOf(Customer c) => _wishes.FirstOrDefault(w => w.Stands && w.Def.Customer == c.Name);
     /// <summary>The first that waits for an answer.</summary>
     public Wish? Asked => _wishes.FirstOrDefault(w => w.State == RushState.Asked);
+    /// <summary>Does a promise run, or begin within the hour? Then the needle may stand higher than otherwise, and has to.</summary>
+    private bool RushIsNear => _wishes.Any(w => w.State == RushState.On || w.State == RushState.Agreed && Clock.TimeOfDay > w.Def.BeginsAt - 3600);
     private bool Rushes => _wishes.Any(w => w.State == RushState.On);
 
     /// <summary>Units a customer wants in a step just now.</summary>
@@ -90,12 +93,22 @@ public sealed partial class SteamGame
                 }
                 wish.State = RushState.None;
             }
+            else if (now >= wish.Def.BeginsAt && wish.State == RushState.Asked)
+            {
+                wish.State = RushState.Refused;
+                Record($"{c.Def.Title}: nobody answered them, so they went elsewhere with it.", c.Def.Cell);
+            }
             // Whoever has walked off in the meantime wants nothing any more, and does not hold it against anybody.
-            else if (now >= wish.Def.BeginsAt && wish.State == RushState.Asked || c.Away && wish.State == RushState.Agreed) wish.State = RushState.Refused;
+            else if (c.Away && wish.State == RushState.Agreed) wish.State = RushState.Refused;
             else if (now >= wish.Def.BeginsAt && wish.State == RushState.Agreed)
             {
                 (wish.State, wish.Wanted, wish.Got, wish.Cents) = (RushState.On, 0, 0, c.CentsToday);
                 Say($"{c.Def.Title}: the rush begins, until {wish.Def.To}.", c.Def.Cell);
+            }
+            else if (wish.State == RushState.On && !wish.Warned && Pressure < GoodNeedle)
+            {
+                wish.Warned = true; // once: it rings, and ends the fast time
+                Say($"The needle is down to {Pressure / 100.0:0.0} bar, and you have promised the {c.Def.Title.ToLowerInvariant()} more until {wish.Def.To}!", c.Def.Cell, bad: true);
             }
         }
     }

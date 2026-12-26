@@ -421,7 +421,7 @@
       "name": "store",
       "title": "Coal store: cellar",
       "called": "a coal store in the cellar",
-      "about": "Coal by the wagon costs half, from tonight's bill on: 8 crowns a day with one fire, 16 with two. But it takes the free place in the cellar. A second boiler then has to go upstairs, for 85 crowns instead of 46, and needs Emil to feed it. Good for the purse in the long run, not for a quick first good day.",
+      "about": "Coal by the wagon costs half, from tonight's bill on: 8 crowns a day with one fire, 16 with two. Good for the purse in the long run, not for a quick first good day.",
       "instead": [
         "boiler",
         "engine_low"
@@ -431,7 +431,8 @@
           "thing": "coal_store",
           "at": "4,1,12"
         }
-      ]
+      ],
+      "place": " But it takes the free place in the cellar: a second boiler then has to go upstairs, for 85 crowns instead of 46, and needs Emil to feed it."
     }
   ],
   "catalogue": [
