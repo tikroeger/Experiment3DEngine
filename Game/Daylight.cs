@@ -13,6 +13,9 @@ public partial class Daylight : Node
     private Func<float, Look> _lookAt = null!;
     private long _shown = -1;
 
+    /// <summary>The hour of the scene, 0 to 24; evening where no clock runs, for then all lamps are lit.</summary>
+    public static float Hour { get; private set; } = 20;
+
     /// <param name="seconds">Seconds since midnight.</param>
     /// <param name="lookAt">The look at an hour from 0 to 24; that of the steam yard if left out.</param>
     public static Daylight Create(LookRig rig, Func<long> seconds, Func<float, Look>? lookAt = null)
@@ -24,10 +27,12 @@ public partial class Daylight : Node
 
     public override void _Process(double delta) => Follow();
 
+    public override void _ExitTree() => Hour = 20;
+
     private void Follow()
     {
         long now = _seconds();
-        float hour = now / 3600f;
+        float hour = Hour = now / 3600f;
         foreach (var lamp in Lamplight.All) lamp.Share = lamp.At(hour);
         // Every change makes the card work out anew what metal mirrors, and nobody sees the sun move within a minute.
         if (now / 60 == _shown) return;
