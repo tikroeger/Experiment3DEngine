@@ -67,7 +67,7 @@
       "to": "17:30",
       "extra": 7,
       "pays": 2.5,
-      "why": "the mill across the river stands still, and we get its orders. Nearly three times as much from 15:30 to 17:30, for 2.5 times the pay?"
+      "why": "the mill across the river stands still. Nearly three times as much from 15:30 to 17:30, for 2.5 times the pay?"
     },
     {
       "day": 5,
@@ -97,7 +97,7 @@
       "to": "16:30",
       "extra": 25,
       "pays": 3,
-      "why": "the exhibition has sold our stand empty, and Paris wants the same again. Four times as much from 14:00 to 16:30, for three times the pay?",
+      "why": "our stand is sold out, and Paris wants the same again. Four times as much from 14:00 to 16:30, for three times the pay?",
       "eve": "The exhibition was a triumph, and tomorrow Paris orders.",
       "wins": true
     },
@@ -109,7 +109,7 @@
       "to": "16:30",
       "extra": 21,
       "pays": 3,
-      "why": "no cloth, no Paris: the looms have to keep up with the finishers. Four and a half times as much from 14:30 to 16:30, for three times the pay?",
+      "why": "no cloth, no Paris. Four and a half times as much from 14:30 to 16:30, for three times the pay?",
       "wins": true
     },
     {

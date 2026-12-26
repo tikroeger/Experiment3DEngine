@@ -422,36 +422,52 @@ public sealed partial class SteamGame
 
     /// <summary>The question with both answers on it: whoever has read it need not look for the buttons on another card, which slides down while this one grows.</summary>
     private Advice Asks(Wish wish) =>
-        new($"Yes or no: {Customer(wish.Def.Customer).Def.Title.ToLowerInvariant()}", $"{Capital(Story(wish.Def))}\n{SumOf(wish)}{(wish.Def.Wins && !Done ? " This is what the level is won with." : Day == 1 ? " A no costs nothing." : "")}", Customer(wish.Def.Customer).Def.Cell,
+        new($"Yes or no: {Customer(wish.Def.Customer).Def.Title.ToLowerInvariant()}", $"{Capital(Story(wish.Def))}\n{SumOf(wish, brief: Day > 1)}{(wish.Def.Wins && !Done ? " The level is won with this." : Day == 1 ? " A no costs nothing." : "")}", Customer(wish.Def.Customer).Def.Cell,
             Holds: () => wish.State == RushState.Asked, Or: [new("Yes", () => Answer(Customer(wish.Def.Customer), true)), new("No", () => Answer(Customer(wish.Def.Customer), false))]);
 
     /// <summary>What has happened, without the last sentence, which says how much they want and for what: the sum says that more exactly.</summary>
     private static string Story(RushDef rush) => rush.Why.LastIndexOf(". ", StringComparison.Ordinal) is > 0 and var end ? rush.Why[..(end + 1)] : rush.Why;
 
-    /// <summary>What a wish comes to, together with all the others at that hour.</summary>
-    public string SumOf(Wish wish)
+    /// <summary>What a wish comes to, together with all the others at that hour: when and for how much, who else has been promised something then, and whether it can be done.</summary>
+    /// <param name="brief">Without what somebody knows after the first day.</param>
+    public string SumOf(Wish wish, bool brief = false)
     {
         int all = PeakWith(wish), carried = Carries(wish);
         var (rush, usual) = Brings(wish);
-        return $"{wish.Def.From} to {wish.Def.To}: {wish.Def.Extra} units more, for about {rush:0} crowns instead of {usual:0}, if nine tenths of the power arrive.\nAll together want {all} then, and the works make {CouldMake}: "
-            + (all > CouldMake ? carried == 0 ? $"somebody has to do without{(OrBuy(wish, all) is { Length: > 0 } buy ? buy : Shop.Any(GivesPower) ? ", or you buy something first" : "")}." : carried >= (wish.Def.EndsAt - wish.Def.BeginsAt) / 60 ? "full boilers carry the rest."
-                : $"full boilers carry that for about {Span(carried)}, then somebody has to do without{OrBuy(wish, all)}." : all * 10 > CouldMake * 9 ? "only just, with a fast shaft and no dry bearing." : "that can be done.")
-            + SameHours(wish);
+        string able = all > CouldMake
+            ? carried >= (wish.Def.EndsAt - wish.Def.BeginsAt) / 60 ? "full boilers carry the rest."
+                : (OrBuy(wish, all), carried) switch
+                {
+                    ({ Length: > 0 } buy, 0) => $"too much.{buy}",
+                    ({ Length: > 0 } buy, _) => $"full boilers last {Span(carried)}.{buy}",
+                    (_, 0) => "somebody goes short.",
+                    _ => $"full boilers last {Span(carried)}, then somebody goes short.",
+                }
+            : all * 10 > CouldMake * 9 ? "only just, with a fast shaft." : "that can be done.";
+        return $"{wish.Def.From} to {wish.Def.To}: {wish.Def.Extra} units more, {rush:0} crowns, not the usual {usual:0}{(brief ? "" : ", if nine tenths of the power arrive")}.{SameHours(wish)}\nEverybody together: {all} units. You make {CouldMake}: {able}";
     }
 
-    /// <summary>What would change it, if there is still an hour for it to be built and to get warm: by name, if the purse can pay for it.</summary>
+    /// <summary>
+    /// What would change it: by name, if the purse can pay for it. Bought half an hour before it begins, a boiler still helped as well as one bought an hour before, and ten minutes before no more;
+    /// and who has begun to read of it does not see it vanish.
+    /// </summary>
     private string OrBuy(Wish wish, int all)
     {
-        var enough = Shop.Where(s => GivesPower(s) && CostOf(s) <= Purse.Free && WouldMake(s) >= all).MinBy(CostOf);
-        return enough != null && Clock.TimeOfDay < wish.Def.BeginsAt - 3600 ? $"; or you buy {enough.Said} at once, for {CrownsOf(CostOf(enough))}: that would be enough" : "";
+        var enough = Clock.TimeOfDay >= wish.Def.BeginsAt - 1800 ? null : Shop.Where(s => GivesPower(s) && CostOf(s) <= Purse.Free && WouldMake(s) >= all).MinBy(CostOf);
+        return enough != null ? $" {Capital(enough.Said)} at once ({CostOf(enough)}) would be enough." : "";
     }
 
-    /// <summary>Two promises for the same hours are more than two promises: said by name, for the numbers alone do not tell it.</summary>
-    private string SameHours(Wish wish)
-    {
-        var others = _wishes.Where(w => w != wish && w.State is RushState.Agreed or RushState.On && w.Def.BeginsAt < wish.Def.EndsAt && w.Def.EndsAt > wish.Def.BeginsAt).Select(w => "the " + Customer(w.Def.Customer).Def.Title.ToLowerInvariant()).ToList();
-        return others.Count == 0 ? "" : $" And you have promised {Words(others).Replace(" or ", " and ")} the same hours.";
-    }
+    /// <summary>Two promises for the same hours are more than two promises: said by name and with the hours they share, for the numbers alone do not tell it.</summary>
+    private string SameHours(Wish wish) => string.Concat(_wishes
+        .Where(w => w != wish && w.State is RushState.Agreed or RushState.On && w.Def.BeginsAt < wish.Def.EndsAt && w.Def.EndsAt > wish.Def.BeginsAt)
+        .Select(w => (Late: w.Def.BeginsAt > wish.Def.BeginsAt, Early: w.Def.EndsAt < wish.Def.EndsAt, w.Def, Who: "the " + Customer(w.Def.Customer).Def.Title.ToLowerInvariant()))
+        .Select(o => o switch
+        {
+            (true, true, _, _) => $"\nFrom {o.Def.From} to {o.Def.To} you have promised {o.Who} more too.",
+            (true, false, _, _) => $"\nFrom {o.Def.From} on you have promised {o.Who} more too.",
+            (false, true, _, _) => $"\nUntil {o.Def.To} you have promised {o.Who} more too.",
+            _ => $"\nYou have promised {o.Who} more all that time.",
+        }));
 
     /// <summary>"1 crown", "2 crowns".</summary>
     private static string CrownsOf(int crowns) => crowns == 1 ? "1 crown" : $"{crowns} crowns";
@@ -735,7 +751,7 @@ public sealed partial class SteamGame
             // Coal first: whoever goes up with the can while a fire is out comes back to two.
             if (fault.Name == Bearing && !seen && Alone && Of("firebox").Any(f => !f.Broken && !IsUnfed(f.Entity!) && f.Node!.Opening > Embers && CoalOn(f.Entity!) == 0)) continue;
             if (fault.Name == Bearing)
-                return new(known ? "The bearing is dry again" : fault.Value < 450 ? "A chirp: do you hear it?" : "A squeal: do you hear it?", (known ? "" : $"A {(fault.Value < 450 ? "chirp, once in every turn" : "squeal without end")}: a bearing of the {SteamDefs.Title(thing.Def.Name)} has run dry. Click the engine to put your ear to it. ") + (seen ? "It smokes already, and will seize. Oil it now." : "It wants oil, and can be oiled while it turns." + (Alone ? $" {Stoker} has to go {(Level.SecondIsUp ? "up" : "down")} to it, and nobody stokes meanwhile{(Level.SecondIsUp ? ": first come two scuttles of coal" : "")}." : "")),
+                return new(known ? $"The {SteamDefs.Title(thing.Def.Name)}'s bearing is dry again" : fault.Value < 450 ? "A chirp: do you hear it?" : "A squeal: do you hear it?", (known ? "" : $"A {(fault.Value < 450 ? "chirp, once in every turn" : "squeal without end")}: a bearing of the {SteamDefs.Title(thing.Def.Name)} has run dry. Click the engine to put your ear to it. ") + (seen ? "It smokes already, and will seize. Oil it now." : "It wants oil, and can be oiled while it turns." + (Alone ? $" {Stoker} has to go {(Level.SecondIsUp ? "up" : "down")} to it, and nobody stokes meanwhile{(Level.SecondIsUp ? ": first come two scuttles of coal" : "")}." : "")),
                         thing.Cell, () => Care(thing, Bearing), seen, Act: "Oil it");
             if (fault.Name != Joint) continue;
             bool idle = Quiet, bad = fault.Value > 800;
