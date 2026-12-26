@@ -64,6 +64,8 @@ public sealed partial class SteamGame
     }
     /// <summary>What there would be no place left for with this set, in the game's words: "second boiler". "" if it leaves room for everything.</summary>
     public string TakesTheLastPlaceOf(SetDef set) => Crowded() == "" ? Crowded(set) : "";
+    /// <summary>What it is good for; and what it stands in the way of, as long as that is still to be built.</summary>
+    public string AboutOf(SetDef set) => set.About + (set.Place != null && !Sets.Any(o => KindOf(o) == set.Instead![0].Split('_')[0] && Stands(o)) ? set.Place : "");
     /// <summary>One sentence for whoever has built the house so full that the machine they need finds no place, and the way out.</summary>
     private string NoPlace()
     {

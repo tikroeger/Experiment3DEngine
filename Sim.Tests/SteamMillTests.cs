@@ -123,8 +123,10 @@ public class SteamMillTests
         // Whoever buys it knows what a boiler costs then: both are offered together, and its text has the prices as they are.
         var fresh = new SteamGame(Mill);
         Assert.Equal(fresh.Things["boiler"].After!["carding"], fresh.Things["coal_store"].After!["carding"]);
-        Assert.Contains($"for {fresh.CostOf(fresh.Set("boiler_mid"))} crowns instead of {fresh.CostOf(fresh.Set("boiler"))}", fresh.Set("store").Place);
-        Assert.NotEqual("", fresh.TakesTheLastPlaceOf(fresh.Set("store"))); // only then is that shown
+        Assert.Contains($"for {fresh.CostOf(fresh.Set("boiler_mid"))} crowns instead of {fresh.CostOf(fresh.Set("boiler"))}", fresh.AboutOf(fresh.Set("store")));
+        // Once there is a second boiler it is no use to anybody.
+        var two = Play(["boiler_mid"], g => g.IsBuilt(g.Set("boiler_mid")));
+        Assert.DoesNotContain("second boiler", two.AboutOf(two.Set("store")));
     }
 
     /// <summary>While threads strain the card speaks of nothing else, and a rush that runs is the last to be cut off. The needle may stand as high as it likes.</summary>
@@ -154,17 +156,22 @@ public class SteamMillTests
     public void APromiseWantsAFullFire()
     {
         var game = new SteamGame(Mill);
-        var card = new AdviceBot();
+        // Follows the card, but buys nothing: with regulators nobody has a damper in hand.
+        void Act()
+        {
+            if (game.Phase == SteamPhase.Night) game.NextMorning();
+            else if (game.Sim.Tick % 240 == 0 && game.Advise() is { Buys: null, Do: { } act }) act();
+        }
         while (game.Asked == null && game.Day < 5)
         {
-            card.Act(game);
+            Act();
             game.Step();
         }
         var wish = game.Asked!;
         game.Answer(game.Customer(wish.Def.Customer), true);
         while (game.Clock.TimeOfDay < wish.Def.BeginsAt - 1800)
         {
-            card.Act(game);
+            Act();
             game.Step();
         }
         var fire = game.Of("firebox").First(f => !f.Broken);
@@ -173,6 +180,7 @@ public class SteamMillTests
             fire.Node!.Opening = 500;
             Assert.NotEqual("The needle is high", game.Advise().Title);
             if (game.Advise().Title == "Open the damper") return;
+            Act(); // whatever else it wants first
             game.Step();
         }
         Assert.Fail($"never told to open it; {game.Clock.TimeText}, {game.Pressure / 100.0} bar, {game.Advise().Title}");

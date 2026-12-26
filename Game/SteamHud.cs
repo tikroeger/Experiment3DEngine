@@ -458,7 +458,7 @@ public sealed partial class SteamHud : Control
                 long cost = _game.CostOf(set);
                 var row = Entry(set.Title, free >= cost ? $"{cost}" : $"{Math.Max(0, Math.Floor(_game.Purse.Crowns)):0} of {cost}", free >= cost, set == chosen, () => SetChosen?.Invoke(set));
                 _shopRows.AddChild(row);
-                _shopWords.Add((row, set == chosen ? Ui.Tint(C.Accent, "Its place glows: click it there.") : set.About + (_game.TakesTheLastPlaceOf(set) != "" ? set.Place : ""), set == chosen));
+                _shopWords.Add((row, set == chosen ? Ui.Tint(C.Accent, "Its place glows: click it there.") : _game.AboutOf(set), set == chosen));
             }
         if (hand)
         {

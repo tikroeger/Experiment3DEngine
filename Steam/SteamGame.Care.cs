@@ -66,7 +66,9 @@ public sealed partial class SteamGame
             if (m.Entity is not { } e || _townMends) return;
             _cured[fault.Name] = Cured(fault.Name) + 1;
             string who = Mending(e) is { } hand ? $"{hand.Name} has" : "You have", why = fault.Name == Joint && _spat ? " It had been strained: the valve was opened all at once while the pipe was still cold." : "";
-            Record(fault.Name == Joint ? $"{who} tightened the joint.{why}" : Cured(fault.Name) == Learnt && _workers.Count == 1 ? $"{who} oiled the bearing. From now on somebody goes there without being told, when it is quiet; at a busy hour you still have to say so." : $"{who} oiled the bearing.", e.Cell);
+            // Oil is daily work: once that is learnt it is said, and no longer fills the page of the evening.
+            Action<string, Int3?, bool> tell = fault.Name == Bearing && Cured(Bearing) > Learnt ? (text, at, _) => Say(text, at) : Record;
+            tell(fault.Name == Joint ? $"{who} tightened the joint.{why}" : Cured(fault.Name) == Learnt && _workers.Count == 1 ? $"{who} oiled the bearing. From now on somebody goes there without being told, when it is quiet; at a busy hour you still have to say so." : $"{who} oiled the bearing.", e.Cell, false);
             if (fault.Name == Joint) _spat = false;
         };
     }

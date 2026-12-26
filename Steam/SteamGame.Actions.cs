@@ -130,12 +130,12 @@ public sealed partial class SteamGame
         c.CutOff = off;
     }
 
-    /// <summary>For the page of the evening: once a day for each, from when until when at last.</summary>
+    /// <summary>For the page of the evening: once a day for each, since when, and when they were let on again at last.</summary>
     private void NoteCutOff(Customer c, bool off)
     {
         string what = $"  Cut off: {c.Def.Title}";
         int at = _notes.FindIndex(n => n.Contains(what));
-        if (!off && at >= 0) _notes[at] = $"{_notes[at].Split(',')[0].TrimEnd('.')}, for the last time until {Clock.TimeText}.";
+        if (!off && at >= 0) _notes[at] = $"{_notes[at].Split(',')[0].TrimEnd('.')}, let on again at {Clock.TimeText}.";
         else if (off && at < 0 && _notes.Count < MostNotes) _notes.Add($"{Clock.TimeText}{what}.");
     }
     /// <summary>When somebody was last cut off. Only for what is said: not in a save.</summary>
