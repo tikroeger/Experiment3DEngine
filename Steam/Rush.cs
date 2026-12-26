@@ -75,6 +75,7 @@ public sealed partial class SteamGame
     {
         if ((PutOff ?? Level.Rushes.FirstOrDefault(r => r.Eve != null && r.Day == DayOfRushes(Day + 1))) is not { } rush) return "";
         var c = Customer(rush.Customer);
+        if (PutOff == rush && !c.Signed && DayOfRushes(Day) != rush.Day) return ""; // said once; it still waits for them
         return $"{rush.Eve}{(PutOff == rush ? " It had to wait a day, for nobody was there to turn it." : "")} From {rush.From} to {rush.To} the {c.Def.Title.ToLowerInvariant()} will want {c.Def.Wants + rush.Extra} units of power, for {rush.Pays:0.#} times the pay."
             + (c.Signed ? "" : " They have not signed yet: who signs them in the morning gets the offer.");
     }

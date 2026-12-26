@@ -186,6 +186,27 @@ public class SteamMillTests
         Assert.Fail($"never told to open it; {game.Clock.TimeText}, {game.Pressure / 100.0} bar, {game.Advise().Title}");
     }
 
+    /// <summary>Every time somebody was cut off stands on the page, and until when.</summary>
+    [Fact]
+    public void ThePageTellsEveryCutOff()
+    {
+        var game = new SteamGame(Mill);
+        var card = new AdviceBot();
+        while (game.Clock.Paused || game.Clock.TimeOfDay < 8 * 3600)
+        {
+            card.Act(game);
+            game.Step();
+        }
+        var floor = game.Customer("carding");
+        foreach (bool off in new[] { true, false, true, false })
+        {
+            game.CutOff(floor, off);
+            for (int i = 0; i < 240; i++) game.Step();
+        }
+        string note = Assert.Single(game.Page.Notes, n => n.Contains("Cut off: Carding floor"));
+        Assert.Matches(@"^\d\d:\d\d  Cut off: Carding floor until \d\d:\d\d, again at \d\d:\d\d until \d\d:\d\d$", note);
+    }
+
     [Fact]
     public void AWishThatNobodyAnswersIsOnThePage()
     {
