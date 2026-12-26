@@ -198,7 +198,7 @@ public sealed partial class SteamModel : Node3D
         return With(node, (n, s, t) =>
         {
             float seen = s.Seen("dry_bearing"), since = Mathf.PosMod(t, every);
-            n.Visible = seen > 0.03f && s.Speed > 0.05f && since < lasts;
+            n.Visible = seen > 0 && s.Speed > 0.05f && since < lasts; // from the first chirp on: the ear asks where, and the eye is to have the answer
             if (!n.Visible) return;
             int burst = Mathf.FloorToInt(t / every), count = Mathf.Min(most, 7 + (int)(10 * seen));
             for (int i = 0; i < most; i++)
