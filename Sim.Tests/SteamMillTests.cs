@@ -1068,6 +1068,30 @@ public class SteamMillTests
         Assert.True(finishing.CentsToday < sold - 1000, $"{sold} -> {finishing.CentsToday}");
     }
 
+    /// <summary>The shop and the card must not say different things about the same purse: what is paid for with the money owed tonight is called that in both.</summary>
+    [Fact]
+    public void WhatIsBoughtWithTonightsMoneyIsCalledThat()
+    {
+        var game = new SteamGame("steam-mill");
+        var bot = new AdviceBot();
+        int seen = 0;
+        for (int i = 0; i < 60 * 60 * 12 && game.Day < 3; i++)
+        {
+            if (game.Phase == SteamPhase.Day && game.Advise() is { Title: "What to buy first?" } card)
+                foreach (var set in game.Shop.Where(game.BringsDebt))
+                {
+                    seen++;
+                    Assert.True(game.CostOf(set) <= game.Purse.Free && 100L * game.CostOf(set) > game.Purse.Cents - game.DueTonight);
+                    Assert.Contains("in debt", game.AboutOf(set));
+                    string what = set.Title.Split(": ")[0].ToLowerInvariant(); // "new engine"
+                    Assert.Contains(what, card.How);
+                }
+            bot.Act(game);
+            game.Step();
+        }
+        Assert.True(seen > 0);
+    }
+
     /// <summary>The threads have begun to strain in this second, and not a while ago with another needle.</summary>
     private static bool JustStrains(SteamGame game) => game.ThreadsStrain && game.Customers.Where(c => c.Spins).Min(c => c.HoldsFor) >= 19;
 

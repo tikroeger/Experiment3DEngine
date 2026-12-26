@@ -80,8 +80,20 @@ public sealed partial class SteamGame
         return $" The works would make about {with} units instead of {now}{(!full ? "" : drink == 0 ? ": the old engine can use no more" : ": the engines can use no more")}.";
     }
 
+    /// <summary>What a machine is good for wherever it stands: for the shop, before one looks at its places.</summary>
+    public string Kinds(IReadOnlyList<SetDef> places) => (KindOf(places[0]) switch
+    {
+        "boiler" => "Twice the steam for up to twice the coal, and it holds the needle through a rush. It comes cold.",
+        "engine" => "Two thirds more power from the same steam. With it the old one can rest. While its pipe fills the needle drops for a moment.",
+        _ => "",
+    } + places.Select(Gives).MaxBy(g => g.Length) + " Click to see where it could stand.").Trim();
+
     /// <summary>What it is good for; and what it stands in the way of, as long as that is still to be built.</summary>
-    public string AboutOf(SetDef set) => set.About + Gives(set) + (set.Place != null && !Sets.Any(o => KindOf(o) == set.Instead![0].Split('_')[0] && Stands(o)) ? set.Place : "");
+    public string AboutOf(SetDef set) => set.About + Gives(set) + (set.Place != null && !Sets.Any(o => KindOf(o) == set.Instead![0].Split('_')[0] && Stands(o)) ? set.Place : "")
+        + (BringsDebt(set) ? $" {DueTonight / 100} crowns are owed tonight: with this you begin tomorrow in debt, unless more comes in by then." : "");
+    /// <summary>There is money for it now, but not for it and tonight's bill.</summary>
+    public bool BringsDebt(SetDef set) => CostOf(set) <= Purse.Free && Purse.Cents - DueTonight < 100L * CostOf(set);
+
     /// <summary>One sentence for whoever has built the house so full that the machine they need finds no place, and the way out.</summary>
     private string NoPlace()
     {
