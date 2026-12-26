@@ -165,7 +165,10 @@
       "per": 75,
       "sold": "power",
       "thread": 30,
-      "breaks": 200
+      "breaks": 200,
+      "on": "carding",
+      "stuff": "carded wool",
+      "stock": 60
     },
     {
       "name": "weaving",
@@ -183,7 +186,10 @@
       "per": 75,
       "sold": "power",
       "thread": 30,
-      "breaks": 200
+      "breaks": 200,
+      "on": "spinning",
+      "stuff": "yarn",
+      "stock": 60
     },
     {
       "name": "finishing",

@@ -26,7 +26,9 @@ public sealed class Wish(RushDef def)
     internal long Wanted, Got, Cents;
     /// <summary>Seconds in which they got less than they were promised, those of them in which they were cut off, those with a low needle, those with a bearing so dry that it brakes the shaft, and the slowest shaft in that time. Not in a save: it is only for the words at the end.</summary>
     internal int Short, Off, Weak, Dragged, Slowest = int.MaxValue;
-    internal bool Warned;
+    /// <summary>What the glass showed when it began, in thousandths; whether a boiler ran dry since then, and the seconds after that in which they got too little. Not in a save either.</summary>
+    internal int Glass = 1000, Parched;
+    internal bool Warned, Dry;
     /// <summary>Still to be answered, to come or going on.</summary>
     public bool Stands => State is RushState.Asked or RushState.Agreed or RushState.On;
 }
@@ -52,7 +54,13 @@ public sealed partial class SteamGame
     /// <summary>Units a customer wants in a step just now.</summary>
     public int WantsNow(Customer c) => c.Def.Wants + (WishOf(c) is { State: RushState.On } wish ? wish.Def.Extra : 0);
 
-    private string WhyShort(Wish wish) => wish.Short == 0 ? "too little arrived" : wish.Off * 2 > wish.Short ? "you had cut them off" : BrokeSince(Customer(wish.Def.Customer), wish.Def.From) ? "the shaft sagged, and their threads broke" : wish.Weak * 2 > wish.Short ? "the needle was too low" : wish.Dragged * 2 > wish.Short ? $"the needle was good, but a dry bearing braked the shaft down to {wish.Slowest} turns" : $"the needle was good, but the shaft sagged to {wish.Slowest} turns, for more was wanted than the works make";
+    private string WhyShort(Wish wish) => wish.Short == 0 ? "too little arrived" : wish.Off * 2 > wish.Short ? "you had cut them off" : wish.Parched * 2 > wish.Short ? RanDry(wish) : BrokeSince(Customer(wish.Def.Customer), wish.Def.From) ? "the shaft sagged, and their threads broke" : wish.Weak * 2 > wish.Short ? "the needle was too low" : wish.Dragged * 2 > wish.Short ? $"the needle was good, but a dry bearing braked the shaft down to {wish.Slowest} turns" : $"the needle was good, but the shaft sagged to {wish.Slowest} turns, for more was wanted than the works make";
+
+    /// <summary>A boiler that runs dry has to be fired low, and then the needle falls: the cause lies hours before. With the old engine beside a new one the pump cannot keep up.</summary>
+    private string RanDry(Wish wish) => "a boiler ran dry, and its fire had to be kept low" + (wish.Glass < 450 ? $". The glass stood at only {wish.Glass / 10} % when it began" + (Modern.Any(Runs) && Of(SteamDefs.SmallEngine).Any(m => !m.Broken) ? ": let the old engine rest until then, for it drinks the most" : "") : "");
+
+    /// <summary>What the glasses of all boilers show.</summary>
+    private IEnumerable<int> Glasses => new[] { "glass", "glass_2" }.Select(g => Sim.Networks.FindGauge(g)).OfType<NetworkGauge>().Select(g => g.Value);
 
     /// <summary>Yes or no to a customer who waits for it.</summary>
     public Reason Answer(Customer c, bool yes)
@@ -134,6 +142,7 @@ public sealed partial class SteamGame
             else if (now >= wish.Def.BeginsAt && wish.State == RushState.Agreed)
             {
                 (wish.State, wish.Wanted, wish.Got, wish.Cents) = (RushState.On, 0, 0, c.CentsToday);
+                wish.Glass = Glasses.DefaultIfEmpty(1000).Min();
                 Say($"{c.Def.Title}: the rush begins, until {wish.Def.To}.", c.Def.Cell);
             }
             else if (wish.State == RushState.On && !wish.Warned && Pressure < GoodNeedle)

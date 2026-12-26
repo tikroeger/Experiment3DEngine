@@ -86,11 +86,15 @@ public sealed record SteamLevel(string Name, string Map, double Purse, double Li
 /// <param name="Turn">Quarter turns of what stands there; without any, the power comes to it from the west.</param>
 /// <param name="Thread">Of a mill: for how many minutes the floor stands when the shaft sags and the threads break: they are tied again by hand. 0 for all whose work bears it.</param>
 /// <param name="Breaks">Turns of the shaft under which they strain, and break if it lasts; without it <paramref name="From"/>.</param>
-public sealed record CustomerDef(string Name, string Title, string Type, string At, int Wants, int From, string[] Times, double Price, int Per, string Sold, int Turn = 0, int Thread = 0, int Breaks = 0)
+/// <param name="On">Of a mill: the floor whose work they go on with.</param>
+/// <param name="Stuff">What they get from it.</param>
+/// <param name="Stock">For how many minutes they have that lying by.</param>
+public sealed record CustomerDef(string Name, string Title, string Type, string At, int Wants, int From, string[] Times, double Price, int Per, string Sold, int Turn = 0, int Thread = 0, int Breaks = 0, string On = "", string Stuff = "", int Stock = 0)
 {
     /// <summary>The same in seconds of the clock.</summary>
     [JsonIgnore] public IReadOnlyList<(int From, int To)> Hours { get; } = Times.Select(Span).ToArray();
     [JsonIgnore] public Int3 Cell { get; } = SteamLevel.CellOf(At);
+    [JsonIgnore] public int StockSeconds => Stock * 60 / SteamGame.ClockRate;
 
     public bool OpenAt(long second) => Hours.Any(h => second >= h.From && second < h.To);
 
