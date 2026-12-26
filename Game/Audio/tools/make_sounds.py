@@ -135,6 +135,8 @@ TABLE = {
     # The overlap is so long that the beat of the looms goes on over the seam.
     "looms": ("Looms behind a thick wall", 45, L, (80, 900), "THqcse4U4FeKT63fjo03", dict(level=0.3, over=0.631)),
     "thread_snap": ("Threads breaking one after another", 60, B, (450, 3000), "dV29sD2L5gJz8cCIOike jnXTTyqfZfFNCOSjn6be 969j67XHckNl1a9Hza1e", dict(length=0.75, fade_out=0.25)),
+    # Without what is above and below it sounds as if it came through the wall.
+    "cheer": ("The hands cheer in the next hall", 0, B, (250, 2500), "Z7F3ZWHspmkRQfhx9W2t PYkLeIYMdorAUmiOa7nF LvgbEzpA42Kz41uaZb76", dict(length=6.5, fade_in=0.15, fade_out=1.8, below=20)),
     "ui_click": ("Small brass switch", 0, B, (900, 9000), "w2wm54p94h4VZ2T05FLu yXV5MbdLzClDp68WwY8m O9FNLI9zWWENTQpQHneX", dict(length=0.12, fade_out=0.06)),
     "ui_coin": ("Bell of the till", 0, B, (1000, 12000), "mQjJz6gpNYgDbHcdn6R3 5kdyfeWXTp6qLpzl2Mxi", dict(length=0.9, fade_out=0.5)),
     "ui_warning": ("Alarm bell", 0, B, (700, 9000), "2p7jn9qebyuSHhrWGXFe kvPGWJ6ofs4ZgRIRRshE", dict(length=1.5, fade_in=0.003, fade_out=0.8)),
