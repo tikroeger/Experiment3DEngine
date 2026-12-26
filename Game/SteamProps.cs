@@ -35,6 +35,7 @@ public static partial class SteamProps
         // In the simulation the ashes come out in front, at -Z; the doors of these are at +Z.
         Machine("firebox", () => Turned(OldFirebox()));
         Machine("boiler", () => Turned(OldBoiler()));
+        Machine("water_glass", WaterGauge);
         Machine("small_engine", OldEngine);
         Machine("slide_engine", SlideEngine);
         Machine("steam_pump", () => SteamPump(pumpFeeds));

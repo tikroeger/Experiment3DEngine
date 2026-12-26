@@ -247,7 +247,7 @@ public partial class SteamMain : Node3D
         {
             _sounds.Ring("ui_cheer");
             _feast.Cheer();
-            SteamScenery.Gather(_life, 17.2f, IsHouse ? 5 : 3, IsHouse ? 21 : 18, Feast.Lasts);
+            SteamScenery.Gather(_life, IsHouse ? 15.6f : 17.2f, IsHouse ? 5 : 3, IsHouse ? 21 : 18, Feast.Lasts);
             if (_stage.FindChild("MillWindows", true, false) is MillWindows windows) windows.Feast = Feast.Lasts;
         }
         if (news.Bad || news.Calls) SlowDown(news.Text);

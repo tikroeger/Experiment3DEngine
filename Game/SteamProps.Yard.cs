@@ -119,6 +119,7 @@ public static partial class SteamProps
             WaterGlass(b, new(-0.20f, y + 0.10f, 0.99f), 0.26f);
             Dial(b, new(0.16f, y + 0.12f, 0.98f), 0.13f, good: 0.43f); // old as it is: 2.3 to 3.8 of its seven bar, its safety valve blows at four
         }));
+        Glows(model, m => ModelKit.Turned(m, 44, 30, (0, 0), (radius * 0.6f, 0.02f), (radius, 0.10f), (radius, 1.82f), (radius * 0.6f, 1.90f), (0, 1.92f)), new(0, y - 0.05f, -0.965f), AlongZ, y - 0.25f, y + 0.70f);
         model.With(Needle(new(0.16f, y + 0.12f, 1.01f), 0.105f), (n, s, t) => Point(n, s.Pressure + 0.004f * Mathf.Sin(t * 9)));
         model.With(Water(0.26f, new(-0.20f, y - 0.03f, 1.005f)), (n, s, t) => Level(n, s, t));
         return model;
