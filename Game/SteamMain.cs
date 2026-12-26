@@ -164,7 +164,7 @@ public partial class SteamMain : Node3D
         _stage.AddChild(_pipes = PipeView.Create(_sim, view, puffs, SteamProps.Pipes));
         _stage.AddChild(_machines = MachineView.Create(_sim, _things, _pipes, puffs));
         _machines.FullAt["box"] = SteamGame.CoalAtDawn;
-        _stage.AddChild(IsHouse ? SteamScenery.MillHouse(2, 21, 1, 16, [new(1, 16), new(5, 10, (10, 11)), new(9, 5, (20, 21))], game.Customers.Select(c => c.Def.Cell.X + 0.5f).ToArray(),
+        _stage.AddChild(IsHouse ? SteamScenery.MillHouse(2, 21, 1, 16, SteamScenery.MillStoreys, game.Customers.Select(c => c.Def.Cell.X + 0.5f).ToArray(),
             outletHigh: 11, stairs: [new(3, 11, 1, 5, 11), new(13, 21, 5, 9, 6)], line: (5, 18, 11.5f, 2.5f),
             floors: game.Customers.Count, served: i => game.Customers[i] is { Signed: true, Open: true, Away: false } c ? c.Share / 1000f : 0,
             dial: new(game.Customers.Max(c => c.Breaks), () => game.ShaftTurns, () => game.ThreadsStrain),
@@ -510,6 +510,9 @@ public partial class SteamMain : Node3D
             _machineTags.Clear();
             // The main valve's own hangs over the cock behind it, as the camera sees it. The boiler's number stands on the gauge at the bottom, whose needle is slower: two that differ are one too many.
             _machineTags.AddRange(_machines.Tags().Where(t => t.Text != "main valve").Select(t => t.Text.StartsWith("boiler ") && t.Text.EndsWith(" bar") ? t with { Text = "boiler" } : t));
+            // Water under the red line is a warning, not a reading: it stays beside a machine that is framed.
+            for (int i = 0; i < _machineTags.Count; i++)
+                if (_machineTags[i].Text.StartsWith("water ") && int.TryParse(_machineTags[i].Text.Split(' ')[1], out int level) && level < 25) _machineTags[i] = _machineTags[i] with { Color = Ui.Colours.Bad };
             if (_game.Find("main_2") is { } upper && _machineTags.FindIndex(t => t.Text == "steam valve" && (t.At - Middle(upper)).Length() < 1.6f) is >= 0 and var tag) _machineTags[tag] = _machineTags[tag] with { Text = "upper main valve" };
             if (_game.Find("main") is { } main) _machineTags.Add(new(Middle(main) + new Vector3(0.9f, 0.45f, 0), "main valve", Ui.Colours.Text, 1)); // right beside its red wheel, away from the brass one: the steam pump stands in front of it
             if (_game.Find("pump") is { } pump) _machineTags.Add(new(Middle(pump) + Vector3.Down * 0.65f, "steam pump", Ui.Colours.Text, 1));
@@ -517,7 +520,7 @@ public partial class SteamMain : Node3D
             foreach (var fire in _game.Of("firebox")) if (!fire.Broken) _machineTags.Add(new(Middle(fire.Entity!) + Vector3.Down * 0.95f, "firebox", Ui.Colours.Text, 1));
             // From far off they would lie over each other: then only what the card speaks of and what the mouse is near has its name.
             // And in the small yard from the second day on: by then one knows what a boiler is, and nine names stood round two of them.
-            if (_camera.Size > 22 || !IsHouse && _game.Day > 1) _machineTags.RemoveAll(t => t.Text != "main valve" && !IsNear(t.At));
+            if (_camera.Size > 22 || !IsHouse && _game.Day > 1) _machineTags.RemoveAll(t => t.Text != "main valve" && t.Weight < 2 && !IsNear(t.At)); // what has burst or runs dry is told from any distance
             foreach (var errand in _game.Errands)
                 if (_sim.Entities.Get(errand.Thing) is { Alive: true } thing) _machineTags.Add(new(Middle(thing) + Vector3.Up * 0.7f, $"{TitleOf(thing)}: {(errand.Fault != "" ? "to be mended" : errand.Opening == 0 ? "to be shut" : $"to {errand.Opening / 10} %")}", Ui.Colours.Aim, 2));
             foreach (var agent in _sim.Agents)
@@ -553,6 +556,13 @@ public partial class SteamMain : Node3D
         _tags.Tags.AddRange(_cursor.Tags);
         _tags.Tags.AddRange(_machineTags);
         RunAutomation();
+    }
+
+    /// <summary>The machine that the card asks the player to do something with: for ten seconds after the card has got another title, while it is shown, and as long as something breaks otherwise.</summary>
+    private int? SpokenOf()
+    {
+        if (_advice.Where is not { } at || Covered || !(_pointed3 > 0 || _advice.Urgent || (_advice.Do ?? (object?)_advice.Or) != null && Time.GetTicksMsec() - _advisedAt < 10_000)) return null;
+        return _game.World.Entities.At(at).FirstOrDefault(e => _sim.Machines.Of(e) != null)?.Id;
     }
 
     /// <summary>Would a panel cover the middle of these words? The words of <see cref="TagLayer"/> stand a line above their place.</summary>
