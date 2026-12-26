@@ -7,8 +7,10 @@ public sealed partial class SteamGame
 {
     private readonly Dictionary<PieceDef, IReadOnlyList<BuildItem>> _items = new();
 
-    public IReadOnlyList<SetDef> Sets => Level.Sets;
-    public SetDef Set(string name) => Level.Sets.FirstOrDefault(s => s.Name == name) ?? throw new KeyNotFoundException($"There is no set '{name}'");
+    /// <summary>A set whose places have been moved on the plan keeps the earlier ones in a works where its machine already stands there: nobody's house is torn down by a new drawing.</summary>
+    public IReadOnlyList<SetDef> Sets => Level.Sets.Any(s => s.Was != null) ? Level.Sets.Select(AsItStands).ToList() : Level.Sets;
+    private SetDef AsItStands(SetDef set) => set.Was is { } was && Missing(was[0]).Count == 0 ? set with { Pieces = was } : set;
+    public SetDef Set(string name) => Sets.FirstOrDefault(s => s.Name == name) ?? throw new KeyNotFoundException($"There is no set '{name}'");
 
     /// <summary>All that a piece is made of: one thing, or a line round corners.</summary>
     public IReadOnlyList<BuildItem> ItemsOf(PieceDef piece)
