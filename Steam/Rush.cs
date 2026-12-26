@@ -24,8 +24,8 @@ public sealed class Wish(RushDef def)
     public RushDef Def => def;
     public RushState State { get; internal set; } = RushState.Asked;
     internal long Wanted, Got, Cents;
-    /// <summary>Seconds in which they got less than they were promised, those of them with a low needle, those with a bearing so dry that it brakes the shaft, and the slowest shaft in that time. Not in a save: it is only for the words at the end.</summary>
-    internal int Short, Weak, Dragged, Slowest = int.MaxValue;
+    /// <summary>Seconds in which they got less than they were promised, those of them in which they were cut off, those with a low needle, those with a bearing so dry that it brakes the shaft, and the slowest shaft in that time. Not in a save: it is only for the words at the end.</summary>
+    internal int Short, Off, Weak, Dragged, Slowest = int.MaxValue;
     internal bool Warned;
     /// <summary>Still to be answered, to come or going on.</summary>
     public bool Stands => State is RushState.Asked or RushState.Agreed or RushState.On;
@@ -50,7 +50,7 @@ public sealed partial class SteamGame
     /// <summary>Units a customer wants in a step just now.</summary>
     public int WantsNow(Customer c) => c.Def.Wants + (WishOf(c) is { State: RushState.On } wish ? wish.Def.Extra : 0);
 
-    private string WhyShort(Wish wish) => wish.Short == 0 ? "too little arrived" : wish.Weak * 2 > wish.Short ? "the needle was too low" : wish.Dragged * 2 > wish.Short ? $"the needle was good, but a dry bearing braked the shaft down to {wish.Slowest} turns" : $"the needle was good, but the shaft sagged to {wish.Slowest} turns, for more was wanted than the engines make";
+    private string WhyShort(Wish wish) => wish.Short == 0 ? "too little arrived" : wish.Off * 2 > wish.Short ? "you had cut them off" : wish.Weak * 2 > wish.Short ? "the needle was too low" : wish.Dragged * 2 > wish.Short ? $"the needle was good, but a dry bearing braked the shaft down to {wish.Slowest} turns" : $"the needle was good, but the shaft sagged to {wish.Slowest} turns, for more was wanted than the engines make";
 
     /// <summary>Yes or no to a customer who waits for it.</summary>
     public Reason Answer(Customer c, bool yes)
@@ -75,6 +75,7 @@ public sealed partial class SteamGame
     {
         if ((PutOff ?? Level.Rushes.FirstOrDefault(r => r.Eve != null && r.Day == DayOfRushes(Day + 1))) is not { } rush) return "";
         var c = Customer(rush.Customer);
+        if (PutOff == rush && !c.Signed && DayOfRushes(Day) != rush.Day) return ""; // said once; it still waits for them
         return $"{rush.Eve}{(PutOff == rush ? " It had to wait a day, for nobody was there to turn it." : "")} From {rush.From} to {rush.To} the {c.Def.Title.ToLowerInvariant()} will want {c.Def.Wants + rush.Extra} units of power, for {rush.Pays:0.#} times the pay."
             + (c.Signed ? "" : " They have not signed yet: who signs them in the morning gets the offer.");
     }
@@ -111,7 +112,7 @@ public sealed partial class SteamGame
                         Purse.Book(Entry.Sold, -back);
                     }
                     Record(well ? $"{c.Def.Title}: well done! That rush brought {came / 100.0:0.0} crowns."
-                        : $"{c.Def.Title}: you had promised. Only {wish.Got * 100 / Math.Max(1, wish.Wanted)} % of it came: {WhyShort(wish)}. So they pay the usual price and want {back / 100.0:0.0} crowns back.", c.Def.Cell, !well);
+                        : $"{c.Def.Title}: you had promised. Only {wish.Got * 100 / Math.Max(1, wish.Wanted)} % of it came: {WhyShort(wish)}. So they pay the usual price{(back > 0 ? $" and want {back / 100.0:0.0} crowns back" : "")}.", c.Def.Cell, !well);
                 }
                 wish.State = RushState.None;
             }

@@ -256,6 +256,31 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.Equal("", game.Tidings());
     }
 
+    /// <summary>Whoever cuts off the one they have promised is told so at once, and the page does not blame the works.</summary>
+    [Fact]
+    public void APromiseToSomebodyWhoIsCutOff()
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(new("yard", ["weavers", "printers", "fair"], ["regulators", "boiler", "engine"]));
+        bool told = false;
+        while (game.Day < 4 || game.Clock.TimeOfDay < 16 * Hour + 1860)
+        {
+            bot.Act(game);
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            if (game.Day == 4 && game.Clock.TimeOfDay > 14 * Hour + 1860)
+            {
+                if (!game.Customer("fair").CutOff) game.CutOff(game.Customer("fair"), true);
+                told |= game.Advise().Title == "Fairground: cut off, and promised";
+            }
+            game.Step();
+        }
+        Assert.True(told);
+        string note = Assert.Single(game.Page.Notes, n => n.Contains("Fairground: you had promised"));
+        Assert.Contains("you had cut them off. So they pay the usual price", note);
+        Assert.DoesNotContain("want 0.0 crowns", note);
+        Assert.Contains(game.Page.Notes, n => n.Contains("Cut off: Fairground"));
+    }
+
     /// <summary>If a dry bearing braked the shaft while a promise ran, the page blames the bearing and not the engines.</summary>
     [Fact]
     public void ABrokenPromiseBlamesTheDryBearing()

@@ -120,7 +120,7 @@ public sealed partial class SteamGame
     /// <summary>What the page of the day remembers of what happened, with the time.</summary>
     private readonly List<string> _notes = [];
     private const string ThreadsStrained = "The threads strained for the first time today";
-    private const int MostNotes = 10;
+    private const int MostNotes = 14;
 
     /// <summary>Said, and kept for the page of the day.</summary>
     private void Record(string text, Int3? where = null, bool bad = false)
@@ -241,7 +241,7 @@ public sealed partial class SteamGame
         if (rush != null)
         {
             (rush.Wanted, rush.Got) = (rush.Wanted + wanted, rush.Got + got);
-            if (got * 1000 < wanted * 900) (rush.Short, rush.Weak, rush.Dragged, rush.Slowest) = (rush.Short + 1, rush.Weak + (Pressure < GoodNeedle ? 1 : 0), rush.Dragged + (Ails().Any(a => a.Fault.Name == Bearing && a.Fault.Stage >= FaultStage.Seen) ? 1 : 0), Math.Min(rush.Slowest, ShaftTurns));
+            if (got * 1000 < wanted * 900) (rush.Short, rush.Off, rush.Weak, rush.Dragged, rush.Slowest) = (rush.Short + 1, rush.Off + (c.CutOff ? 1 : 0), rush.Weak + (Pressure < GoodNeedle ? 1 : 0), rush.Dragged + (Ails().Any(a => a.Fault.Name == Bearing && a.Fault.Stage >= FaultStage.Seen) ? 1 : 0), Math.Min(rush.Slowest, ShaftTurns));
         }
         // The day is judged by what they want every day; what a rush asks beyond that is judged by itself.
         long usual = rush != null ? wanted * c.Def.Wants / WantsNow(c) : wanted;
