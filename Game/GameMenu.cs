@@ -186,7 +186,7 @@ public sealed partial class GameMenu : Control
         Choice("Sound", "How loud all of it is", Loudness, UiSettings.LoudAll, i => UiSettings.SetLoud(all: i));
         Choice("Machines", "Engines, valves, fires and alarms", Loudness, UiSettings.LoudMachines, i => UiSettings.SetLoud(machines: i));
         Choice("Music", "", Loudness, UiSettings.LoudMusic, i => UiSettings.SetLoud(music: i));
-        sheet.Show("Settings", rows, 720, ("Back", "undo-2", back));
+        sheet.Show("Settings", rows, 512, ("Back", "undo-2", back));
     }
 
     /// <summary>Keys while the menu is open, also those written beside its rows; true if the key was for it.</summary>
