@@ -6,7 +6,7 @@ namespace Steam;
 public enum Entry { Sold, Coal, Wages, Built, Refunds, Drawings, Town, Rent, Threads }
 
 /// <summary>
-/// The money of a level, in hundredths of a crown and never in fractions of them. Coal and wages may take it below zero, as far as its limit; nothing is bought on credit.
+/// The money of a level, in hundredths of a crown and never in fractions of them. Coal and wages may take it below zero, as far as its limit; nothing is bought on credit but the last pieces of a machine that stands already.
 /// </summary>
 public sealed class Purse : IBuildFunds
 {
@@ -36,7 +36,10 @@ public sealed class Purse : IBuildFunds
 
     internal void NewDay() => Array.Clear(_today);
 
-    long IBuildFunds.Has(int player, string good) => good == SteamDefs.Crowns ? Free : 0;
+    /// <summary>So many cents below zero may be spent just now (<see cref="SteamGame.OnCredit"/>).</summary>
+    internal long Credit { get; set; }
+
+    long IBuildFunds.Has(int player, string good) => good == SteamDefs.Crowns ? Math.Max(Free, (Cents + Credit) / 100) : 0;
     void IBuildFunds.Take(int player, string good, int count) => Book(Entry.Built, -100L * count);
     int IBuildFunds.Give(int player, string good, int count)
     {

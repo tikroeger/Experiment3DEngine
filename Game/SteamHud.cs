@@ -611,9 +611,9 @@ public sealed partial class SteamHud : Control
         Explain();
 
         // Green for what one can pay, orange for what one pays with the money that is owed tonight.
-        Color ToneOf(SetDef set) => _game.BringsDebt(set) ? C.Warn : _game.Purse.Free >= _game.CostOf(set) ? C.Good : C.Dim;
+        Color ToneOf(SetDef set) => _game.BringsDebt(set) || _game.Purse.Free < _game.CostOf(set) && _game.OnCredit(set) ? C.Warn : _game.Purse.Free >= _game.CostOf(set) ? C.Good : C.Dim;
 
-        string PriceOf(SetDef set) => _game.CostOf(set) is var cost && _game.Purse.Free >= cost ? $"{cost}" : $"{cost} ({cost - Math.Floor(_game.Purse.Crowns):0} short)";
+        string PriceOf(SetDef set) => _game.CostOf(set) is var cost && _game.Purse.Free >= cost ? $"{cost}" : _game.OnCredit(set) ? $"{cost} (on credit)" : $"{cost} ({cost - Math.Floor(_game.Purse.Crowns):0} short)";
 
         static Label Head(string text)
         {

@@ -656,6 +656,42 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.True(begun.Count >= 4);
     }
 
+    /// <summary>An engine that lacks only its pipe and its shaft is finished with an empty purse, and one that does not stand yet is not begun with one.</summary>
+    [Fact]
+    public void WhatIsBegunIsFinishedOnCredit()
+    {
+        var game = new SteamGame();
+        var bot = new AdviceBot(4);
+        var set = game.Set("engine");
+        while (!game.IsOpen(set))
+        {
+            Assert.True(game.Day < 5);
+            bot.Act(game);
+            game.Step();
+        }
+        Assert.False(game.IsBegun(set));
+        int first = game.CostOf(set.Pieces[0]), rest = game.CostOf(set) - first;
+        Assert.True(rest > 0);
+        game.Purse.Cents = 100 * (first - 1);
+        Assert.False(game.CanPay(set, set.Pieces[0])); // no machine is begun on credit
+        Assert.False(game.Place(set).IsNone);
+        game.Purse.Cents = 100 * first;
+        Assert.True(game.Place(set).IsNone);
+        Assert.True(game.IsBegun(set));
+        Assert.Equal(0, game.Purse.Cents);
+
+        game.Purse.Cents = -game.Purse.Limit / 2; // too deep in debt already
+        Assert.False(game.OnCredit(set));
+        Assert.False(game.Place(set).IsNone);
+        game.Purse.Cents = 0;
+        Assert.True(game.OnCredit(set));
+        var other = game.Shop.First(s => s != set && !game.IsBegun(s) && game.CostOf(s) > 0);
+        Assert.False(game.CanPay(other, other.Pieces[0])); // nor anything else, while this one is
+        while (!game.IsBuilt(set)) Assert.True(game.Place(set).IsNone);
+        Assert.Equal(-100 * rest, game.Purse.Cents);
+        Assert.False(game.OnCredit(set));
+    }
+
     /// <summary>On the first morning the clock stands until the shaft turns. Whoever waits and looks around is told the same thing all the time: open the valve.</summary>
     [Theory]
     [InlineData("steam-yard")] [InlineData("steam-mill")]

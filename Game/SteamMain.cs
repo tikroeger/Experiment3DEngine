@@ -561,8 +561,8 @@ public partial class SteamMain : Node3D
         if (_marks.Shown is { } set && _marks.Top is { } top && _game.NextOf(set) is { } piece)
         {
             int cost = _game.CostOf(piece);
-            bool can = _game.Purse.Free >= cost;
-            _tags.Tags.Add(new(top, $"{(set.Pieces.Length > 1 ? $"{Array.IndexOf(set.Pieces, piece) + 1} of {set.Pieces.Length}: " : "")}{SteamDefs.Title(piece.Thing)}, {cost}{(can ? "" : $", {cost - _game.Purse.Free} more needed")}", can ? Ui.Colours.Accent : Ui.Colours.Warn, 2));
+            bool can = _game.CanPay(set, piece);
+            _tags.Tags.Add(new(top, $"{(set.Pieces.Length > 1 ? $"{Array.IndexOf(set.Pieces, piece) + 1} of {set.Pieces.Length}: " : "")}{SteamDefs.Title(piece.Thing)}, {cost}{(!can ? $", {cost - Math.Floor(_game.Purse.Crowns):0} more needed" : cost > _game.Purse.Free ? ", on credit" : "")}", can ? Ui.Colours.Accent : Ui.Colours.Warn, 2));
         }
         for (int i = _coins.Count - 1; i >= 0; i--)
         {
