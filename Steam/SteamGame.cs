@@ -220,7 +220,7 @@ public sealed partial class SteamGame
 
     private const string WithTheOil = "away with the oil can", OnAnErrand = "on another errand";
     /// <summary>What the only stoker is doing instead of stoking; "" if nothing, or if there are two of them.</summary>
-    private string StokerIsAway => _workers.Count != 1 || _errands.Count == 0 ? "" : _errands.Any(e => e.Fault != "") ? WithTheOil : OnAnErrand;
+    private string StokerIsAway => _workers.Count != 1 || _errands.Count == 0 ? "" : _errands.Any(e => e.Fault == Bearing) ? WithTheOil : OnAnErrand;
     /// <summary>The same for each fire, as it was when it was last seen burning: what they were sent for later has nothing to do with it.</summary>
     private readonly Dictionary<int, string> _whereTo = new();
     /// <summary>When each fire was last seen burning, only to tell when one goes out.</summary>
