@@ -66,10 +66,10 @@ public sealed partial class SteamGame
                 if (from.Left > Steam.Customer.Begins * 2) break;
                 if (back.Count == 0) left += from.Left;
             }
-            if (back.Count == 0 || left > 10 || (WishOf(who)!.Def.EndsAt - Clock.TimeOfDay) / ClockRate <= left) continue; // it lasts for a while, or to the end
+            if (back.Count == 0 || left > 18 || (WishOf(who)!.Def.EndsAt - Clock.TimeOfDay) / ClockRate <= left) continue; // to the end, or long enough: whoever reads for twenty seconds still comes in time
             string names = Words(back.Select(c => "the " + c.Def.Title.ToLowerInvariant())).Replace(" or ", " and ");
             // Is there still too little for all of them, then somebody else goes for them who is not needed so soon.
-            bool all = _customers.Where(c => c.Open && !c.Away && (!c.Idles || back.Contains(c))).Sum(WantsNow) <= Makes;
+            bool all = _customers.Where(c => c.Open && !c.Away && (!c.Idles || back.Contains(c))).Sum(WantsNow) + SoonMore <= Makes;
             var other = all ? null : _customers.Where(c => c != who && !back.Contains(c) && c.Signed && c.Open && !c.Away && !c.Idles && WishOf(c) == null)
                 .Where(c => (back.FirstOrDefault(b => LivesOn(b) == c) is { } next ? next.Left + who.Left : StarvesIn(c)) > 20).MinBy(WantsNow);
             return new($"{who.Def.Title}: no more {who.Def.Stuff}", $"{(left == 0 ? "They stand" : $"At {ScenarioTime(Clock.TimeOfDay + left * ClockRate + 299)} they stand")}, and you have promised them more until {WishOf(who)!.Def.To}. Let {names} on again{(other != null ? $", and {Short(other).ToLowerInvariant()} does without instead" : "")}.",
@@ -79,15 +79,19 @@ public sealed partial class SteamGame
     }
 
     /// <summary>
-    /// When the shaft sags, and when a floor with a promise has nothing left to work on, if it goes on like this or if this one is cut off as well: boilers and wheels give what the works do not make, and a floor that has nothing left to
-    /// work on takes nothing any more. Reckoned as in <see cref="Lasts"/>, second by second to the end of the promise.
+    /// When the shaft sags if it goes on like this or if this one is cut off as well, how much of what was promised will have come by the end, in thousandths, of the promise
+    /// that fares worst, and whether a floor with a promise has to stand for want of work
+    /// (with <paramref name="comesBack"/> somebody changes places with whoever is cut off before it comes to that). Boilers and wheels give what the works do not make, reckoned as in <see cref="Lasts"/>, second by second; once they are empty all get their share of what
+    /// the works make, and a floor that has nothing left to work on gets nothing.
     /// </summary>
-    private (long Sags, long Starves) LastsUntil(Customer? cut, long ends)
+    private (long Sags, int Comes, bool Starves) LastsUntil(Customer? cut, long ends, bool comesBack = false)
     {
-        long starves = ends;
-        long held = (long)Held * Math.Clamp(Pressure - 100, 0, 150) / 150, full = held;
+        long held = (long)Held * Math.Clamp(Pressure - 100, 0, 150) / 150, full = held, sags = ends;
+        bool starves = false;
         var left = _customers.ToDictionary(c => c, c => c.Left);
         var bare = _customers.Where(c => c.Bare).ToHashSet();
+        var due = _wishes.Where(w => w.State is RushState.On or RushState.Agreed && w.Def.BeginsAt < ends).Select(w => (Wish: w, Who: Customer(w.Def.Customer))).ToList();
+        var sums = due.Select(d => d.Wish.State == RushState.On ? (Wanted: d.Wish.Wanted * 1000, Got: d.Wish.Got * 1000) : (0, 0)).ToArray();
         for (long at = Clock.TimeOfDay; at < ends; at += ClockRate)
         {
             int units = 0;
@@ -101,14 +105,21 @@ public sealed partial class SteamGame
                     if (left[c] == 0) bare.Add(c);
                     else if (left[c] >= Steam.Customer.Begins) bare.Remove(c);
                 }
-                var wish = _wishes.FirstOrDefault(w => w.State is RushState.On or RushState.Agreed && w.Def.Customer == c.Name && w.Def.BeginsAt <= at && at < w.Def.EndsAt);
-                if (wish != null && bare.Contains(c)) starves = Math.Min(starves, at);
-                if (!off || wish != null && !c.CutOff && c != cut) units += c.Def.Wants + (wish?.Def.Extra ?? 0);
+                if (!off) units += c.Def.Wants + due.Where(d => d.Who == c && d.Wish.Def.BeginsAt <= at && at < d.Wish.Def.EndsAt).Sum(d => d.Wish.Def.Extra);
             }
             held = Math.Min(full, held - (units * 10 - CouldMake * 9) * ClockRate / 60);
-            if (held < 0) return (at, starves);
+            if (held < 0) (held, sags) = (0, Math.Min(sags, at));
+            int share = held > 0 || units <= CouldMake ? 1000 : CouldMake * 900 / units;
+            for (int i = 0; i < due.Count; i++)
+            {
+                var (wish, who) = due[i];
+                if (at < wish.Def.BeginsAt || at >= wish.Def.EndsAt) continue;
+                starves |= bare.Contains(who);
+                int wants = (who.Def.Wants + wish.Def.Extra) * StepsASecond;
+                sums[i] = (sums[i].Wanted + wants * 1000L, sums[i].Got + (bare.Contains(who) && !comesBack || who.CutOff || who == cut ? 0 : wants * (long)share));
+            }
         }
-        return (ends, starves);
+        return (sags, sums.Where(s => s.Wanted > 0).Select(s => (int)(s.Got * 1000 / s.Wanted)).DefaultIfEmpty(1000).Min(), starves);
     }
 
     private static string ScenarioTime(long second) => ScenarioClock.FormatTime(second / 300 * 300);

@@ -485,6 +485,7 @@ public partial class SteamMain : Node3D
             {
                 _journal.Write(_game, "advice", advice.Title);
                 _advisedAt = Time.GetTicksMsec();
+                if (advice.Or != null || advice.Urgent) SlowDown(advice.Title); // a question only the player can answer, or something that breaks
             }
             _advice = advice;
             _hud.Advise(advice);
