@@ -185,6 +185,7 @@ public partial class SteamMain : Node3D
         IEnumerable<Vector3> Whistles() => game.Of("boiler").Where(m => !m.Broken && m.Entity != null).Select(m => new Vector3(m.Entity!.Cell.X + 1.4f, m.Entity.Cell.Y + 1.2f, m.Entity.Cell.Z + 0.7f));
         _stage.AddChild(_feast = IsHouse ? SteamScenery.MillFeast(Won, puffs, Whistles) : SteamScenery.YardFeast(Won, puffs, Whistles));
         if (!IsHouse) _stage.AddChild(SteamScenery.YardLamps());
+        if (!IsHouse) _stage.AddChild(PipePosts.Create(_sim, "steam_pipe", "wrapped_steam_pipe")); // in the mill they run along walls and floors
         _stage.AddChild(_steam = SteamView.Create(game.Sim, _things, _pipes, puffs));
         _stage.AddChild(_blasts = BlastView.Create(_sim, _camera));
         _sounds = SoundStage.AddTo(_stage, _camera);
