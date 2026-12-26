@@ -307,6 +307,9 @@ public partial class WorldView : Node3D
     /// </summary>
     private readonly Dictionary<MeshInstance3D, ArrayMesh> _shown = new();
 
+    /// <summary>The layer of what lies loose, so that marks on a floor can leave out the ash that has fallen on it.</summary>
+    public const uint LooseLayer = 1 << 1;
+
     /// <summary>Puts new geometry into a mesh instance, creating or removing it as needed.</summary>
     private MeshInstance3D? Show(MeshInstance3D? instance, MeshData data, Int3 cc, string name, bool loose = false)
     {
@@ -324,7 +327,7 @@ public partial class WorldView : Node3D
         }
         if (instance == null)
         {
-            instance = new MeshInstance3D { Name = $"{name}_{cc.X}_{cc.Y}_{cc.Z}" };
+            instance = new MeshInstance3D { Name = $"{name}_{cc.X}_{cc.Y}_{cc.Z}", Layers = loose ? LooseLayer : 1 };
             AddChild(instance);
         }
         instance.Mesh = mesh;
