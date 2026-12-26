@@ -224,6 +224,9 @@ public partial class SteamMain
         {
             if (key is Key.Enter or Key.KpEnter or Key.Space) _hud.Answer();
             else if (key is Key.Escape or Key.H && !_pageShown) _hud.CloseSheet();
+            // The evening is when one saves, and whoever has gone under wants back to it. Works that are lost are not kept.
+            else if (key == Key.F5 && _pageShown && _game.Phase != SteamPhase.Lost) QuickSave();
+            else if (key == Key.F9 && _pageShown) Load(_savePath);
             return;
         }
         switch (key)
