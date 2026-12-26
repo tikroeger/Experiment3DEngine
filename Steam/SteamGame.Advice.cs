@@ -323,8 +323,8 @@ public sealed partial class SteamGame
         if (takes.Where(c => c.Spins && c.Breaks > 0).MaxBy(c => c.Breaks) is not { } first || !Sags()) return null;
         int wants = takes.Sum(WantsNow);
         long shuts = takes.SelectMany(c => c.Def.Hours).Select(h => (long)h.To).Where(t => t > Clock.TimeOfDay).DefaultIfEmpty(0).Min();
-        return new("The shaft slows down", $"{ShaftTurns} turns, and under {first.Breaks} the threads begin to strain. They want {wants} units of power, and at {Pressure / 100.0:0.0} bar the works make about {MakesNow}{(wants <= MakesNow ? ": that leaves nothing to keep the shaft up" : "")}. "
-            + (shuts > 0 && shuts - Clock.TimeOfDay < 3600 ? $"At {ScenarioTime(shuts)} somebody shuts: it may hold until then. If not, cut one of them off." : "Cut one of them off for a while, before it is too late for all of them.")
+        return new("The shaft slows down", $"{ShaftTurns} turns, and under {first.Breaks} threads strain. All together want {wants} units, and at {Pressure / 100.0:0.0} bar the works make about {MakesNow}{(wants <= MakesNow ? ": nothing is left for the shaft" : "")}. "
+            + (shuts > 0 && shuts - Clock.TimeOfDay < 3600 ? $"At {ScenarioTime(shuts)} somebody shuts: it may hold until then. If not, click on somebody's row and cut them off." : "Click on somebody's row and cut them off for a while.")
             // An open question beside it must not look like something else: a yes comes on top of this.
             + (Asked is { } asks && PeakWith(asks) > MakesNow ? $" The {Customer(asks.Def.Customer).Def.Title.ToLowerInvariant()} still asks: a yes makes it {PeakWith(asks)} units from {asks.Def.From} on." : ""), first.Def.Cell, Holds: Sags);
 
