@@ -70,6 +70,24 @@ public sealed partial class SteamGame
         return null;
     }
 
+    /// <summary>The mark of a regulator that the card has switched off: only such a one is offered to be switched on again.</summary>
+    private const string Lent = "Lent";
+
+    /// <summary>Shuts a damper, and takes it from its regulator for as long, if it has one.</summary>
+    private Reason Shut(Entity fire, int opening)
+    {
+        if (Sim.Machines.Of(fire) is { } m && HolderOf(m)?.Entity is { } regulator)
+        {
+            Sim.Machines.Switch(regulator, false);
+            regulator.Set(Lent, true);
+        }
+        return SetOpening(fire, opening);
+    }
+
+    /// <summary>The regulator that was switched off so that this fire could be kept low.</summary>
+    private Entity? LentBy(Entity fire) => Sim.Machines.Of(fire)?.Node is not { } node ? null
+        : Sim.Machines.All.FirstOrDefault(m => m.Control is { Enabled: false } c && c.Node == node && !m.Broken && m.Entity!.Get(Lent).AsBool)?.Entity;
+
     /// <summary>Water in a boiler before anything else: each has its own glass, its own pump and its own fire, if they stand on different floors.</summary>
     private Advice? WaterFor(string glass, string pump, List<Entity> fires, int pressure)
     {
@@ -77,27 +95,30 @@ public sealed partial class SteamGame
         int level = gauge.Value;
         bool alone = Find("glass_2") == null;
         string which = alone ? "boiler" : BoilerName(Find(glass)?.Cell ?? feeds.Cell);
-        var hot = fires.Where(f => OpeningAsked(f) > Embers && !IsHeldAt(f)).ToList();
+        var hot = fires.Where(f => OpeningAsked(f) > Embers).ToList();
+        // A regulator looks at the needle and not at the glass: it opens the damper again as long as it is on.
+        string held = hot.Any(IsHeldAt) ? " Its regulator is switched off for that, or it would open it again." : "";
         // Without pressure it is no less in danger as long as there is a fire below: the plates glow all the sooner.
         if (level < Dry && (pressure >= 25 || hot.Any(f => CoalOn(f) > 0)))
         {
             // One order, the same as the news gives: less fire and more water, both at once.
             bool thirsty = OpeningOf(pump) < 1000 && !IsHeld(pump);
             if (hot.Count > 0 || thirsty)
-                return new($"The {which} runs dry!", $"It bursts if it is fired without water. Shut the damper of {(alone ? "the" : "its")} firebox and open {(alone ? "the" : "its")} pump all the way.", feeds.Cell, () =>
+                return new($"The {which} runs dry!", $"It bursts if it is fired without water. Shut the damper of {(alone ? "the" : "its")} firebox and open {(alone ? "the" : "its")} pump all the way.{held}", feeds.Cell, () =>
                 {
                     if (thirsty && Opens(pump, 1000)() is { IsNone: false } not) return not;
                     foreach (var fire in hot)
-                        if (SetOpening(fire, Embers) is { IsNone: false } no) return no;
+                        if (Shut(fire, Embers) is { IsNone: false } no) return no;
                     return Reason.None;
                 }, true, Act: "Do both");
             return new("Wait for water", $"The glass{(alone ? "" : $" of the {which}")} shows {level / 10} %. The pump gives all it has: leave the fire low until a quarter is there again.", Find(glass)?.Cell, Urgent: true);
         }
         if (level < 250 && !IsHeld(pump) && OpeningOf(pump) < 1000 && pressure >= 25)
             return new("Water!", $"The {which} is nearly empty, and it will burst if it runs dry. Open {(alone ? "the" : "its")} pump all the way.", feeds.Cell, Opens(pump, 1000), true);
-        if (level < 300 && pressure >= 150 && fires.Count > 1 && OpeningOf(pump) >= 1000 && fires.Where(f => OpeningAsked(f) > 500 && !IsHeldAt(f)).MaxBy(OpeningAsked) is { } wide)
-            return new("The pump cannot keep up", $"The glass shows {level / 10} %, and the pump gives all it has: {fires.Count} fires boil away more than it brings. Shut the damper of one to a half until it shows 40 %.", wide.Cell, () => SetOpening(wide, 500), Act: "Shut it to a half");
-        if (level < 250 && pressure >= 25 && fires.All(f => OpeningAsked(f) <= Embers || IsHeldAt(f)))
+        // One of them, and not the other as well: two at a half are no more than a single fire.
+        if (level < 250 && pressure >= 150 && fires.Count > 1 && OpeningOf(pump) >= 1000 && fires.Sum(OpeningAsked) > (level < 180 ? 1000 : 1500) && fires.Where(f => OpeningAsked(f) > 500).MaxBy(OpeningAsked) is { } wide)
+            return new("The pump cannot keep up", $"The glass shows {level / 10} %, and the pump gives all it has: {fires.Count} fires boil away more than it brings. Shut the damper of one to a half until it shows 40 %.{(IsHeldAt(wide) ? " Its regulator is switched off as long." : "")}", wide.Cell, () => Shut(wide, 500), Act: "Shut it to a half");
+        if (level < 250 && pressure >= 25 && fires.All(f => OpeningAsked(f) <= Embers))
             return new("Wait for water", $"The glass{(alone ? "" : $" of the {which}")} shows {level / 10} %. The pump gives all it has: leave the fire low until a quarter is there again.", Find(glass)?.Cell);
         return null;
     }
