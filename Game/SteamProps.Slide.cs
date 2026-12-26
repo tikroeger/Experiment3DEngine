@@ -14,6 +14,7 @@ public static partial class SteamProps
         var model = new SteamModel { Name = "SlideEngine" };
         var inner = Slide();
         inner.RotationDegrees = new(0, -90, 0);
+        WorkLamp(model, new(1.40f, 0.10f, -0.36f), new(0.85f, 2.20f, -0.05f), 1.1f, 2.4f, 5.0f);
         return model.Also(inner);
     }
 
