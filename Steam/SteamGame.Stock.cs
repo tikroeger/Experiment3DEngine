@@ -76,7 +76,7 @@ public sealed partial class SteamGame
             var other = all ? null : _customers.Where(c => c != who && !back.Contains(c) && c.Signed && c.Open && !c.Away && !c.Idles && WishOf(c) == null)
                 .Where(c => (back.FirstOrDefault(b => LivesOn(b) == c) is { } next ? next.Left + who.Left : StarvesIn(c)) > 20).MinBy(WantsNow);
             return new($"{who.Def.Title}: no more {who.Def.Stuff}", $"{(left == 0 ? "They stand" : $"At {ScenarioTime(Clock.TimeOfDay + left * ClockRate + 299)} they stand")}, and you have promised them more until {WishOf(who)!.Def.To}. Let {names} on again{(other != null ? $", and {Short(other).ToLowerInvariant()} does without instead" : "")}.",
-                back[0].Def.Cell, () => { foreach (var c in back) CutOff(c, false); if (other != null) CutOff(other, true); return Reason.None; }, Urgent: true, Act: other != null ? "Change them" : "Let them on", Holds: () => back.Any(c => c.CutOff));
+                back[0].Def.Cell, () => { foreach (var c in back) CutOff(c, false); if (other != null) CutOff(other, true); return Reason.None; }, Urgent: true, Act: other != null ? "Swap them" : "Let them on", Holds: () => back.Any(c => c.CutOff));
         }
         return null;
     }
