@@ -15,14 +15,14 @@ public sealed partial class SteamGame
     private int OrderOn => Level.Order == null ? 0 : Level.Rushes.First(r => r.Wins).Day;
 
     /// <summary>
-    /// Which day of the level's list a day is. After the last it begins again. As long as the great order has not been kept, it comes back every second day, and in between are the days before it.
+    /// Which day of the level's list a day is. After the last it begins again. As long as the great order has not been kept, it comes back every second day, and in between are two of the days before it, but not the last, for that one leads up to it.
     /// </summary>
     private int DayOfRushes(int day)
     {
         if (Level.Rushes.Length == 0) return 0;
         int order = OrderOn, past = day - order;
         if (order == 0 || Done || past <= 0) return (day - 1) % Level.Rushes.Max(r => r.Day) + 1;
-        return past % 2 == 0 ? order : Math.Max(1, order - 1 - past / 2 % 2);
+        return past % 2 == 0 ? order : Math.Max(1, order - 2 - past / 2 % 2);
     }
 
     private static bool IsKept(Wish wish) => wish is { State: RushState.None, Wanted: > 0 } && wish.Got * 1000 >= wish.Wanted * 900;
@@ -58,6 +58,7 @@ public sealed partial class SteamGame
     public string Aim()
     {
         if (Level.Order is not { } order) return $"A whole day in which {(Level.Goal == _customers.Count ? $"all {Level.Goal}" : $"any {Level.Goal}")} customers get 95 % of what they want.";
+        if (Done) return Level.Won;
         string when = DaysToOrder switch { 0 => "Today", 1 => "Tomorrow", var days => $"In {days} days" };
         return $"{order.Aim} {when}: {OrderWants} units, and you make {Makes}.";
     }

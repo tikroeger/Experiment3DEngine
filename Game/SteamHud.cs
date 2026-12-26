@@ -731,13 +731,13 @@ public sealed partial class SteamHud : Control
         if (_game.Helped && _game.Purse.Owed > 0) text += "\n" + Ui.Tint(C.Warn, $"The town has paid your debts, this once. It takes a third of what comes in until {Crowns(_game.Purse.Owed)} crowns are paid back.") + "\n";
         if (_game.Purse.Cents < 0) text += "\n" + Ui.Tint(C.Warn, $"You are in debt. Coal still comes, down to {_game.Purse.Limit / 100} crowns below nothing, but nothing can be bought.") + "\n";
         int good = _game.Customers.Count(c => c.GoodDay);
-        if (_game.Done) text += "\n" + Strong(C.Good, _game.OrderIsKept ? $"{_game.Level.Order!.Aim} You did. The level is won!" : _game.Level.Order == null ? $"{good} customers were served well all day. The level is won!" : $"Served well all day: {good} of {_game.Level.Goal}.") + "\n";
+        if (_game.Done) text += "\n" + Strong(C.Good, _game.OrderIsKept ? $"The level is won! {_game.Level.Won}" : _game.Level.Order == null ? $"{good} customers were served well all day. The level is won!" : $"Served well all day: {good} of {_game.Level.Goal}.") + "\n";
         else text += $"\nServed well all day: {good} of {_game.Level.Goal}.{(_game.Customers.Any(c => c.Signed && c.Late) ? " Whoever signed during the day counts from tomorrow." : "")}\n";
         text += "\n" + Strong(C.Accent, "For tomorrow: ") + _game.Question() + "\n";
         if (_game.Tidings() is { Length: > 0 } tidings) text += "\n" + Strong(C.Accent, "What people say: ") + tidings + "\n";
         // Last, for on a full day this is the longest: what counts is to be read without scrolling.
         if (page.Notes.Count > 0) text += $"\n{Strong(C.Accent, "What happened")}\n" + string.Join("\n", page.Notes) + "\n";
-        Page(_game.Done ? "The works are running" : $"Day {page.Day} is over", text, 760, (_game.Done ? "One more day" : "Next day", "play", next));
+        Page(_game.OrderIsKept ? "The level is won" : _game.Done ? "The works are running" : $"Day {page.Day} is over", text, 760, (_game.Done ? "One more day" : "Next day", "play", next));
     }
 
     private static string NameOf(Entry what) => what switch { Entry.Built => "Built and mended", Entry.Refunds => "Taken down", Entry.Town => "The town", Entry.Threads => "Broken threads", _ => what.ToString() };

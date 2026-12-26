@@ -350,7 +350,7 @@
       "name": "engine_low",
       "title": "New engine: cellar",
       "called": "a new engine in the cellar",
-      "about": "Close to the steam, and Ada can oil it. But its shaft goes up through the whole house, and it takes the place of a second boiler down here.",
+      "about": "Close to the steam, and Ada can oil it. But its shaft goes up through the whole house, and it takes the place of a second boiler down here. A tall engine, for larger orders, then has no room.",
       "instead": [
         "engine_mid",
         "engine_top",
@@ -406,7 +406,7 @@
       "name": "engine_mid",
       "title": "New engine: engine floor",
       "called": "a new engine on the engine floor",
-      "about": "Beside the old one: a short pipe and a short shaft. It takes the place of a second boiler up here.",
+      "about": "Beside the old one: a short pipe and a short shaft. It takes the place of a second boiler up here. A tall engine, for larger orders, then has no room for its boiler.",
       "instead": [
         "engine_low",
         "engine_top",

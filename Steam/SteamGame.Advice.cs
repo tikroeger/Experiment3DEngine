@@ -380,7 +380,8 @@ public sealed partial class SteamGame
             return $"{begun.Title}: not finished. Still missing: {Words(begun.Pieces.Where(p => Missing(p).Count > 0).Select(p => $"the {SteamDefs.Title(p.Thing)}")).Replace(" or ", " and ")}, {CostOf(begun)} crowns."
                 + (CostOf(begun) > Purse.Free ? $" The purse has {Purse.Free}." : "");
         if (_workers.Count == 1 && FireUpstairs != null) return $"Two fires on two floors, and only {Stoker} to feed them: one goes out while the other is fed. {Helper} would take the upper one, for {Level.Wage:0.#} crowns a day.";
-        if (!Done && DaysToOrder > 0 && _customers.All(c => c.GoodDay)) return $"All of them are content, and that is how it should run. What still counts: {Aim()} {(OrderWants > Makes ? "What could close the gap?" : "Will that do?")}";
+        if (!Done && DaysToOrder > 0 && _customers.All(c => c.GoodDay))
+            return "All of them are content, and that is how it should run. " + (OrderWants > Makes ? $"But the great order is still to come. What could give {OrderWants - Makes} units more?{InTheWay()}" : "Will it be enough for the great order?");
         if (Done && _customers.All(c => !c.Signed || c.GoodDay)) return "All of them are content. How long can you keep it so, and what is left over at the end of a day?";
         if (_customers.Where(c => c.Signed && !c.Late && !c.GoodDay && c.WantedToday > 0).MinBy(c => c.GotToday * 1000 / c.WantedToday) is { } worst)
             return Peak() > Makes
