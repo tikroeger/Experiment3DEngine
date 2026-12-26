@@ -56,7 +56,7 @@ public sealed partial class SteamSheet
         var view = new WorldView();
         _stage!.AddChild(view);
         view.Init(world);
-        _stage.AddChild(SteamScenery.MillHouse(2, 21, 1, 16, new SteamScenery.Storey[] { new(1, 16), new(5, 10, (10, 11)), new(9, 5, (20, 21)) }, new[] { 5.5f, 8.5f, 11.5f, 14.5f },
+        _stage.AddChild(SteamScenery.MillHouse(2, 21, 1, 16, SteamScenery.MillStoreys, new[] { 5.5f, 8.5f, 11.5f, 14.5f },
             outletHigh: 11, stairs: new SteamScenery.Stair[] { new(3, 11, 1, 5, 11), new(13, 21, 5, 9, 6) }, line: (5, 18, 11.5f, 2.5f), served: i => i < served.Length ? served[i] : 1,
             dial: new(200, () => turns, () => turns < 200), broken: i => i == 1 && breaks && _frames > 40 ? 1 : 0, // `--broke`: after a moment threads break on the second floor
              riser: (17.5f, 7.5f), taps: new Vector3[] { new(10.5f, 5, 5.5f) }));
