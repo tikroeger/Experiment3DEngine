@@ -663,10 +663,11 @@ public class SteamDayTests(ITestOutputHelper output)
         for (int i = 0; game.Advise() is var now && now.Title != "Switch the regulator on"; i++)
         {
             Assert.True(i < 60 * 600, $"{game.WaterLevel}, {now.Title}");
-            Assert.NotEqual("Open the damper", now.Title);
+            // By hand only on a needle that cannot drive the pump.
+            if (game.Pressure >= 100) Assert.NotEqual("Open the damper", now.Title);
             game.Step();
         }
-        Assert.True(game.WaterLevel >= 250);
+        Assert.True(game.WaterLevel >= 400);
         Assert.True(game.Advise().Do!().IsNone);
         for (int i = 0; i < 60; i++) game.Step();
         Assert.Equal(regulator, Holder(fire)?.Entity);

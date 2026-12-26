@@ -593,6 +593,14 @@
           "sets": "pump_2",
           "target": 600,
           "band": 100
+        },
+        {
+          "thing": "regulator",
+          "at": "18,1,10",
+          "gauge": "boiler",
+          "sets": "fire_3",
+          "target": 300,
+          "band": 60
         }
       ]
     }

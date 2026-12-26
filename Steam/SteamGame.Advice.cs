@@ -115,7 +115,7 @@ public sealed partial class SteamGame
             }, true, Act: burning.Count > 0 ? "Do both" : null);
         }
         if (OpeningOf("cock") > 0 && (level > 550 || pressure > 150)) return new("Shut the filling cock", "The pump can do it again.", At("cock"), Opens("cock", 0));
-        if (WaterFor("glass", "pump", below, pressure) is { } water) return water;
+        if (WaterFor("glass", "pump", below, pressure) is { } water) return water.Do == null && OpenUpper(true) is { } wayOut ? wayOut : water;
         if (WaterFor("glass_2", "pump_2", fires.Except(below).ToList(), UpperPressure) is { } above) return above;
         // Whoever takes their time on the first morning is not to lose the thread over coal and needle: nothing goes on before this valve is open.
         if (!started && OpeningOf("main") == 0 && pressure >= 120) return OpenMain(started)!;
@@ -263,7 +263,7 @@ public sealed partial class SteamGame
 
     /// <summary>A damper that nobody holds and that is not all the way open. While the pump gives all it has it waits for two fifths of a glass, or two cards would undo each other; but not on a needle that cannot drive the pump.</summary>
     private Advice? WideOpen(List<Entity> fires, int level) => (level >= 250 && (Pressure < 100 || OpeningOf("pump") < 1000 || fires.Count < 2) || level >= 400) && fires.FirstOrDefault(f => OpeningAsked(f) < 1000 && Sim.Machines.Of(f) is { Node: not null } m && HolderOf(m) == null) is { } fire
-        ? LentBy(fire) is { } regulator
+        ? level >= 400 && LentBy(fire) is { } regulator // not before, whatever the needle says: it would boil away what has just come in
             ? new("Switch the regulator on", "It was off while the boiler filled up. Now it can have its damper again.", regulator.Cell, () => { Sim.Machines.Switch(regulator, true); regulator.Set(Lent, false); return Reason.None; }, Act: "Switch it on") :
         new("Open the damper", $"{(RushIsNear ? "You have promised more power, and that takes a full fire. " : "More air, more fire. ")}Click the firebox{(IsUp(fire.Cell) ? " upstairs" : "")} and open it all the way.", fire.Cell, () => SetOpening(fire, 1000)) : null;
 
@@ -303,12 +303,24 @@ public sealed partial class SteamGame
     /// <summary>A new engine's wheel stands still, and joined to a shaft that turns it takes the speed away: said before its shaft is put down.</summary>
     private string Drags(PieceDef next) => next.Thing == "shaft" && _customers.Any(c => c.Spins) ? $" Its wheel stands still and will drag the line shaft down: wait until {(Clock.TimeOfDay < 12 * 3600 ? "noon" : $"they shut at {_customers.Where(c => c.Spins).Max(c => c.Def.Hours[^1].To) / 3600}:00")}, or the threads break." : "";
 
+    /// <summary>
+    /// The valve of the boiler upstairs, once that has steam of its own: a cold one would take the steam of the other. A cold pipe strains its joint,
+    /// so it waits until that is warm; but if the cellar has no steam left to pump with, it is opened a quarter all the same.
+    /// </summary>
+    private Advice? OpenUpper(bool needed)
+    {
+        if (!UpperIsReady || Mains.FirstOrDefault(v => v != Find("main") && OpeningAsked(v) < 1000) is not { } valve) return null;
+        bool warm = Sim.Machines.Faults.Warmth(valve) >= 1000;
+        if (!warm && (!needed || OpeningAsked(valve) > 0)) return null;
+        return new($"Open the {ValveName(valve)}", $"The boiler up there has {UpperPressure / 100.0:0.0} bar of its own, and its valve is {(OpeningAsked(valve) == 0 ? "still shut" : "only a little open")}. "
+            + (warm ? "Open it, and both work together." : "Its steam can drive the pump in the cellar. The pipe is cold: a quarter first."), valve.Cell, () => SetOpening(valve, warm ? 1000 : 250));
+    }
+
     private Advice? OpenMain(bool started)
     {
         if (Find("main") is not { } main) return null;
         // The boiler upstairs has a main valve of its own. It is shut only to tighten a joint, and is not to be forgotten then.
-        if (started && OpeningOf("main") >= 1000 && Mains.FirstOrDefault(v => v != main && OpeningAsked(v) == 0 && UpperIsReady && Sim.Machines.Faults.Warmth(v) >= 1000) is { } other) // a cold pipe would strain its joint, a cold boiler take the steam of the other
-            return new($"Open the {ValveName(other)}", $"The boiler up there has {UpperPressure / 100.0:0.0} bar of its own, and its valve is still shut. Open it, and both work together.", other.Cell, () => SetOpening(other, 1000));
+        if (started && OpeningOf("main") >= 1000 && OpenUpper(false) is { } upper) return upper;
         if (OpeningOf("main") >= 1000) return null;
         if (Sim.Machines.Faults.Warmth(main) >= 1000) return new("Open the main valve", "The pipe is warm: all the way now.", main.Cell, Opens("main", 1000));
         if (OpeningOf("main") == 0)

@@ -85,6 +85,8 @@ public class SteamMillTests
         string all = string.Join("; ", game.Page.Notes);
         Assert.True(buys ? kept.Count == 2 : kept.Count == 0, all);
         if (!buys) return;
+        // Both ways share most of their pieces, and nobody is to be sold the rest of the other one.
+        Assert.DoesNotContain(game.Shop, set => set.Name.StartsWith("tall", StringComparison.Ordinal));
         Assert.True(game.Makes >= 44, $"{game.Makes}");
         double paid = kept.Sum(n => double.Parse(n.Split("brought ")[1].Split(' ')[0], System.Globalization.CultureInfo.InvariantCulture));
         Assert.InRange(paid, promised * 0.9, promised * 1.02);
@@ -96,6 +98,29 @@ public class SteamMillTests
         again.Load(memory);
         Assert.True(again.IsBuilt(again.Set(tall)));
         Assert.Equal(game.Makes, again.Makes);
+    }
+
+    /// <summary>The blast of the boiler upstairs tears and wears the shaft of the tall engine as well. One visit of the fitter is enough, and nothing breaks later that nobody could see coming.</summary>
+    [Theory]
+    [InlineData("boiler_mid", "tall")] [InlineData("boiler", "tall_up")]
+    public void TheFitterMendsTheShaftsAsWell(string boiler, string tall)
+    {
+        var game = Play([boiler, "engine_top", "regulators", tall], g => g.IsBuilt(g.Set(tall)) && g.Phase == SteamPhase.Day && g.Clock.TimeOfDay is > 10 * 3600 and < 11 * 3600);
+        HashSet<(Int3, ushort, NetworkSides)> Laid() => game.Sim.Networks.Segments.Select(s => (s.Cell, s.Kind, s.Sides)).ToHashSet();
+        var before = Laid();
+        for (int i = 0; !game.Of("boiler").Any(b => b.Broken); i++)
+        {
+            Assert.True(i < 60 * 400 && game.Phase == SteamPhase.Day);
+            game.Sim.Machines.Of(game.Find("pump_2")!)!.Node!.Opening = 0;
+            foreach (var fire in game.Of("firebox")) fire.Node!.Opening = 1000;
+            game.Step();
+        }
+        for (int i = 0; i < 60; i++) game.Step();
+        Assert.NotEqual(before.Count, Laid().Count);
+        Assert.True(game.Advise().Do!().IsNone);
+        Assert.Equal(before, Laid());
+        ushort shaft = game.Sim.Networks.Catalog.KindId("shaft");
+        Assert.All(game.Sim.Networks.Segments.Where(s => s.Kind == shaft).ToList(), s => Assert.Equal(0, game.Sim.Networks.WearOf(s.Cell, shaft)));
     }
 
     /// <summary>It stands in the cellar, and whoever oils it stands a floor higher.</summary>

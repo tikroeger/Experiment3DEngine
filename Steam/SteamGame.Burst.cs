@@ -11,6 +11,8 @@ public sealed partial class SteamGame
 {
     /// <summary>Written on a boiler: the pipes that burst near it, as "x,y,z,kind,sides;" each.</summary>
     private const string Torn = "torn";
+    /// <summary>As far from the boiler as this, in cells along the three ways, the fitter looks at pipes and shafts.</summary>
+    private const int BlastReach = 16;
     /// <summary>What the fitter pours into a boiler, about half of what it holds.</summary>
     private const int WaterFromTown = 500;
 
@@ -25,7 +27,7 @@ public sealed partial class SteamGame
     private void Tear(NetworkSegment gone)
     {
         string kind = Sim.Networks.Catalog.Kinds[gone.Kind].Name;
-        if (!kind.EndsWith("_pipe", StringComparison.Ordinal)) return;
+        if (!kind.EndsWith("_pipe", StringComparison.Ordinal) && kind != PlantKit.Shaft.Name) return;
         if (Of("boiler").Select(m => m.Entity!).MinBy(e => Math.Abs(e.Cell.X - gone.Cell.X) + Math.Abs(e.Cell.Y - gone.Cell.Y) + Math.Abs(e.Cell.Z - gone.Cell.Z)) is not { } near) return;
         near.Set(Torn, TornBy(near) + string.Create(CultureInfo.InvariantCulture, $"{gone.Cell.X},{gone.Cell.Y},{gone.Cell.Z},{kind},{(int)gone.Sides};"));
     }
@@ -41,6 +43,10 @@ public sealed partial class SteamGame
         }
         boiler.Set(Torn, "");
         ushort shell = Sim.Networks.Catalog.KindId("boiler");
+        // What the blast has only worn would break by itself an hour later, and nobody could know why.
+        if (burst)
+            foreach (var near in Sim.Networks.Segments.Where(s => Sim.Networks.WearOf(s.Cell, s.Kind) > 0 && Math.Abs(s.Cell.X - boiler.Cell.X) + Math.Abs(s.Cell.Y - boiler.Cell.Y) + Math.Abs(s.Cell.Z - boiler.Cell.Z) <= BlastReach).ToList())
+                Sim.Networks.Repair(near.Cell, near.Kind);
         foreach (var other in Of("boiler").Where(m => !m.Broken).Select(m => m.Entity!))
             foreach (var cell in World.Entities.CellsOf(other)) Sim.Networks.Repair(cell, shell);
         // Those side by side are one vessel, and all of them are as empty as this one.
@@ -61,11 +67,11 @@ public sealed partial class SteamGame
             bool boiler = wreck.Def.Name == "boiler";
             int pipes = TornPipes(wreck);
             return new($"Mend the {(boiler ? BoilerName(wreck.Cell) : SteamDefs.Title(wreck.Def.Name))}",
-                $"The town's fitter does it for {MendCost(wreck)} crowns{(pipes > 0 ? $", with {(pipes == 1 ? "the pipe" : $"the {pipes} lengths of pipe")} that the blast tore" : "")}. "
+                $"The town's fitter does it for {MendCost(wreck)} crowns{(pipes > 0 ? $", with {(pipes == 1 ? "the piece" : $"the {pipes} pieces of pipe and shaft")} that the blast tore" : "")}. "
                 + (boiler ? "It comes back half full. " : "") + "Click it, then \"Mend\".", wreck.Cell, () => Mend(wreck), true, Act: $"Mend it, {MendCost(wreck)} crowns");
         }
         if (Of("boiler").Select(m => m.Entity!).FirstOrDefault(e => TornPipes(e) > 0) is { } near)
-            return new("Mend the pipes", $"{(TornPipes(near) == 1 ? "A pipe has" : $"{TornPipes(near)} lengths of pipe have")} burst near the {BoilerName(near.Cell)}. The town's fitter puts them back for {MendCost(near)} crowns.",
+            return new("Mend the pipes", $"{(TornPipes(near) == 1 ? "A piece of pipe or shaft has" : $"{TornPipes(near)} pieces of pipe and shaft have")} burst near the {BoilerName(near.Cell)}. The town's fitter puts them back for {MendCost(near)} crowns.",
                 near.Cell, () => Mend(near), true, Act: $"Mend them, {MendCost(near)} crowns");
         return null;
     }
@@ -116,7 +122,7 @@ public sealed partial class SteamGame
         if (level < 250 && !IsHeld(pump) && OpeningOf(pump) < 1000 && pressure >= 25)
             return new("Water!", $"The {which} is nearly empty, and it will burst if it runs dry. Open {(alone ? "the" : "its")} pump all the way.", feeds.Cell, Opens(pump, 1000), true);
         // One of them, and not the other as well: two at a half are no more than a single fire.
-        if (level < 250 && pressure >= 150 && fires.Count > 1 && OpeningOf(pump) >= 1000 && fires.Sum(OpeningAsked) > (level < 180 ? 1000 : 1500) && fires.Where(f => OpeningAsked(f) > 500).MaxBy(OpeningAsked) is { } wide)
+        if (level < 250 && pressure >= 150 && fires.Count > 1 && OpeningOf(pump) >= 1000 && fires.Sum(OpeningAsked) > (level < 180 && pressure >= 220 ? 1000 : 1500) && fires.Where(f => OpeningAsked(f) > 500).MaxBy(OpeningAsked) is { } wide)
             return new("The pump cannot keep up", $"The glass shows {level / 10} %, and the pump gives all it has: {fires.Count} fires boil away more than it brings. Shut the damper of one to a half until it shows 40 %.{(IsHeldAt(wide) ? " Its regulator is switched off as long." : "")}", wide.Cell, () => Shut(wide, 500), Act: "Shut it to a half");
         if (level < 250 && pressure >= 25 && fires.All(f => OpeningAsked(f) <= Embers))
             return new("Wait for water", $"The glass{(alone ? "" : $" of the {which}")} shows {level / 10} %. The pump gives all it has: leave the fire low until a quarter is there again.", Find(glass)?.Cell);
