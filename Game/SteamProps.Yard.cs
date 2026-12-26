@@ -95,7 +95,7 @@ public static partial class SteamProps
         const float radius = 0.62f, y = 0.40f;
         model.With(Part("Body", b =>
         {
-            b.Add(ModelKit.Box(Bricks, new(1.96f, 0.30f, 1.90f), 0.02f), new(0, 0.15f, -0.02f)); // it lies in its brickwork
+            b.Add(ModelKit.Box(Glazed, new(1.96f, 0.30f, 1.90f), 0.02f), new(0, 0.15f, -0.02f)); // it lies in its brickwork
             b.Add(ModelKit.Turned(Rust, 44, 30, (0, 0), (radius * 0.6f, 0.02f), (radius, 0.10f), (radius, 1.82f), (radius * 0.6f, 1.90f), (0, 1.92f)), new(0, y - 0.05f, -0.96f), AlongZ);
             foreach (float z in new[] { -0.82f, -0.28f, 0.28f, 0.82f })
             {
@@ -152,7 +152,7 @@ public static partial class SteamProps
         var model = new SteamModel { Name = "OldFirebox" };
         model.With(Part("Body", b =>
         {
-            b.Add(ModelKit.Box(Bricks, new(1.96f, 0.98f, 1.90f), 0.02f), new(0, 0.49f, -0.02f));
+            b.Add(ModelKit.Box(Glazed, new(1.96f, 0.98f, 1.90f), 0.02f), new(0, 0.49f, -0.02f));
             b.Add(ModelKit.Box(Stone, new(2.0f, 0.10f, 1.94f), 0.015f), new(0, 0.05f, -0.02f));
             foreach (float x in new[] { -0.90f, 0.90f }) b.Add(ModelKit.Box(Iron, new(0.10f, 0.92f, 0.04f), 0.01f), new(x, 0.50f, 0.95f));
             b.Add(ModelKit.Box(Iron, new(1.94f, 0.07f, 0.04f), 0.01f), new(0, 0.94f, 0.95f));

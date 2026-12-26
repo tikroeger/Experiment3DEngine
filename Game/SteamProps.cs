@@ -109,6 +109,8 @@ public static partial class SteamProps
     private static Material Green => Stuff.Enamel(Bottle, 0.26f);
     private static Material Red => Stuff.Enamel(Oxblood, 0.26f);
     private static Material Bricks => Stuff.Of(Laid.Brick, BrickTone, Mortar, 0.7f);
+    /// <summary>Green glazed brick under and around a boiler. In the red of the walls behind it the boilers were one clump with them.</summary>
+    private static Material Glazed => Stuff.Of(Laid.Brick, new(0.110f, 0.310f, 0.235f), new(0.035f, 0.055f, 0.045f), 0.25f);
     private static Material Stone => Stuff.Of(Laid.Plaster, StoneTone, Mortar, 0.5f);
     private static Material Wood => Stuff.Of(Laid.Boards, Mahogany, Mahogany.Darkened(0.6f), 0.1f);
 
