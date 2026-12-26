@@ -20,9 +20,10 @@ namespace Steam;
 /// <param name="Hired">What is said when the second hand comes.</param>
 /// <param name="Helper">What the second hand is good for, for the shop.</param>
 /// <param name="Won">What the card says once the level is done.</param>
-/// <param name="Goal">So many customers served well for one whole day, whichever they are, and the level is done.</param>
+/// <param name="Goal">So many customers served well for one whole day, whichever they are: that is praised, and without an <paramref name="Order"/> the level is done.</param>
+/// <param name="Order">The great order that has to be kept to win.</param>
 public sealed record SteamLevel(string Name, string Map, double Purse, double Limit, double Scuttle, double Wage,
-    CustomerDef[] Customers, OfferDef[] Offers, int Goal, SetDef[] Sets, ShelfDef[] Catalogue, int Edition = 1, double Rent = 0, RushDef[]? Rush = null, int Refund = 100, int Storey = 3, bool SecondIsUp = false, string Intro = "", string Hired = "", string Helper = "", string Won = "", double Wagon = 0)
+    CustomerDef[] Customers, OfferDef[] Offers, int Goal, SetDef[] Sets, ShelfDef[] Catalogue, int Edition = 1, double Rent = 0, RushDef[]? Rush = null, int Refund = 100, int Storey = 3, bool SecondIsUp = false, string Intro = "", string Hired = "", string Helper = "", string Won = "", double Wagon = 0, OrderDef? Order = null)
 {
     [JsonIgnore] public RushDef[] Rushes => Rush ?? [];
 
@@ -53,6 +54,8 @@ public sealed record SteamLevel(string Name, string Map, double Purse, double Li
         foreach (string name in Offers.Select(o => o.Customer).Concat(Offers.SelectMany(o => o.After?.Keys.AsEnumerable() ?? [])).Concat(Things.SelectMany(t => t.After?.Keys.AsEnumerable() ?? [])))
             if (!known.Contains(name)) throw new InvalidDataException($"{file}: there is no customer '{name}'");
         if (Goal < 1 || Goal > Customers.Length) throw new InvalidDataException($"{file}: goal should be a number of customers");
+        if (Rushes.Where(r => r.Wins).ToList() is var great && (Order == null) != (great.Count == 0) || Order != null && (Order.Keep < 1 || Order.Keep > great.Count || great.Any(r => r.Day != great[0].Day)))
+            throw new InvalidDataException($"{file}: the great order needs wishes that win, as many as are to be kept, all on one day");
         foreach (var c in Customers)
         {
             if (c.Hours.Count == 0 || c.Wants < 1 || c.Price <= 0 || c.Per < 1) throw new InvalidDataException($"{file}: '{c.Name}' wants nothing or pays nothing");

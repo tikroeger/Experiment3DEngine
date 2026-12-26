@@ -346,7 +346,8 @@ public sealed partial class SteamGame
         Purse.Book(Entry.Coal, -(long)Math.Round((Math.Max(0, missing) + banked) * ScuttleCosts * 100));
         Purse.Book(Entry.Rent, -(long)Math.Round(Level.Rent * 100));
         Purse.Book(Entry.Wages, -(long)Math.Round(_workers.Count(w => w.Since < Day) * Level.Wage * 100));
-        if (!Done && _customers.Count(c => c.GoodDay) >= Level.Goal) Done = true;
+        Praised |= _customers.Count(c => c.GoodDay) >= Level.Goal;
+        Done |= Level.Order == null ? Praised : OrderIsKept;
         Phase = SteamPhase.Night;
         if (Purse.Cents >= -Purse.Limit) return;
         if (Helped)

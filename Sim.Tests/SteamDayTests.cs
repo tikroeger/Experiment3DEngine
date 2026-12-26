@@ -725,7 +725,7 @@ public class SteamDayTests(ITestOutputHelper output)
         var game = new SteamGame();
         var bot = new SteamBot(SteamBot.Greedy);
         bool before = false;
-        while (!game.Done)
+        while (!game.Praised)
         {
             before |= game.Shop.Any(s => s.Name == "heater");
             bot.Act(game);
