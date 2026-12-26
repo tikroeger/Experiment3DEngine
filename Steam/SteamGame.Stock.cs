@@ -84,13 +84,14 @@ public sealed partial class SteamGame
     /// <summary>
     /// When the shaft sags if it goes on like this or if this one is cut off as well, how much of what was promised will have come by the end, in thousandths, of the promise
     /// that fares worst, and whether a floor with a promise has to stand for want of work
-    /// (with <paramref name="comesBack"/> somebody changes places with whoever is cut off before it comes to that). Boilers and wheels give what the works do not make, reckoned as in <see cref="Lasts"/>, second by second; once they are empty all get their share of what
+    /// (with <paramref name="comesBack"/> somebody changes places with whoever is cut off before it comes to that). Boilers and wheels give what the works do not make, reckoned as in <see cref="Lasts"/>, second by second; as they empty all get their share of what
     /// the works make, and a floor that has nothing left to work on gets nothing.
     /// </summary>
     private (long Sags, int Comes, bool Starves) LastsUntil(Customer? cut, long ends, bool comesBack = false)
     {
         long held = (long)Held * Math.Clamp(Pressure - 100, 0, 150) / 150, full = held, sags = ends;
         bool starves = false;
+        long has = held; // what is left if the engines weaken with the needle
         var left = _customers.ToDictionary(c => c, c => c.Left);
         var bare = _customers.Where(c => c.Bare).ToHashSet();
         var due = _wishes.Where(w => w.State is RushState.On or RushState.Agreed && w.Def.BeginsAt < ends).Select(w => (Wish: w, Who: Customer(w.Def.Customer))).ToList();
@@ -112,7 +113,11 @@ public sealed partial class SteamGame
             }
             held = Math.Min(full, held - (units * 10 - CouldMake * 9) * ClockRate / 60);
             if (held < 0) (held, sags) = (0, Math.Min(sags, at));
-            int share = held > 0 || units <= CouldMake ? 1000 : CouldMake * 900 / units;
+            // Under a certain pressure the engines weaken: everybody gets less long before the boilers are empty, and so they last longer. The figures are
+            // fitted to what came of the great day in the mill: right to a few hundredths until an hour before the end, later up to eight hundredths too kind.
+            int least = units <= CouldMake ? 1000 : Math.Min(1000, CouldMake * 1100 / units), bar = Held == 0 ? 100 : (int)(100 + has * 150 / Held);
+            int share = bar >= 170 ? 1000 : least + (1000 - least) * (bar - 100) / 70;
+            has = Math.Clamp(has - (units * share / 100 - CouldMake * 9) * ClockRate / 60, 0, full);
             for (int i = 0; i < due.Count; i++)
             {
                 var (wish, who) = due[i];
