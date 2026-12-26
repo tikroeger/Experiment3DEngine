@@ -644,8 +644,9 @@ public class SteamDayTests(ITestOutputHelper output)
     }
 
     /// <summary>A regulator looks at the needle and not at the glass. The card takes the damper from it while the boiler fills up, and gives it back.</summary>
-    [Fact]
-    public void ADamperOnItsRegulatorIsTakenFromItWhileTheBoilerFillsUp()
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void ADamperOnItsRegulatorIsTakenFromItWhileTheBoilerFillsUp(bool openedByHand)
     {
         var game = Busy();
         var (pump, fire) = (game.Find("pump")!, game.Find("fire")!);
@@ -663,10 +664,12 @@ public class SteamDayTests(ITestOutputHelper output)
         for (int i = 0; game.Advise() is var now && now.Title != "Switch the regulator on"; i++)
         {
             Assert.True(i < 60 * 600, $"{game.WaterLevel}, {now.Title}");
-            Assert.NotEqual("Open the damper", now.Title);
+            if (openedByHand && game.WaterLevel >= 300) game.SetOpening(fire, 1000); // that must not hide the regulator for good
+            // By hand only on a needle that cannot drive the pump.
+            if (game.Pressure >= 100) Assert.NotEqual("Open the damper", now.Title);
             game.Step();
         }
-        Assert.True(game.WaterLevel >= 250);
+        Assert.True(game.WaterLevel >= 400);
         Assert.True(game.Advise().Do!().IsNone);
         for (int i = 0; i < 60; i++) game.Step();
         Assert.Equal(regulator, Holder(fire)?.Entity);
