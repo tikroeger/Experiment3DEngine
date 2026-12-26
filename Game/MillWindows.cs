@@ -16,7 +16,8 @@ public sealed partial class MillWindows : Node3D
     private const float Dark = 4, Red = 1.1f;
 
     /// <summary>The shaft that drives the floors. As it slows down towards the mark where threads break, the light sags, and a dark wave runs along the
-    /// windows again and again: a change, which the eye catches while it is busy elsewhere. Under the mark, where threads strain, it runs deep and twice as fast.</summary>
+    /// windows again and again: a change, which the eye catches while it is busy elsewhere. While threads strain it runs deep and twice as fast; a slow shaft at which
+    /// nobody spins does them no harm.</summary>
     public ShaftReading? Shaft { get; init; }
     /// <summary>So many turns above the mark the light begins to sag.</summary>
     private const float Margin = 25;
@@ -48,8 +49,8 @@ public sealed partial class MillWindows : Node3D
         // A shaft that stands strains nobody: then the windows are dark anyway.
         float turns = Shaft?.Turns() ?? float.MaxValue, goal = Shaft == null || turns < 20 ? 0 : Mathf.Clamp(1 - (turns - Shaft.Breaks) / Margin, 0, 1);
         float strain = Mathf.MoveToward(_strain, goal, 0.8f * (float)delta);
-        // Under the mark it comes at a blow: there are only seconds left.
-        float under = Mathf.MoveToward(_under, goal >= 1 ? 1 : 0, 2.5f * (float)delta);
+        // When threads strain it comes at a blow: there are only seconds left.
+        float under = Mathf.MoveToward(_under, Shaft?.Danger?.Invoke() ?? goal >= 1 ? 1 : 0, 2.5f * (float)delta);
         if (strain > 0) _wave = (_wave + Mathf.Lerp(Slow, Fast, under) * (float)delta) % 1;
         if (strain > 0 || _strain > 0)
             foreach (var (glass, _, _, _) in _rows)
