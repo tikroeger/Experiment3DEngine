@@ -81,7 +81,7 @@ public sealed partial class StartScreen : Control
             await Click(b => b.Text == "Back");
             if (_sheet.Visible || UiSettings.TextSize != 2) throw new InvalidOperationException("the settings did not go away, or were not kept");
             if (_cards[^1].GetGlobalRect().End.X > GetViewportRect().Size.X || _cards[0].GlobalPosition.X < 0) throw new InvalidOperationException("the games do not fit on the screen");
-            tree.CreateTimer(4).Timeout += () => tree.Quit(tree.CurrentScene is HeistMain ? 0 : 1);
+            tree.CreateTimer(4).Timeout += () => tree.Quit(tree.CurrentScene?.SceneFilePath == GameEntry.All[0].Path ? 0 : 1); // whichever game comes first
             await Click(b => b == _cards[0]);
         }
         catch (Exception e)
