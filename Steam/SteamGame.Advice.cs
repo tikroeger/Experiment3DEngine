@@ -230,10 +230,13 @@ public sealed partial class SteamGame
             return new($"{brave.Title}: buy it now?", $"There is money for {brave.Said}, {CostOf(brave)} crowns.{other} But {due / 100} are owed tonight, and you would begin tomorrow with {(Purse.Cents - due) / 100 - CostOf(brave)}. With it the works make {WouldMake(brave)} units instead of {Makes}, and there is power for {_customers.First(c => IsOffered(c) && !HasRoom(c)).Def.Title.ToLowerInvariant()} as well.",
                 brave.Pieces[0].Corners[0], () => Place(brave), Act: "Show the places", Buys: brave);
         }
+        // What brings the works nearer to the great order comes before whatever does not: with the only place taken a small thing for ten crowns must not hide the way out.
+        if (Level.Order != null && !Done && !RushIsNear && CouldMake < OrderWants && !shop.Any(GivesPower) && InTheWay() is { Length: > 0 } taken)
+            return new("No room for what is missing", $"The great order wants {OrderWants} units, and you make {CouldMake}. Nothing in the shop gives more power.{taken} Until the new one runs the works make less, so do it while the floors are shut.");
         if (pays.Count > 0)
         {
             // Both ways are good ones, so what is a little too dear is named as well.
-            var dear = shop.FirstOrDefault(s => CostOf(s) > Purse.Free);
+            var dear = shop.Where(s => CostOf(s) > Purse.Free).OrderByDescending(s => CouldMake < OrderWants && GivesPower(s)).FirstOrDefault();
             string now = $"You can pay for {Words(pays.Select(s => s.Said))}{(pays.Count > 1 ? ", one at a time" : "")}.";
             return new("What to buy first?", now + (dear == null ? "" : $" {Capital(dear.Said)} needs {CostOf(dear) - Purse.Free} crowns more: is it worth waiting for?") + " On the right you can read what each is good for.",
                 pays[0].Pieces[0].Corners[0], () => Place(pays[0]), Act: "Show the places", Buys: pays[0]);

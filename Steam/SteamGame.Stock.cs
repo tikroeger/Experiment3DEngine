@@ -33,13 +33,16 @@ public sealed partial class SteamGame
         }
     }
 
+    /// <summary>A promise that runs or begins within the hour. One for the afternoon is no reason at ten: whoever comes back in time finds enough lying there again.</summary>
+    private bool IsDue(Customer c) => WishOf(c) is { } wish && (wish.State == RushState.On || wish.State == RushState.Agreed && Clock.TimeOfDay > wish.Def.BeginsAt - 3600);
+
     /// <summary>For how many seconds everybody with a promise still has what they work on if this one is cut off, or is so already.</summary>
     private int StarvesIn(Customer c)
     {
         int least = int.MaxValue;
         foreach (var next in _customers.Where(o => o.Signed && o.Open && !o.Away && LivesOn(o) == c))
         {
-            if (WishOf(next) is { State: RushState.On or RushState.Agreed }) least = Math.Min(least, next.Left);
+            if (IsDue(next)) least = Math.Min(least, next.Left);
             if (StarvesIn(next) is < int.MaxValue and var later) least = Math.Min(least, next.Left + later);
         }
         return least;
@@ -55,7 +58,7 @@ public sealed partial class SteamGame
     /// <summary>Somebody with a promise is about to stand because a floor before them is cut off: that one has to come back for a while.</summary>
     private Advice? StockRunsOut()
     {
-        foreach (var who in _customers.Where(c => c.Signed && c.Open && !c.Away && !c.CutOff && WishOf(c) is { State: RushState.On or RushState.Agreed }))
+        foreach (var who in _customers.Where(c => c.Signed && c.Open && !c.Away && !c.CutOff && IsDue(c)))
         {
             // The floor before them has to run, and the one before that as well if nothing lies there any more.
             var back = new List<Customer>();
