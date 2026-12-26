@@ -85,6 +85,8 @@ public static class SteamHall
         Add("stokehold", 0.30f, 0.20f, 0.165f, Laid.Brick, new Color(0.07f, 0.055f, 0.05f), 0.7f);
         Add("hall_boards", 0.34f, 0.18f, 0.09f, Laid.Boards, new Color(0.05f, 0.03f, 0.02f), 0.3f);
         Add("yard_brick", 0.44f, 0.17f, 0.11f, Laid.Brick, new Color(0.17f, 0.12f, 0.095f), 0.4f);
+        // In one plain tone a heap of it looked like a sheet of paper that somebody had dropped.
+        SurfaceLook.Grains["ash"] = new SurfaceGrain(new(0.115f, 0.105f, 0.10f), new(0.34f, 0.315f, 0.29f)) { Crumbs = 7, Strength = 1, Pebbles = 0, Patches = 0.92f };
     }
 
     private static readonly Color LampLight = new(1f, 0.74f, 0.44f);
