@@ -245,15 +245,16 @@ public partial class SteamMain : Node3D
 
     // ---- what the game tells ----
 
-    /// <summary>Blows of iron still to be heard, and when the next one comes.</summary>
+    /// <summary>Blows of water still to be heard, and when the next one comes.</summary>
     private int _blows;
     private ulong _blowAt;
 
     private void StrikeOn()
     {
         if (_blows == 0 || Time.GetTicksMsec() < _blowAt) return;
-        _sounds.Ring("engine_knock", 1);
-        (_blows, _blowAt) = (_blows - 1, Time.GetTicksMsec() + 260);
+        // Water in the cylinder, as in an engine that gets wet steam: the hard knock of iron is that of a loose bearing, and players learn to tell the two apart.
+        _sounds.Ring("engine_slug", 1);
+        (_blows, _blowAt) = (_blows - 1, Time.GetTicksMsec() + 480);
     }
 
     private void OnNews(SteamNews news)
