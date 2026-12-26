@@ -27,7 +27,11 @@ public partial class SteamMain
         _tags.IsCovered ??= at => _hud.Panels().Any(p => p.At.Intersects(at));
         // Only corners round it, no rim: that would outshine the fire or the hot bearing one is to look at.
         if (_things.Highlight == null && _cursor.Tool == BuildTool.None && SpokenOf() is { } spoken && _sim.Entities.Get(spoken) is { } it)
-            _tags.Framed = (new(new(it.Cell.X, it.Cell.Y, it.Cell.Z), new(it.Size.X, it.Size.Y, it.Size.Z)), TitleOf(it).ToLowerInvariant());
+        {
+            // A customer's sign hangs above its cells, and below its wheel there is only the shaft.
+            float up = _game.Customers.Any(c => _game.Find(c.Name) == it) ? 0.8f : 0;
+            _tags.Framed = (new(new(it.Cell.X, it.Cell.Y + up, it.Cell.Z), new(it.Size.X, it.Size.Y, it.Size.Z)), TitleOf(it).ToLowerInvariant());
+        }
         _hud.Hint(idle ? "" : _cursor.Tool != BuildTool.None ? _cursor.Text : _onMark ? MarkHint() : HintOf(_pointed), _mouse);
         _tags.Lines.Clear();
         if (_cursor.Source is { } source && _pointer.Point is { } to) _tags.Lines.Add((Middle(source), to, Ui.Colours.Aim));
