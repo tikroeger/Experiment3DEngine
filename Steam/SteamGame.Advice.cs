@@ -106,11 +106,11 @@ public sealed partial class SteamGame
         var below = fires.Where(f => !IsUp(f.Cell)).ToList();
         if (level < 200 && pressure < 25 && OpeningOf("cock") == 0)
         {
-            var burning = level >= Dry ? [] : below.Where(f => OpeningAsked(f) > Embers && CoalOn(f) > 0 && !IsHeldAt(f)).ToList(); // it would boil what trickles in, and no town main fills a boiler under steam
+            var burning = level >= Dry ? [] : below.Where(f => OpeningAsked(f) > Embers && CoalOn(f) > 0).ToList(); // it would boil what trickles in, and no town main fills a boiler under steam
             return new("Fill the boiler by hand", "There is no steam to drive the pump. Open the filling cock: the town main fills a boiler that has no pressure." + (burning.Count > 0 ? " And shut the damper: a fire under an empty boiler bursts it." : ""), At("cock"), () =>
             {
                 foreach (var fire in burning)
-                    if (SetOpening(fire, Embers) is { IsNone: false } no) return no;
+                    if (Shut(fire, Embers) is { IsNone: false } no) return no;
                 return Opens("cock", 1000)();
             }, true, Act: burning.Count > 0 ? "Do both" : null);
         }
@@ -147,6 +147,7 @@ public sealed partial class SteamGame
             return new("Coal on the fire", "Click the firebox, then \"Shovel coal\".", hungry.Cell, () => Stoke(hungry));
         // A damper that was shut because the needle stood high is to be opened again in time: before a promise, and when more is wanted than the fires boil as they stand.
         if ((open || near) && pressure < (near ? HighNeedle : _customers.Where(c => c.Open && !c.Away && !c.CutOff).Sum(WantsNow) * 1000 > FireBoils * fires.Sum(OpeningAsked) ? 280 : 250) && WideOpen(fires, level) is { } wide1) return wide1;
+        if (fires.FirstOrDefault(f => LentBy(f) != null && (below.Contains(f) ? level : Sim.Networks.FindGauge("glass_2")?.Value ?? 0) >= 400) is { } lent && WideOpen([lent], 400) is { } back) return back;
         if (Mains.Any(v => OpeningAsked(v) < 1000) && pressure >= 120 && OpenMain(started) is { } opens) return opens;
         if (!IsHeld("pump"))
         {
@@ -204,7 +205,7 @@ public sealed partial class SteamGame
         if (shop.FirstOrDefault(s => CostOf(s) <= Purse.Free) is { } hasty)
             return new("Keep it steady", $"There is money for {hasty.Said}, but {due / 100.0:0} crowns of it are owed tonight.");
         if (shop.Count > 0) return new("Keep it steady", $"Next thing to save for: {shop[0].Title.ToLowerInvariant()}, {CostOf(shop[0])} crowns.");
-        return new("Keep it steady", Done ? Level.Won : $"Serve {(Level.Goal == _customers.Count ? $"all {Level.Goal}" : $"any {Level.Goal}")} customers well for one whole day.");
+        return new("Keep it steady", Done ? Level.Won + InTheWay() : $"Serve {(Level.Goal == _customers.Count ? $"all {Level.Goal}" : $"any {Level.Goal}")} customers well for one whole day.");
     }
 
     /// <summary>
@@ -259,7 +260,9 @@ public sealed partial class SteamGame
 
     /// <summary>A damper that nobody holds and that is not all the way open. While the pump gives all it has it waits for two fifths of a glass, or two cards would undo each other; but not on a needle that cannot drive the pump.</summary>
     private Advice? WideOpen(List<Entity> fires, int level) => (level >= 250 && (Pressure < 100 || OpeningOf("pump") < 1000 || fires.Count < 2) || level >= 400) && fires.FirstOrDefault(f => OpeningAsked(f) < 1000 && Sim.Machines.Of(f) is { Node: not null } m && HolderOf(m) == null) is { } fire
-        ? new("Open the damper", $"{(RushIsNear ? "You have promised more power, and that takes a full fire. " : "More air, more fire. ")}Click the firebox{(IsUp(fire.Cell) ? " upstairs" : "")} and open it all the way.", fire.Cell, () => SetOpening(fire, 1000)) : null;
+        ? LentBy(fire) is { } regulator
+            ? new("Switch the regulator on", "It was off while the boiler filled up. Now it can have its damper again.", regulator.Cell, () => { Sim.Machines.Switch(regulator, true); return Reason.None; }, Act: "Switch it on") :
+        new("Open the damper", $"{(RushIsNear ? "You have promised more power, and that takes a full fire. " : "More air, more fire. ")}Click the firebox{(IsUp(fire.Cell) ? " upstairs" : "")} and open it all the way.", fire.Cell, () => SetOpening(fire, 1000)) : null;
 
     /// <summary>What a wish comes to, together with all the others at that hour.</summary>
     public string SumOf(Wish wish)
