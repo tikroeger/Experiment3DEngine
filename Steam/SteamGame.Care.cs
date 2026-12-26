@@ -148,10 +148,11 @@ public sealed partial class SteamGame
             if (Ails().Where(a => a.Fault.Name == fault).Select(a => a.Thing).FirstOrDefault() is { } ails && !InCare(ails))
                 Say(fault == Joint ? $"The joint behind the {ValveName(ails)} hisses again." : "The bearing chirps again.", ails.Cell, calls: true);
         }
-        foreach (var (thing, fault) in Ails().Where(a => a.Fault.Name == Bearing && IsSeconds(a.Thing)).ToList()) Care(thing, fault.Name);
+        // Not in the hour before a promise and while it runs, unless it smokes: whoever oils does not stoke, and a fire that goes out then costs the promise.
+        foreach (var (thing, fault) in Ails().Where(a => a.Fault.Name == Bearing && IsSeconds(a.Thing) && (!RushIsNear || a.Fault.Stage >= FaultStage.Seen)).ToList()) Care(thing, fault.Name);
         if (SeesToBearings && _errands.Count == 0)
             foreach (var (thing, fault) in Ails().Where(a => a.Fault.Name == Bearing).ToList())
-                if (Quiet && !Rushes || fault.Stage >= FaultStage.Seen) Care(thing, fault.Name);
+                if (Quiet && !RushIsNear || fault.Stage >= FaultStage.Seen) Care(thing, fault.Name);
         if (!_turned && _customers.FirstOrDefault(c => c.Served > 0) is { } turns)
         {
             _turned = true;
@@ -162,7 +163,7 @@ public sealed partial class SteamGame
     /// <summary>Turns a minute of the shaft while it still gains speed, and what this customer needs for the whole of their power; null if it does not.</summary>
     public (int Turns, int Needs)? ComingUp(Customer c)
     {
-        if (!c.Open || c.Away || c.CutOff || c.Share >= Steam.Customer.Enough || c.Node == null || _turnsBefore == 0 || _turns <= _turnsBefore) return null;
+        if (!c.Open || c.Away || c.Idles || c.Share >= Steam.Customer.Enough || c.Node == null || _turnsBefore == 0 || _turns <= _turnsBefore) return null;
         return (_turns, c.Def.From * 4 / 3);
     }
 }

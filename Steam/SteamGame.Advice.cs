@@ -136,7 +136,8 @@ public sealed partial class SteamGame
         foreach (var fire in fires)
             if (pressure > 400 && OpeningAsked(fire) > 100 && Sim.Machines.Of(fire) is { Node: not null } m && HolderOf(m) == null)
                 return new("Too much steam", "The safety valve blows, and that is coal thrown away. Shut the damper of the firebox.", fire.Cell, () => SetOpening(fire, 100));
-            else if (pressure > HighNeedle && !near && OpeningAsked(fire) > 500 && Sim.Machines.Of(fire) is { Node: not null } wide && HolderOf(wide) == null)
+            else if (pressure > HighNeedle && started && !near && // the first steam has only just been let into a cold pipe: that needle falls by itself
+                OpeningAsked(fire) > 500 && Sim.Machines.Of(fire) is { Node: not null } wide && HolderOf(wide) == null)
                 return new("The needle is high", "The fire makes more than they take just now. Shut the damper to a half, before the valve blows.", fire.Cell, () => SetOpening(fire, 500));
 
         if (level < 350 && !IsHeld("pump") && OpeningOf("pump") < 1000 && pressure >= 25)
@@ -232,7 +233,7 @@ public sealed partial class SteamGame
     /// </summary>
     private Advice? Straining()
     {
-        var takes = _customers.Where(c => c.Signed && c.Open && !c.Away && !c.CutOff).ToList();
+        var takes = _customers.Where(c => c.Signed && c.Open && !c.Away && !c.Idles).ToList();
         int wants = takes.Sum(WantsNow);
         if (ThreadsStrain && Sim.Tick - _cutAt is >= 0 and < 6 * 60 && takes.Where(c => c.Spins).Min(c => c.HoldsFor) > 6)
             return new("The threads strain", $"Cut off: now the shaft needs a moment. It makes {ShaftTurns} turns, and has to come back to {takes.Max(c => c.Breaks)}.", takes[0].Def.Cell, Urgent: true);
@@ -249,7 +250,7 @@ public sealed partial class SteamGame
                 .MaxBy(some => some.Sum(Worth) + some.Sum(WantsNow))!; // first whoever has a promise, then whoever can still have a good day
             var off = stay.Count < takes.Count ? takes.Except(stay).ToList() : [takes.Except(held).MinBy(c => (Worth(c), WantsNow(c)))!]; // strong enough, and yet it has sagged: one less helps it up
             string who = Words(off.Select(c => "the " + c.Def.Title.ToLowerInvariant())).Replace(" or ", " and ");
-            return new("The threads strain", $"{ShaftTurns} turns: under {takes.Max(c => c.Breaks)} the threads hold for {Steam.Customer.Holds} seconds, then they break. {(Pressure < 100 ? "There is hardly any steam. " : wants > MakesNow ? $"At this pressure the works make about {MakesNow} units of power, and they want {wants}. " : "")}"
+            return new("The threads strain", $"{ShaftTurns} turns: under {takes.Max(c => c.Breaks)} the threads hold for {Steam.Customer.Holds} seconds, then they break, and the floor stands for half an hour. {(Pressure < 100 ? "There is hardly any steam. " : wants > MakesNow ? $"At this pressure the works make about {MakesNow} units of power, and they want {wants}. " : "")}"
                 + (off.Count == takes.Count && off.Count > 1 ? "There is no time left to try it with fewer. " : "") + $"Cut off {who} until the shaft is fast again.", off[0].Def.Cell, () => { foreach (var c in off) CutOff(c, true); return Reason.None; }, true, Act: off.Count == 1 ? "Cut it off" : "Cut them off", Holds: () => ThreadsStrain);
         }
         // Just over the red line it may sag again at once, and the card would jump to and fro.
@@ -353,7 +354,7 @@ public sealed partial class SteamGame
         if (Of("firebox").FirstOrDefault(f => !f.Broken && !IsUnfed(f.Entity!) && CoalOn(f.Entity!) == 0) is { Entity: { } empty })
             return new(title, bar + $"There is no coal in {(Of("firebox").Skip(1).Any() ? "one of the fires" : "the fire")}: "
                 + (Errands.Count > 0 ? "whoever stokes is on another errand. Give no other until the needle climbs." : "somebody is on the way with some."), empty.Cell, Holds: Low);
-        int wants = _customers.Where(c => c.Open && !c.Away && !c.CutOff).Sum(WantsNow);
+        int wants = _customers.Where(c => c.Open && !c.Away && !c.Idles).Sum(WantsNow);
         return wants > Makes
             ? new(title, bar + $"They want {wants} units of power, and the works make about {Makes}. The needle will go on falling until somebody shuts, or is cut off.", Find("boiler")?.Cell, Holds: Low)
             : new(title, bar + $"The damper is open and the works can do it: now it needs time.{(_workers.Count == 1 ? $" Send {Stoker} nowhere else until the needle climbs." : "")}", Find("boiler")?.Cell, Holds: Low);
@@ -363,7 +364,7 @@ public sealed partial class SteamGame
     private bool Alone => _workers.Count == 1;
 
     /// <summary>Those who get too little just now, once their day has gone on for some seconds.</summary>
-    private List<Customer> GoShort => _customers.Where(c => c is { Signed: true, Open: true, Away: false, CutOff: false } && c.Share < Steam.Customer.Enough && c.WantedToday > 10 * StepsASecond * c.Def.Wants).ToList();
+    private List<Customer> GoShort => _customers.Where(c => c is { Signed: true, Open: true, Away: false, Idles: false } && c.Share < Steam.Customer.Enough && c.WantedToday > 10 * StepsASecond * c.Def.Wants).ToList();
 
     /// <summary>A promise runs, and more is wanted than the works make: who could do without so that it is kept.</summary>
     private Advice? PromiseInDanger()
@@ -496,6 +497,8 @@ public sealed partial class SteamGame
             if (InCare(thing)) return new(fault.Name == Joint ? "The joint is being tightened" : "The bearing is being oiled", Alone ? "Nobody stokes meanwhile: keep an eye on the needle." : "A moment.", thing.Cell);
             // Whoever is alone with two fires lets both burn down while they oil. It can wait for the next hour in which few want power, unless it smokes or that hour never comes.
             if (fault.Name == Bearing && !seen && Alone && Fires > 1 && !Quiet && _customers.Any(c => c.Open && !c.Away) && Clock.TimeOfDay < 17 * 3600) continue;
+            // Nor shortly before a promise or while it runs: whoever oils does not stoke, and the fires would go out just when the needle has to be high.
+            if (fault.Name == Bearing && !seen && RushIsNear) continue;
             // Coal first: whoever goes up with the can while a fire is out comes back to two.
             if (fault.Name == Bearing && !seen && Alone && Of("firebox").Any(f => !f.Broken && !IsUnfed(f.Entity!) && f.Node!.Opening > Embers && CoalOn(f.Entity!) == 0)) continue;
             if (fault.Name == Bearing)

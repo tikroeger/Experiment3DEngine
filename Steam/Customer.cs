@@ -3,7 +3,7 @@ using Sim;
 namespace Steam;
 
 /// <summary>How a customer has been served, for the colour of their sign.</summary>
-public enum Service { NotSigned, Closed, Well, Short, Badly, CutOff, Away }
+public enum Service { NotSigned, Closed, Well, Short, Badly, CutOff, Away, Ties }
 
 /// <summary>Somebody who has signed or may sign: what they got today, what they owe for it, and what they think.</summary>
 public sealed class Customer(CustomerDef def, OfferDef offer)
@@ -53,6 +53,12 @@ public sealed class Customer(CustomerDef def, OfferDef offer)
     public int HoldsFor => Spins ? Steadily - Steady : 0;
     /// <summary>The turns under which they strain.</summary>
     public int Breaks => def.Breaks > 0 ? def.Breaks : def.From;
+    /// <summary>Seconds for which the floor still stands because broken threads are tied again. It wants its power all the same: the day and a promise go on without it.</summary>
+    public int Ties { get; internal set; }
+    /// <summary>Takes nothing from the shaft at the moment, although it is open.</summary>
+    public bool Idles => CutOff || Ties > 0;
+    /// <summary>In a save the time for tying stands where the seconds of the running threads stand, which there are none of then.</summary>
+    private const int Tying = 1000;
     /// <summary>Seconds of grace that are left.</summary>
     internal int Waits;
     internal Entity? Thing;
@@ -64,7 +70,7 @@ public sealed class Customer(CustomerDef def, OfferDef offer)
     /// <summary>Has the day so far been a good one for them, and a whole one?</summary>
     public bool GoodDay => Signed && !Late && !Away && WantedToday > 0 && GotToday * 1000 >= WantedToday * Enough;
 
-    public Service Service => !Signed ? Service.NotSigned : Away ? Service.Away : CutOff ? Service.CutOff : !Open ? Service.Closed : Share >= Enough ? Service.Well : Share >= Half ? Service.Short : Service.Badly;
+    public Service Service => !Signed ? Service.NotSigned : Away ? Service.Away : CutOff ? Service.CutOff : !Open ? Service.Closed : Ties > 0 ? Service.Ties : Share >= Enough ? Service.Well : Share >= Half ? Service.Short : Service.Badly;
 
     /// <summary>What a second of service at its best brings, in cents.</summary>
     public double CentsASecond => def.Wants * 10 * def.Price * 100 / def.Per;
@@ -75,7 +81,7 @@ public sealed class Customer(CustomerDef def, OfferDef offer)
     internal void NewDay()
     {
         Away = Open = Late = CutOff = false; // every morning they all begin joined to the shaft
-        Complaints = BadFor = Steadily = Broken = 0;
+        Complaints = BadFor = Steadily = Broken = Ties = 0;
         WantedToday = GotToday = CentsToday = 0;
         Share = 1000;
     }
@@ -83,7 +89,7 @@ public sealed class Customer(CustomerDef def, OfferDef offer)
     internal void Write(BinaryWriter w)
     {
         w.Write((byte)((Signed ? 1 : 0) | (CutOff ? 2 : 0) | (Away ? 4 : 0) | (Open ? 8 : 0) | (Late ? 16 : 0)));
-        foreach (int n in new[] { Complaints, Mood, Served, Share, BadFor, MoodFor, Waits, Steadily, Broken }) w.Write(n);
+        foreach (int n in new[] { Complaints, Mood, Served, Share, BadFor, MoodFor, Waits, Ties > 0 ? Tying + Ties : Steadily, Broken }) w.Write(n);
         foreach (long n in new[] { WantedToday, GotToday, CentsToday, Wanted, Got, Unpaid }) w.Write(n);
     }
 
@@ -97,7 +103,8 @@ public sealed class Customer(CustomerDef def, OfferDef offer)
     internal void Restore((int Flags, int[] Ints, long[] Longs) from)
     {
         (Late, Signed, CutOff, Away, Open) = ((from.Flags & 16) != 0, (from.Flags & 1) != 0, (from.Flags & 2) != 0, (from.Flags & 4) != 0, (from.Flags & 8) != 0);
-        (Complaints, Mood, Served, Share, BadFor, MoodFor, Waits, Steadily, Broken) = (from.Ints[0], from.Ints[1], from.Ints[2], from.Ints[3], from.Ints[4], from.Ints[5], from.Ints[6], from.Ints[7] == Steady ? Steady + Holds : from.Ints[7], from.Ints[8]);
+        (Complaints, Mood, Served, Share, BadFor, MoodFor, Waits, Steadily, Broken) = (from.Ints[0], from.Ints[1], from.Ints[2], from.Ints[3], from.Ints[4], from.Ints[5], from.Ints[6], from.Ints[7] > Tying ? 0 : from.Ints[7] == Steady ? Steady + Holds : from.Ints[7], from.Ints[8]);
+        Ties = Math.Max(0, from.Ints[7] - Tying);
         (WantedToday, GotToday, CentsToday, Wanted, Got, Unpaid) = (from.Longs[0], from.Longs[1], from.Longs[2], from.Longs[3], from.Longs[4], from.Longs[5]);
     }
 }
