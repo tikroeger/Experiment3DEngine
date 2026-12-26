@@ -12,7 +12,7 @@ public sealed partial class SteamGame
         w.Write(LevelName);
         w.Write(Level.Edition);
         w.Write((byte)Phase);
-        w.Write((byte)((Done ? 1 : 0) | (Helped ? 2 : 0)));
+        w.Write((byte)((Done ? 1 : 0) | (Helped ? 2 : 0) | (Praised ? 4 : 0)));
         w.Write(_netTick);
         w.Write(_steps);
         foreach (long n in new[] { _atDawn.Held, _atDawn.Fired, _atDawn.Brought, _atDawn.Worked, _atDawn.ToRooms, _atDawn.Vented }) w.Write(n);
@@ -82,10 +82,11 @@ public sealed partial class SteamGame
         if (errands.Count > MostErrands || errands.Any(e => e.Opening is < 0 or > 1000 || e.Fault != "" && Sim.Machines.Faults.DefOf(e.Fault) == null) || hush.Select(h => h.Item1).Distinct().Count() < hush.Count) throw new InvalidDataException("The save is damaged: errands");
         if (known > 3 || cured.Any(c => c.Item2 < 1) || cured.Select(c => c.Item1).Distinct().Count() < cured.Count) throw new InvalidDataException("The save is damaged: what was learnt");
         if (waiting != "" && Level.Sets.All(s => s.Name != waiting)) throw new InvalidDataException("The save is damaged: what is to be built");
-        if (!Enum.IsDefined(phase) || flags > 3 || steps is < 0 or >= StepsASecond || purse.Owed < 0) throw new InvalidDataException("The save is damaged: the day");
+        if (!Enum.IsDefined(phase) || flags > 7 || steps is < 0 or >= StepsASecond || purse.Owed < 0) throw new InvalidDataException("The save is damaged: the day");
         return () =>
         {
             (Phase, Done, Helped, _netTick, _steps) = (phase, (flags & 1) != 0, (flags & 2) != 0, tick, steps);
+            Praised = (flags & 5) != 0; // before there were great orders one won a level with such a day
             _atDawn = new(heat[0], heat[1], heat[2], heat[3], heat[4], heat[5]);
             Purse.Restore(purse);
             for (int i = 0; i < customers.Length; i++)

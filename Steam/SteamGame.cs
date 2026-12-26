@@ -284,7 +284,7 @@ public sealed partial class SteamGame
     /// <summary>Turns a minute of the line shaft, as the customers have them.</summary>
     public int ShaftTurns => _customers.Select(c => c.Node).FirstOrDefault(n => n != null) is { } node ? Math.Max(0, Sim.Networks.Reading(node, 0)) : 0;
     /// <summary>Do threads run on a shaft that is too slow for them? They hold for some seconds more: time enough to cut a floor off.</summary>
-    public bool ThreadsStrain => _customers.Any(c => c.Spins && c.Open && !c.Away && !c.CutOff && ShaftTurns < c.Breaks);
+    public bool ThreadsStrain => Phase == SteamPhase.Day && _customers.Any(c => c.Spins && c.Open && !c.Away && !c.CutOff && ShaftTurns < c.Breaks);
 
     /// <summary>
     /// Threads run once the shaft has had its full speed for some seconds. If it then sags under what they can bear they strain, and after a while they break: that costs,
@@ -346,7 +346,8 @@ public sealed partial class SteamGame
         Purse.Book(Entry.Coal, -(long)Math.Round((Math.Max(0, missing) + banked) * ScuttleCosts * 100));
         Purse.Book(Entry.Rent, -(long)Math.Round(Level.Rent * 100));
         Purse.Book(Entry.Wages, -(long)Math.Round(_workers.Count(w => w.Since < Day) * Level.Wage * 100));
-        if (!Done && _customers.Count(c => c.GoodDay) >= Level.Goal) Done = true;
+        Praised |= _customers.Count(c => c.GoodDay) >= Level.Goal;
+        Done |= Level.Order == null ? Praised : OrderIsKept;
         Phase = SteamPhase.Night;
         if (Purse.Cents >= -Purse.Limit) return;
         if (Helped)

@@ -14,7 +14,7 @@ public class SteamTests(ITestOutputHelper output)
         while (game.Phase != SteamPhase.Lost)
         {
             each?.Invoke(game);
-            if (game.Phase == SteamPhase.Night && (game.Done || game.Day >= lastDay)) break;
+            if (game.Phase == SteamPhase.Night && (game.Praised || game.Day >= lastDay)) break;
             bot.Act(game);
             game.Step();
         }
@@ -46,7 +46,7 @@ public class SteamTests(ITestOutputHelper output)
         bool burst = false;
         var game = Play(plan, lastDay, g => burst |= g.Of("boiler").Any(b => b.Broken));
         output.WriteLine($"{name}: day {game.Day}, purse {game.Purse.Crowns}, moods {string.Join("/", game.Customers.Where(c => c.Signed).Select(c => c.Mood))}");
-        Assert.True(game.Done, $"{name} is not done on day {game.Day}");
+        Assert.True(game.Praised, $"{name} is not done on day {game.Day}");
         Assert.False(burst);
         Assert.False(game.Helped);
     }
@@ -66,7 +66,7 @@ public class SteamTests(ITestOutputHelper output)
                 Assert.NotEqual(SteamPhase.Lost, game.Phase);
                 if (game.Phase == SteamPhase.Night)
                 {
-                    if (game.Done && done == 0) done = game.Day;
+                    if (game.Praised && done == 0) done = game.Day;
                     if (game.Day > 3) income += game.Page.Sold.Sum(s => s.Cents) + game.Page.Spent.Where(s => s.What is Entry.Coal or Entry.Wages or Entry.Rent).Sum(s => s.Cents);
                     if (game.Day == 6) return (income, done);
                 }
@@ -85,13 +85,13 @@ public class SteamTests(ITestOutputHelper output)
     {
         var game = new SteamGame();
         var bot = new AdviceBot();
-        while (game.Phase != SteamPhase.Lost && !(game.Phase == SteamPhase.Night && (game.Done || game.Day >= 5)))
+        while (game.Phase != SteamPhase.Lost && !(game.Phase == SteamPhase.Night && (game.Praised || game.Day >= 5)))
         {
             bot.Act(game);
             game.Step();
         }
         output.WriteLine($"day {game.Day}, purse {game.Purse.Crowns}\n" + string.Join("\n", bot.Did));
-        Assert.True(game.Done, $"not done on day {game.Day}");
+        Assert.True(game.Praised, $"not done on day {game.Day}");
         Assert.DoesNotContain(bot.Did, d => d.Contains(": no", StringComparison.Ordinal));
         Assert.True(bot.Did.Count(d => d == "Coal on the fire") <= 3, "more than three times the shovel");
     }
@@ -117,7 +117,7 @@ public class SteamTests(ITestOutputHelper output)
     public void WhoeverDoesNothingAfterTheFirstDayIsNeverDone()
     {
         var game = Play(SteamBot.Idle, 7);
-        Assert.False(game.Done);
+        Assert.False(game.Praised);
         Assert.Equal(7, game.Day);
     }
 
@@ -125,7 +125,7 @@ public class SteamTests(ITestOutputHelper output)
     public void ThreeCustomersAreMoreThanOneFireCanDoAndThatShowsInTheShaft()
     {
         var game = Play(SteamBot.Thrifty with { Buys = ["regulators"] }, 3);
-        Assert.False(game.Done);
+        Assert.False(game.Praised);
         var joinery = game.Page.Sold.Single(s => s.Title == "Printing-house");
         Assert.InRange(joinery.Share, 300, 940);
         Assert.DoesNotContain(game.Of("boiler"), b => b.Broken);
@@ -147,7 +147,7 @@ public class SteamTests(ITestOutputHelper output)
             bot.Act(game);
             game.Step();
         }
-        Assert.False(game.Done);
+        Assert.False(game.Praised);
     }
 
     [Fact]

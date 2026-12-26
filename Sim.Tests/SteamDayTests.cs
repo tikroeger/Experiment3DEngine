@@ -256,6 +256,24 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.Equal("", game.Tidings());
     }
 
+    /// <summary>The yard is won on the king's day, by one of his two orders, and by nobody before; also by somebody slow, and by somebody who has said no to all the others.</summary>
+    [Theory]
+    [InlineData(4, true)] [InlineData(15, true)] [InlineData(4, false)]
+    public void TheKingWinsTheYard(int every, bool others)
+    {
+        var game = new SteamGame();
+        var hand = new AdviceBot(every);
+        while (!(game.Day == 5 && game.Phase == SteamPhase.Night))
+        {
+            Assert.False(game.Done, $"won on day {game.Day}");
+            if (game.Phase == SteamPhase.Night && game.Day == 4) Assert.Contains("Tomorrow the king comes to town", game.Tidings());
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), wish.Def.Wins || others && game.PeakWith(wish) <= game.Makes);
+            hand.Act(game);
+            game.Step();
+        }
+        Assert.True(game.Done, string.Join("; ", game.Page.Notes));
+    }
+
     /// <summary>Whoever cuts off the one they have promised is told so at once, and the page does not blame the works.</summary>
     [Fact]
     public void APromiseToSomebodyWhoIsCutOff()
@@ -727,7 +745,7 @@ public class SteamDayTests(ITestOutputHelper output)
         var game = new SteamGame();
         var bot = new SteamBot(SteamBot.Greedy);
         bool before = false;
-        while (!game.Done)
+        while (!game.Praised)
         {
             before |= game.Shop.Any(s => s.Name == "heater");
             bot.Act(game);
