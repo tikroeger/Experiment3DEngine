@@ -509,6 +509,9 @@ public partial class SteamMain : Node3D
             _machineTags.Clear();
             // The main valve's own hangs over the cock behind it, as the camera sees it. The boiler's number stands on the gauge at the bottom, whose needle is slower: two that differ are one too many.
             _machineTags.AddRange(_machines.Tags().Where(t => t.Text != "main valve").Select(t => t.Text.StartsWith("boiler ") && t.Text.EndsWith(" bar") ? t with { Text = "boiler" } : t));
+            // Water under the red line is a warning, not a reading: it stays beside a machine that is framed.
+            for (int i = 0; i < _machineTags.Count; i++)
+                if (_machineTags[i].Text.StartsWith("water ") && int.TryParse(_machineTags[i].Text.Split(' ')[1], out int level) && level < 25) _machineTags[i] = _machineTags[i] with { Color = Ui.Colours.Bad };
             if (_game.Find("main_2") is { } upper && _machineTags.FindIndex(t => t.Text == "steam valve" && (t.At - Middle(upper)).Length() < 1.6f) is >= 0 and var tag) _machineTags[tag] = _machineTags[tag] with { Text = "upper main valve" };
             if (_game.Find("main") is { } main) _machineTags.Add(new(Middle(main) + new Vector3(0.9f, 0.45f, 0), "main valve", Ui.Colours.Text, 1)); // right beside its red wheel, away from the brass one: the steam pump stands in front of it
             if (_game.Find("pump") is { } pump) _machineTags.Add(new(Middle(pump) + Vector3.Down * 0.65f, "steam pump", Ui.Colours.Text, 1));
@@ -552,6 +555,13 @@ public partial class SteamMain : Node3D
         _tags.Tags.AddRange(_cursor.Tags);
         _tags.Tags.AddRange(_machineTags);
         RunAutomation();
+    }
+
+    /// <summary>The machine that the card asks the player to do something with: for ten seconds after the card has got another title, while it is shown, and as long as something breaks otherwise.</summary>
+    private int? SpokenOf()
+    {
+        if (_advice.Where is not { } at || Covered || !(_pointed3 > 0 || _advice.Urgent || (_advice.Do ?? (object?)_advice.Or) != null && Time.GetTicksMsec() - _advisedAt < 10_000)) return null;
+        return _game.World.Entities.At(at).FirstOrDefault(e => _sim.Machines.Of(e) != null)?.Id;
     }
 
     /// <summary>Would a panel cover the middle of these words? The words of <see cref="TagLayer"/> stand a line above their place.</summary>
