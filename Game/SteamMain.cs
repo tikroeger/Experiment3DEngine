@@ -61,6 +61,8 @@ public partial class SteamMain : Node3D
     private int _speed = 1;
     /// <summary>So many steps in place of one, for hours in which all is well: one of them in some two seconds. Every step is reckoned as at any other pace, and it stops at the first new card with something to do.</summary>
     private const int UntilNeeded = 16;
+    /// <summary>Promises that run just now, to see when one begins.</summary>
+    private int _rushes;
     /// <summary>The cards the player ran on past with it, and when.</summary>
     private readonly Dictionary<string, (int Day, long Tick)> _passed = new();
     /// <summary>What is seen and heard goes no faster than this.</summary>
@@ -229,6 +231,7 @@ public partial class SteamMain : Node3D
         _coins.Clear();
         _card.Done();
         _passed.Clear();
+        _rushes = game.Wishes.Count(w => w.State == RushState.On);
         (_selected, _pageShown, _words, _speed, _paused) = (null, false, 0, 1, false);
         foreach (var agent in _sim.Agents) AddPerson(agent);
     }
@@ -269,6 +272,7 @@ public partial class SteamMain : Node3D
             SteamScenery.Gather(_life, IsHouse ? 16.5f : 17.2f, IsHouse ? 5 : 3, IsHouse ? 21 : 18, Feast.Lasts);
             if (_stage.FindChild("MillWindows", true, false) is MillWindows windows) windows.Feast = Feast.Lasts;
         }
+        if (news.Text == "" && _speed == UntilNeeded) _hud.Say("Listen."); // or one would not know why it stopped; what it is the ear may still find out first
         if (news.Bad || news.Calls || news.Great) SlowDown(news.Text);
     }
 
@@ -462,7 +466,7 @@ public partial class SteamMain : Node3D
     }
 
     /// <summary>Whoever runs on past a card has seen it: a question or something to buy is not held out again that day, any other care for an hour (1800 steps). What is urgent always stops.</summary>
-    private bool IsPassed(Advice next) => !next.Urgent && (next.Title == _advice.Title || _passed.TryGetValue(next.Title, out var at) && at.Day == _game.Day && (next.Or != null || next.Buys != null || _sim.Tick - at.Tick < 1800));
+    private bool IsPassed(Advice next) => !next.Urgent && _passed.TryGetValue(next.Title, out var at) && at.Day == _game.Day && (next.Or != null || next.Buys != null || _sim.Tick - at.Tick < 1800);
 
     // ---- per frame ----
 
@@ -477,10 +481,19 @@ public partial class SteamMain : Node3D
         // Looked at here and not with the words of the screen: between two of those, minutes would go by.
         if (_speed == UntilNeeded && _game.Advise(_marks.Shown) is { Wants: true } next && !IsPassed(next))
         {
+            if (next.Title == _advice.Title) _hud.Say($"Still: {next.Title.ToLowerInvariant()}."); // the same card as an hour ago: nothing on the screen would tell why it stopped
             SlowDown(next.Title);
             _card.Done();
             _words = 0;
         }
+        // The hours one has promised are the best of the day: nobody runs into them without a look, and what one ran past before counts anew.
+        int rushes = _game.Wishes.Count(w => w.State == RushState.On);
+        if (rushes > _rushes)
+        {
+            _passed.Clear();
+            if (_speed == UntilNeeded) SlowDown("a rush begins");
+        }
+        _rushes = rushes;
     }
 
     public override void _Process(double delta)
