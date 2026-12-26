@@ -342,7 +342,8 @@ public static partial class SteamProps
             b.Rod(Steel, default, new(0, 0.30f, 0), 0.020f, 10);
         }), (n, s, _) => n.Position = new(x, foot + Crank(s.Turn + Mathf.Pi / 2, throwOf, rod).Reach + 0.012f * s.Knock * Jerk(s.Turn), 0));
         WorkLamp(model, new(0.90f, 0.14f, -0.38f), new(0.42f, 2.10f, 0.05f), 1.0f, 2.4f, 4.6f);
-        return model.Gland(new(x, head - 0.16f, 0.05f)).Bearing(new(x + 0.20f, foot, 0), 0.085f, 0.12f).Chuffs(new(-0.5f, 1.98f, -0.32f));
+        return model.Gland(new(x, head - 0.16f, 0.05f)).Bearing(new(0.78f, foot, 0), 0.085f, 0.12f) // the one beyond the wheel, which stands free: between the legs nobody saw it
+            .Chuffs(new(-0.5f, 1.98f, -0.32f));
     }
 
     /// <summary>A lying engine of any size below the <see cref="MillEngine"/>. The cylinder is at +Z.</summary>
