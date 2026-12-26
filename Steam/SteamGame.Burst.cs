@@ -97,6 +97,29 @@ public sealed partial class SteamGame
     private Entity? LentBy(Entity fire) => Sim.Machines.Of(fire)?.Node is not { } node ? null
         : Sim.Machines.All.FirstOrDefault(m => m.Control is { Enabled: false } c && c.Node == node && !m.Broken && m.Entity!.Get(Lent).AsBool)?.Entity;
 
+    /// <summary>What each glass showed in the last seconds, the oldest first: only to tell how fast it sinks, so it is not in a save.</summary>
+    private readonly Dictionary<string, Queue<int>> _glassWas = new();
+    /// <summary>So many seconds are looked back on, and so many at least: a glass goes up and down with every bucket of coal.</summary>
+    private const int LooksBack = 30, AtLeast = 12;
+
+    private void WatchGlasses()
+    {
+        foreach (string glass in new[] { "glass", "glass_2" })
+        {
+            if (Sim.Networks.FindGauge(glass) is not { } gauge) continue;
+            if (!_glassWas.TryGetValue(glass, out var was)) _glassWas[glass] = was = new();
+            was.Enqueue(gauge.Value);
+            if (was.Count > LooksBack) was.Dequeue();
+        }
+    }
+
+    /// <summary>The time of day at which this glass shows a dry boiler if it goes on sinking as it does; 0 if it does not sink, or nobody can say yet.</summary>
+    internal long DryAt(string glass)
+    {
+        if (!_glassWas.TryGetValue(glass, out var was) || was.Count < AtLeast || was.Peek() - was.Last() is not (> 0 and var sank)) return 0;
+        return Clock.TimeOfDay + (long)Math.Max(0, was.Last() - Dry) * (was.Count - 1) * ClockRate / sank;
+    }
+
     /// <summary>Water in a boiler before anything else: each has its own glass, its own pump and its own fire, if they stand on different floors.</summary>
     private Advice? WaterFor(string glass, string pump, List<Entity> fires, int pressure)
     {

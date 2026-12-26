@@ -171,6 +171,7 @@ public sealed partial class SteamGame
                 }
                 MindStock();
                 WarmUp();
+                WatchGlasses();
             }
         }
         if (_waiting != null && Sim.Tick % 6 == 0) PlaceWaiting();
