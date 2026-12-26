@@ -83,12 +83,12 @@ public static partial class SteamProps
         var glass = new StandardMaterial3D { AlbedoColor = new(0.95f, 0.72f, 0.40f), Roughness = 0.4f, EmissionEnabled = true, Emission = new(1f, 0.66f, 0.30f), EmissionEnergyMultiplier = 1.1f };
         model.With(Part("Lantern", b =>
         {
-            b.Rod(Iron, new(0, 1.95f, -0.03f), new(0, 2.08f, 0.02f), 0.018f, 8);
-            b.Rod(Iron, new(0, 2.08f, 0.02f), new(0, 2.08f, 0.30f), 0.018f, 8);
-            b.Add(ModelKit.Turned(Green, 20, 30, (0.04f, 0.10f), (0.15f, 0), (0.14f, 0), (0.03f, 0.08f)), new(0, 2.00f, 0.30f));
-            b.Add(SoftMesh.Ball(glass, 0.055f, 0.065f, 0.055f, 14), new(0, 1.98f, 0.30f));
+            b.Rod(Iron, new(0, 1.95f, -0.03f), new(0, 2.30f, 0.02f), 0.018f, 8);
+            b.Rod(Iron, new(0, 2.30f, 0.02f), new(0, 2.30f, 0.24f), 0.018f, 8);
+            b.Add(ModelKit.Turned(Green, 20, 30, (0.04f, 0.10f), (0.15f, 0), (0.14f, 0), (0.03f, 0.08f)), new(0, 2.22f, 0.24f));
+            b.Add(SoftMesh.Ball(glass, 0.055f, 0.065f, 0.055f, 14), new(0, 2.20f, 0.24f));
         }));
-        model.AddChild(Lamplight.Of(new OmniLight3D { LightColor = new(1f, 0.74f, 0.42f), OmniRange = 1.7f, LightEnergy = 1.5f, LightSpecular = 0.1f, Position = new(0, 1.92f, 0.42f) }, glass));
+        model.AddChild(Lamplight.Of(new OmniLight3D { LightColor = new(1f, 0.74f, 0.42f), OmniRange = 1.7f, LightEnergy = 1.5f, LightSpecular = 0.1f, Position = new(0, 2.05f, 0.42f) }, glass));
         return model.Marked(new(0, 1.60f, 0), 1.7f);
     }
 

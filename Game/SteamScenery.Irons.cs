@@ -35,9 +35,23 @@ public static partial class SteamScenery
         b.Add(ModelKit.Disc(blue, 0.24f, 0.06f, 0.012f, 28), new(0, high, -far + 0.17f), new(90, 0, 0));
         b.Add(ModelKit.Disc(Brass, 0.135f, 0.05f, 0.01f, 24), new(0, high, -far + 0.22f), new(90, 0, 0));
         for (int i = 0; i < 6; i++) b.Add(ModelKit.Disc(Brass, 0.022f, 0.03f, 0.005f, 6), new Vector3(0, high, -far + 0.205f) + Vector3.Up.Rotated(Vector3.Back, i * Mathf.Tau / 6) * 0.19f, new(90, 0, 0));
-        b.Add(Flat(Iron, new(0.86f, 0.30f, 0.02f)), new(0, 1.42f, -far + 0.14f));
-        b.Add(Flat(Stuff.Enamel(new(0.10f, 0.25f, 0.42f), 0.3f), new(0.82f, 0.26f, 0.02f)), new(0, 1.42f, -far + 0.15f));
-        b.Add(ModelKit.Text(b.Paint(new(0.90f, 0.86f, 0.74f), 0.5f), "WATER", 0.17f), new(0, 1.42f, -far + 0.163f));
+        b.Add(Flat(Brass, new(0.98f, 0.36f, 0.02f)), new(0, 1.42f, -far + 0.14f));
+        b.Add(Flat(Stuff.Enamel(new(0.80f, 0.75f, 0.62f), 0.3f), new(0.92f, 0.30f, 0.02f)), new(0, 1.42f, -far + 0.15f));
+        b.Add(ModelKit.Text(b.Paint(new(0.06f, 0.17f, 0.33f), 0.5f), "WATER", 0.19f), new(0, 1.42f, -far + 0.163f));
         return b.Build("Supply");
+    }
+
+    private static readonly Vector3[] Lamps = { new(2.6f, 3, 3.6f), new(3.4f, 1, 13.4f), new(18.4f, 1, 13.4f), new(18.4f, 1, 9.0f) };
+    /// <summary>On the walls: between the places of the customers, by the old engine, and where the fire is tended: behind boiler and coal, and over the ash pan. With the way they face, in degrees.</summary>
+    private static readonly (Vector3 At, float Turn)[] WallLamps = { (new(12.5f, 2.35f, 3.12f), 0), (new(14.5f, 2.35f, 3.12f), 0), (new(16.5f, 2.35f, 3.12f), 0), (new(11.02f, 1.9f, 5.5f), 90),
+        (new(5.2f, 3.3f, 3.12f), 0), (new(9.6f, 3.3f, 3.12f), 0), (new(7.4f, 1.95f, 9.02f), 0) };
+
+    /// <summary>The lamps inside the <see cref="EngineYard"/> of level 1, by whose light the crew works in the evening.</summary>
+    public static Node3D YardLamps()
+    {
+        var root = new Node3D { Name = "YardLamps" };
+        foreach (var at in Lamps) Put(root, SteamHall.LampPost(), at.X, at.Z, 0, at.Y);
+        foreach (var (at, turn) in WallLamps) Put(root, SteamHall.Sconce(at.X < 11 ? 2.0f : 1.1f, at.X < 11 ? 6 : 4.5f), at.X, at.Z, turn, at.Y);
+        return root;
     }
 }

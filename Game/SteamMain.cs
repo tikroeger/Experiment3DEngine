@@ -33,9 +33,6 @@ public partial class SteamMain : Node3D
     private PipeView _pipes = null!;
     private MachineView _machines = null!;
     private SteamView _steam = null!;
-    private static readonly Vector3[] Lamps = { new(2.6f, 3, 3.6f), new(3.4f, 1, 13.4f), new(18.4f, 1, 13.4f), new(18.4f, 1, 9.0f) };
-    /// <summary>On the walls: between the places of the customers, and by the old engine. With the way they face, in degrees.</summary>
-    private static readonly (Vector3 At, float Turn)[] WallLamps = { (new(12.5f, 2.35f, 3.12f), 0), (new(14.5f, 2.35f, 3.12f), 0), (new(16.5f, 2.35f, 3.12f), 0), (new(11.02f, 1.9f, 5.5f), 90) };
     private BeltView _belts = null!;
     private BlastView _blasts = null!;
     private SoundStage _sounds = null!;
@@ -172,18 +169,7 @@ public partial class SteamMain : Node3D
         float Hour() => game.Clock.TimeOfDay / 3600f;
         float Pace() => Still || game.Phase != SteamPhase.Day ? 0 : _speed;
         _stage.AddChild(IsHouse ? SteamScenery.MillLife(Hour, Pace) : SteamScenery.YardLife(Hour, Pace));
-        foreach (var at in IsHouse ? [] : Lamps)
-        {
-            var lamp = SteamHall.LampPost();
-            lamp.Position = at;
-            _stage.AddChild(lamp);
-        }
-        foreach (var (at, turn) in IsHouse ? [] : WallLamps)
-        {
-            var lamp = SteamHall.Sconce();
-            (lamp.Position, lamp.RotationDegrees) = (at, new(0, turn, 0));
-            _stage.AddChild(lamp);
-        }
+        if (!IsHouse) _stage.AddChild(SteamScenery.YardLamps());
         _stage.AddChild(_steam = SteamView.Create(game.Sim, _things, _pipes, puffs));
         _stage.AddChild(_blasts = BlastView.Create(_sim, _camera));
         _sounds = SoundStage.AddTo(_stage, _camera);
