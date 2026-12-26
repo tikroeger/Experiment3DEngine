@@ -145,7 +145,7 @@ public sealed partial class SteamGame
         // A needle that hangs while a boiler full of steam stands behind a shut valve: no waiting, no coal and no damper helps as much as that valve.
         if (started && pressure < GoodNeedle && UpperPressure > pressure + 20 && OpenUpper(true) is { } joins) return joins with { Urgent = true };
         bool near = RushIsNear;
-        var fresh = near ? null : _wishes.FirstOrDefault(w => w.State == RushState.Asked && Clock.TimeOfDay < w.Def.AsksAt + 2400);
+        var fresh = near ? null : _wishes.FirstOrDefault(w => w.State == RushState.Asked && Clock.TimeOfDay < w.Since + 2400);
         // While there is somebody to take on or to sign, a needle or a glass that is only a little high waits: the one is a decision, the other sees to itself for a while.
         bool decides = fresh != null || !near && started && pressure >= SinkingNeedle && (CanHire || _customers.Any(c => IsOffered(c) && HasRoom(c)));
         if (hungry != null && pressure <= 400) return Coal(); // and not "shut the damper" for a needle that falls by itself in a moment
@@ -213,7 +213,8 @@ public sealed partial class SteamGame
 
         // ---- what earns more ----
         // What is wished for later today stands on their card all the time; here only when it is new, and once more when it is time to say something.
-        if ((!open || pressure >= SinkingNeedle) && _wishes.FirstOrDefault(w => w.State == RushState.Asked && (Clock.TimeOfDay < w.Def.AsksAt + 3600 || Clock.TimeOfDay > w.Def.BeginsAt - 3600)) is { } wish)
+        // Also on a low needle, about which there is nothing to press: works with one boiler stand at 1.4 bar for hours, and a question that nobody sees is over before it was one.
+        if (_wishes.FirstOrDefault(w => w.State == RushState.Asked && (Clock.TimeOfDay < w.Since + 3600 || Clock.TimeOfDay > w.Def.BeginsAt - 3600)) is { } wish)
         {
             return Asks(wish);
         }
@@ -230,7 +231,7 @@ public sealed partial class SteamGame
         // Before the needle and those who go short: an engine that drinks and does not help is often the reason why it is low.
         if (LetRest() is { } rest) return rest;
         if (GoShort is { Count: > 0 } less) return Short(less);
-        if (open && pressure < SinkingNeedle && !AllContent) return LowNeedle();
+        if (open && pressure < SinkingNeedle && !AllContent) return Asked is { } waits ? Asks(waits) : LowNeedle();
         if (Find("main_2") is { } shut && OpeningAsked(shut) == 0 && !UpperIsReady && Pressure >= 120)
             return new("The upper boiler gets up steam", $"It has {UpperPressure / 100.0:0.0} bar so far, and the one in the cellar {Pressure / 100.0:0.0}. Leave its valve shut until it has about as much as the other: a cold boiler would swallow all the steam in the house.", shut.Cell);
         var shop = Shop.ToList();
@@ -261,6 +262,8 @@ public sealed partial class SteamGame
             return new("What to buy first?", now + (dear == null ? "" : $" {Capital(dear.Said)} needs {CostOf(dear) - Purse.Free} crowns more: is it worth waiting for?") + " On the right you read what each is good for; a click there only shows its place.",
                 pays[0].Pieces[0].Corners[0], () => Place(pays[0]), Act: "Show the places", Buys: pays[0]);
         }
+        // From here on there is nothing to press: so rather what still waits for an answer.
+        if (Asked is { } still) return Asks(still);
         if (_customers.FirstOrDefault(IsOffered) is { } eager)
             return new($"{eager.Def.Title}: too much for now", $"They would like {eager.Def.Wants} units of power. That makes {Peak(eager)} at the busiest hour, and the works make about {Makes}. {(NoPlace() is { Length: > 0 } full ? full : "Buy something first, or sign and see who goes short.")}", eager.Def.Cell);
         if (open && pressure < GoodNeedle && !AllContent) return LowNeedle();

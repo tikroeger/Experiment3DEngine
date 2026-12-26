@@ -1248,6 +1248,48 @@ public class SteamMillTests
         }
     }
 
+    /// <summary>A question that waits for an answer is never hidden behind a card on which there is nothing to press.</summary>
+    [Theory] [InlineData("steam-yard", 6)] [InlineData("steam-yard", 14)] [InlineData(Mill, 6)] [InlineData(Mill, 14)]
+    public void AnOpenQuestionGoesBeforeWaiting(string level, int every)
+    {
+        var game = new SteamGame(level);
+        var bot = new AdviceBot(every);
+        int open = 0;
+        while (game.Day < 6)
+        {
+            bot.Act(game); // which leaves every question open
+            game.Step();
+            if (game.Sim.Tick % 30 != 0 || game.Phase != SteamPhase.Day || game.Asked == null) continue;
+            open++;
+            var card = game.Advise();
+            Assert.False(card.Title is "Keep it steady" or "The needle is low" || card.Title.EndsWith("too much for now"), $"day {game.Day} {game.Clock.TimeText}: {card.Title}");
+        }
+        Assert.True(open > 100);
+    }
+
+    /// <summary>Whoever signs late is asked late: the question is new from then on, not from the hour that was planned, and also after loading.</summary>
+    [Fact]
+    public void AQuestionIsNewFromWhenItWasAsked()
+    {
+        var game = new SteamGame("steam-yard");
+        var bot = new AdviceBot(4);
+        // The card is followed, only the printers are not signed before ten on the second day.
+        while (game.Day < 2 || game.Clock.TimeOfDay < 10 * 3600) { if (game.Advise().Title != "Sign: Printing-house") bot.Act(game); game.Step(); }
+        var late = game.Customer("printers");
+        Assert.True(!late.Signed && game.IsOffered(late));
+        Assert.True(game.Accept(late).IsNone);
+        for (int i = 0; i < 60 * 10 && game.WishOf(late) == null; i++) game.Step();
+        var wish = game.WishOf(late)!;
+        Assert.InRange(wish.Since, 10 * 3600, 11 * 3600);
+        Assert.True(wish.Def.AsksAt < 9 * 3600);
+        using var file = new MemoryStream();
+        game.Save(file);
+        file.Position = 0;
+        var other = new SteamGame("steam-yard");
+        other.Load(file);
+        Assert.Equal(wish.Since, other.WishOf(other.Customer(late.Name))!.Since);
+    }
+
     /// <summary>The threads have begun to strain in this second, and not a while ago with another needle.</summary>
     private static bool JustStrains(SteamGame game) => game.ThreadsStrain && game.Customers.Where(c => c.Spins).Min(c => c.HoldsFor) >= 19;
 
