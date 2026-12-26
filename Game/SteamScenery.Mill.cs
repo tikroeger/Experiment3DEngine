@@ -282,6 +282,7 @@ public static partial class SteamScenery
         float high = storeys * storey + 1.5f;
         var b = new ModelBuilder();
         var wall = Stuff.Of(Laid.Brick, BrickBrown, Joint, 0.8f);
+        var walled = Stuff.Of(Laid.Brick, BrickBrown.Lerp(Trim, 0.22f), Joint, 0.8f);
         var stone = Stuff.Of(Laid.Plaster, Trim, Joint, 0.6f);
         var dark = b.Paint(new(0.055f, 0.068f, 0.078f), 0.35f);
         var frame = b.Paint(new(0.10f, 0.09f, 0.08f), 0.7f);
@@ -295,7 +296,7 @@ public static partial class SteamScenery
         {
             float y = 0.5f + k * storey + 1.85f;
             bool works = k < floors;
-            var glass = works ? windows.Row(k, bay) : dark;
+            var glass = works ? windows.Row(k, bay, y) : dark;
             for (int i = -half; i <= half; i++)
             {
                 float x = i * bay;
@@ -305,11 +306,12 @@ public static partial class SteamScenery
                 foreach (float n in new[] { -0.5f, 0.05f, 0.6f }) b.Add(Flat(frame, new(1.45f, 0.05f, 0.04f)), new(x, y + n, 0.035f));
                 b.Add(Flat(stone, new(1.7f, 0.12f, 0.2f)), new(x, y - 1.12f, 0.06f));
             }
-            // The tower has narrow windows, one over the other, and the sign of each floor.
+            // The tower has narrow windows, one over the other, and the sign of each floor. They light only a stair, and long ago somebody has bricked them up: as dark
+            // panes they would be counted among those of a floor that goes without.
             foreach (float x in new[] { -1.55f, 1.55f })
             {
-                b.Add(Flat(dark, new(0.55f, 1.9f, 0.04f)), new(tower + x, y, 0.61f));
-                b.Add(Flat(frame, new(0.05f, 1.9f, 0.04f)), new(tower + x, y, 0.635f));
+                b.Add(Flat(walled, new(0.55f, 1.9f, 0.04f)), new(tower + x, y, 0.60f));
+                b.Add(Flat(stone, new(0.75f, 0.16f, 0.10f)), new(tower + x, y + 1.02f, 0.63f));
                 b.Add(Flat(stone, new(0.8f, 0.12f, 0.16f)), new(tower + x, y - 1.02f, 0.66f));
             }
             b.Add(Flat(stone, new(4.5f, 0.16f, 0.12f)), new(tower, 0.5f + k * storey, 0.63f));
