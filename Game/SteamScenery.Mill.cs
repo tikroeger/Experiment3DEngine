@@ -66,7 +66,7 @@ public static partial class SteamScenery
                 // Where a stair climbs past, the lamp hangs over its steps, or not at all if there is no room left.
                 foreach (var stair in stairs)
                     if (Mathf.Abs(stair.Side - edge) < 1.5f && stair.At(x) is { } step) high = Mathf.Max(high, step + 1.9f);
-                if (high < y - 0.9f) Put(root, SteamHall.Sconce(1.5f), x, edge + 0.16f, 0, high);
+                if (high < y - 0.9f) Put(root, SteamHall.Sconce(2.6f, 7), x, edge + 0.16f, 0, high);
             }
             // The ends of a floor, where the front has been taken off.
             float back = i + 1 < storeys.Count ? storeys[i + 1].Edge : north;

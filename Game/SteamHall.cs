@@ -49,7 +49,7 @@ public static class SteamHall
         // Morning is cool and misty, the afternoon golden and dusty: by the shadows alone nobody would tell one from the other.
         var grey = Sky("dawn", C(0.20f, 0.26f, 0.36f), C(0.47f, 0.45f, 0.48f), C(0.52f, 0.62f, 0.80f), C(0.28f, 0.25f, 0.27f), 0.56f, Sun(9, -66, C(0.95f, 0.78f, 0.70f), 0.28f, 2.5f), C(0.36f, 0.40f, 0.48f), 0.60f, C(0.76f, 0.78f, 0.84f), C(0.16f, 0.17f, 0.21f));
         var morning = Sky("morning", C(0.50f, 0.60f, 0.70f), C(0.80f, 0.79f, 0.70f), C(0.66f, 0.76f, 0.90f), C(0.38f, 0.35f, 0.33f), 0.60f, Sun(24, -48, C(1f, 0.93f, 0.74f), 1.15f), C(0.68f, 0.73f, 0.77f), 0.58f, C(0.98f, 0.95f, 0.86f), C(0.27f, 0.28f, 0.30f));
-        var noon = Sky("noon", C(0.54f, 0.57f, 0.57f), C(0.78f, 0.71f, 0.58f), C(0.82f, 0.80f, 0.76f), C(0.48f, 0.38f, 0.30f), 0.58f, Sun(58, 12, C(1f, 0.92f, 0.76f), 1.15f), C(0.64f, 0.60f, 0.53f), 0.34f, C(1f, 0.92f, 0.76f), C(0.32f, 0.28f, 0.24f));
+        var noon = Sky("noon", C(0.53f, 0.59f, 0.63f), C(0.76f, 0.74f, 0.67f), C(0.76f, 0.81f, 0.86f), C(0.44f, 0.39f, 0.35f), 0.58f, Sun(58, 12, C(1f, 0.95f, 0.84f), 1.15f), C(0.62f, 0.63f, 0.62f), 0.28f, C(0.98f, 0.95f, 0.88f), C(0.29f, 0.29f, 0.29f));
         var afternoon = Sky("afternoon", C(0.50f, 0.45f, 0.38f), C(0.84f, 0.60f, 0.30f), C(0.72f, 0.63f, 0.56f), C(0.50f, 0.33f, 0.20f), 0.52f, Sun(27, 58, C(1f, 0.80f, 0.52f), 1.35f), C(0.62f, 0.50f, 0.36f), 0.42f, C(1f, 0.84f, 0.62f), C(0.28f, 0.23f, 0.19f));
         var sunset = Sky("sunset", C(0.24f, 0.24f, 0.34f), C(0.60f, 0.36f, 0.22f), C(0.52f, 0.58f, 0.76f), C(0.36f, 0.27f, 0.22f), 0.56f, Sun(12, 80, C(1f, 0.67f, 0.40f), 0.90f, 2f), C(0.32f, 0.24f, 0.23f), 0.36f, C(1f, 0.62f, 0.34f), C(0.22f, 0.14f, 0.11f));
         var blue = Sky("nightfall", C(0.075f, 0.085f, 0.15f), C(0.21f, 0.13f, 0.14f), C(0.42f, 0.44f, 0.62f), C(0.32f, 0.20f, 0.16f), 0.40f, Sun(7, 84, C(0.80f, 0.60f, 0.66f), 0.10f, 2.5f), C(0.13f, 0.10f, 0.13f), 0.36f, C(1f, 0.66f, 0.38f), C(0.19f, 0.12f, 0.09f));
@@ -177,29 +177,16 @@ public static class SteamHall
         return lamp;
     }
 
-    /// <summary>A cup of opal glass, open like a flower between brass ribs, on a stepped foot and before a brass plate with rays; on a wall that faces +Z.</summary>
+    /// <summary>A plain closed bowl of opal glass with a brass band on a stepped brass foot, on a wall that faces +Z: large and simple, as it is seen from afar.</summary>
     public static Node3D Sconce(float energy = 1.1f, float reach = 4.5f)
     {
         var b = new ModelBuilder();
-        var glass = b.Paint(new Color(1f, 0.76f, 0.44f), 0.5f, 1.8f);
-        // Seven panes round half a circle, each leaning outwards; the foot of the cup is half a hand's breadth from the wall.
-        for (int i = 0; i < 7; i++)
-        {
-            Basis Way(float degrees) => new Basis(Vector3.Up, Mathf.DegToRad(degrees)) * new Basis(Vector3.Right, Mathf.DegToRad(24));
-            float across = (i - 3) * 27;
-            var foot = new Vector3(0, 0.08f, 0.07f);
-            Basis pane = Way(across), rib = Way(across + 13.5f);
-            float high = 0.36f + 0.05f * (i % 2);
-            b.Place(ModelKit.Box(glass, new(0.125f, high, 0.022f), 0.010f), new(pane, foot + pane * new Vector3(0, high / 2, 0.095f)));
-            if (i < 6) b.Place(ModelKit.Box(Brass, new(0.018f, 0.40f, 0.036f), 0.006f), new(rib, foot + rib * new Vector3(0, 0.19f, 0.105f)));
-        }
-        Turned(b, Brass, -0.14f, 24, (0, 0), (0.03f, 0.02f), (0.05f, 0.09f), (0.09f, 0.10f), (0.09f, 0.15f), (0.13f, 0.16f), (0.14f, 0.23f), (0, 0.23f));
-        for (int i = 0; i < 5; i++)
-        {
-            float lean = Mathf.DegToRad((2 - i) * 20), high = 0.62f - 0.08f * Mathf.Abs(i - 2);
-            var ray = new Basis(Vector3.Back, lean);
-            b.Place(ModelKit.Box(Brass, new(0.085f, high, 0.018f), 0.006f), new(ray, ray * new Vector3(0, high / 2 - 0.08f, 0) + new Vector3(0, 0, 0.012f + 0.004f * (2 - Mathf.Abs(i - 2)))));
-        }
+        var glass = b.Paint(new Color(1f, 0.76f, 0.44f), 0.5f, 1.6f);
+        const float off = 0.10f; // the wall cuts off the back of the bowl
+        b.Add(ModelKit.Turned(glass, 32, 40, (0.07f, 0), (0.16f, 0.05f), (0.235f, 0.14f), (0.27f, 0.26f), (0.25f, 0.33f), (0.17f, 0.39f), (0, 0.42f)), new(0, 0.10f, off));
+        b.Add(ModelKit.Turned(Brass, 32, 35, (0.255f, 0), (0.285f, 0), (0.285f, 0.03f), (0.255f, 0.03f)), new(0, 0.355f, off));
+        b.Add(ModelKit.Turned(Brass, 24, 35, (0, 0), (0.03f, 0.02f), (0.05f, 0.10f), (0.09f, 0.11f), (0.09f, 0.16f), (0.13f, 0.17f), (0.13f, 0.235f), (0, 0.235f)), new(0, -0.12f, off));
+        b.Add(ModelKit.Box(Brass, new(0.16f, 0.34f, 0.03f), 0.01f), new(0, 0.02f, 0.015f));
         var lamp = b.Build("Sconce");
         lamp.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         lamp.AddChild(Lamplight.Of(Shine(new(0, 0.55f, 0.45f), reach, energy, false), glass));
@@ -213,7 +200,7 @@ public static class SteamHall
     public static Node3D Window(float wide, float high, float deep = 0.30f, bool lamp = false)
     {
         var b = new ModelBuilder();
-        var night = lamp ? b.Paint(new Color(0.90f, 0.55f, 0.25f), 0.4f, 0.36f) : b.Paint(new Color(0.10f, 0.17f, 0.30f), 0.15f, 0.55f);
+        var night = lamp ? b.Paint(new Color(0.72f, 0.45f, 0.22f), 0.4f, 0.20f) : b.Paint(new Color(0.10f, 0.17f, 0.30f), 0.15f, 0.55f);
         var warm = b.Paint(new Color(0.36f, 0.25f, 0.12f), 0.3f, 0.12f);
         b.Add(ModelKit.Box(night, new(wide, high, 0.03f), 0.002f), new(0, high / 2, -deep));
         var frame = Iron;
