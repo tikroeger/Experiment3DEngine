@@ -195,6 +195,19 @@ public static partial class SteamProps
             // By a key on the shaft one sees it turn in the mouth.
             b.Add(ModelKit.Box(Brass, new(0.10f, 0.03f, 0.03f), 0.005f), new(-0.05f, 0.065f, 0));
         }, new(0, axis, 0)), (n, s, _) => n.Rotation = new(s.Turn, 0, 0));
+        // In the colour of its sign: the coupling, the rim of the mouth and a strip up the pillar, so that one can follow with the eye which piece of shaft goes to whom.
+        for (int i = 1; i <= Marks; i++)
+        {
+            int mark = i;
+            var tone = Stuff.Enamel(MarkTone(mark), 0.25f, 0.2f);
+            model.With(Part($"Line{mark}", b =>
+            {
+                b.Add(Hoop(tone, 0.345f, 0.275f, 0.09f, 40), new(face - 0.01f, axis, 0), AlongX);
+                b.Add(ModelKit.Box(tone, new(0.03f, 1.02f, 0.26f), 0.008f), new(face + 0.005f, 1.35f, 0));
+            }), (n, s, _) => n.Visible = Mathf.RoundToInt(s["mark"]) == mark);
+            model.With(Part($"Coupling{mark}", b => { foreach (float x in new[] { -0.42f, -0.36f }) b.Add(ModelKit.Disc(tone, 0.20f, 0.05f, 0.01f, 28), new(x, 0, 0), AlongX); }, new(0, axis, 0)),
+                (n, s, _) => (n.Visible, n.Rotation) = (Mathf.RoundToInt(s["mark"]) == mark, new(s.Turn, 0, 0)));
+        }
         // Dial and sign look the way the shaft comes from, for from there one sees the outlet, whichever way it is turned.
         var front = new SteamModel { Name = "Front", RotationDegrees = new(0, -90, 0) };
         front.With(Part("Dial", b => Dial(b, new(0, 1.34f, 0.02f), 0.23f, good: -1, red: false))).TwoHands(new(0, 1.34f, 0.02f), 0.23f).Marked(new(0, 2.68f, -0.14f), 1.6f).Globes(new(-0.38f, 1.97f, -0.16f), new(0.38f, 1.97f, -0.16f));
