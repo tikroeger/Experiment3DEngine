@@ -12,7 +12,7 @@ ambient 12
 material cobble kind=solid color=0.36,0.33,0.31
 material yard_brick kind=solid color=0.36,0.185,0.130
 // Stone, grey brick and scrubbed boards underfoot, so that copper, brass and red iron stand out against them.
-material hall_tile kind=solid color=0.200,0.235,0.205
+material hall_tile kind=solid color=0.160,0.188,0.166
 material hall_boards kind=solid color=0.35,0.285,0.205
 material stokehold kind=solid color=0.180,0.200,0.240
 
