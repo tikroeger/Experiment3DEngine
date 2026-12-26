@@ -245,15 +245,16 @@ public partial class SteamMain : Node3D
 
     // ---- what the game tells ----
 
-    /// <summary>Blows of iron still to be heard, and when the next one comes.</summary>
+    /// <summary>Blows of water still to be heard, and when the next one comes.</summary>
     private int _blows;
     private ulong _blowAt;
 
     private void StrikeOn()
     {
         if (_blows == 0 || Time.GetTicksMsec() < _blowAt) return;
-        _sounds.Ring("engine_knock", 1);
-        (_blows, _blowAt) = (_blows - 1, Time.GetTicksMsec() + 260);
+        // Water in the cylinder, as in an engine that gets wet steam: the hard knock of iron is that of a loose bearing, and players learn to tell the two apart.
+        _sounds.Ring("engine_slug", 1);
+        (_blows, _blowAt) = (_blows - 1, Time.GetTicksMsec() + 480);
     }
 
     private void OnNews(SteamNews news)
@@ -523,6 +524,10 @@ public partial class SteamMain : Node3D
         // The painted sign at their outlet has the colour of their card.
         for (int i = 0; i < _game.Customers.Count; i++)
             if (_game.Find(_game.Customers[i].Name) is { } outlet && _steam.SignsOf(outlet) is { } signs) signs["mark"] = i + 1;
+        // A tall engine that is being warmed lets its water out, less and less of it, until the card says that it is warm.
+        foreach (var tall in _game.Of(LargeMachines.Upright))
+            if (tall.Entity is { } its && _steam.SignsOf(its) is { } shown)
+                shown["drains"] = !tall.Broken && tall.Node is { Opening: > 0 } node && _sim.Networks.Reading(node, 0) > 0 ? SteamGame.ColdFor(its) / (float)SteamGame.WarmsFor : 0;
         (_machines.Between, _steam.Between, _belts.Between) = (between, between, between);
         foreach (var agent in _sim.Agents)
             if (_people.All(v => v.Agent != agent)) AddPerson(agent);
