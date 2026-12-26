@@ -101,6 +101,7 @@ public sealed partial class SteamGame
             _heaterAtDawn = heater;
             _waiting = waiting == "" ? null : waiting;
             _burnt.Clear();
+            _whereTo.Clear();
             foreach (var (fire, last) in burnt) _burnt.Add(fire, last);
             (_spat, _turned) = ((known & 1) != 0, (known & 2) != 0);
             _listened.Clear();
@@ -111,6 +112,7 @@ public sealed partial class SteamGame
             foreach (var (fault, times) in cured) _cured.Add(fault, times);
             _errands.Clear();
             _errands.AddRange(errands);
+            foreach (int fire in _burnt.Keys) _whereTo[fire] = StokerIsAway; // not in the save; whoever was away then is mostly still away
             _hush.Clear();
             foreach (var (fault, until) in hush) _hush.Add(fault, until);
             _wishes.Clear();

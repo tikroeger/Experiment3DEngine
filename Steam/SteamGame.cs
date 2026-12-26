@@ -207,17 +207,22 @@ public sealed partial class SteamGame
         foreach (var fire in Of("firebox"))
         {
             bool burns = CoalOn(fire.Entity!) > 0;
-            if (burns) _burnt[fire.Id] = Sim.Tick;
-            else if (_burnt.TryGetValue(fire.Id, out long last) && (_workers.Count == 0 || Sim.Tick - last >= ColdFire))
+            if (burns) (_burnt[fire.Id], _whereTo[fire.Id]) = (Sim.Tick, StokerIsAway);
+            if (!burns && _burnt.TryGetValue(fire.Id, out long last) && (_workers.Count == 0 || Sim.Tick - last >= ColdFire))
             {
                 _burnt.Remove(fire.Id);
                 // With a stoker it is no task for the player, but what it costs to have sent the stoker elsewhere.
                 if (_workers.Count == 0) Record("The last coal has burnt, and the boiler lives on what heat it still holds. Put coal on.", fire.Entity!.Cell, true);
-                else Record($"A fire has burnt down: nobody was there to stoke. {Stoker} puts coal on as soon as there is time.", fire.Entity!.Cell);
+                else Record($"A fire has burnt down: {(_whereTo.GetValueOrDefault(fire.Id, "") is { Length: > 0 } busy ? $"{Stoker} was {busy}" : "nobody was there to stoke")}. {Stoker} puts coal on as soon as there is time.", fire.Entity!.Cell);
             }
         }
     }
 
+    private const string WithTheOil = "away with the oil can", OnAnErrand = "on another errand";
+    /// <summary>What the only stoker is doing instead of stoking; "" if nothing, or if there are two of them.</summary>
+    private string StokerIsAway => _workers.Count != 1 || _errands.Count == 0 ? "" : _errands.Any(e => e.Fault == Bearing) ? WithTheOil : OnAnErrand;
+    /// <summary>The same for each fire, as it was when it was last seen burning: what they were sent for later has nothing to do with it.</summary>
+    private readonly Dictionary<int, string> _whereTo = new();
     /// <summary>When each fire was last seen burning, only to tell when one goes out.</summary>
     private readonly Dictionary<int, long> _burnt = new();
     /// <summary>With a stoker, a fire that is out for a moment between two buckets is not spoken of.</summary>

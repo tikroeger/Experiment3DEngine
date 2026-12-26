@@ -111,6 +111,16 @@
       "pays": 3,
       "why": "no cloth, no Paris: the looms have to keep up with the finishers. Four and a half times as much from 14:30 to 16:30, for three times the pay?",
       "wins": true
+    },
+    {
+      "day": 3,
+      "customer": "weaving",
+      "asks": "11:40",
+      "from": "14:30",
+      "to": "16:30",
+      "extra": 12,
+      "pays": 2.5,
+      "why": "the circus is in town, and its tent is not. Three times as much from 14:30 to 16:30, for 2.5 times the pay?"
     }
   ],
   "order": {

@@ -591,13 +591,8 @@ public sealed partial class SteamHud : Control
                     _shopRows.AddChild(group);
                 }
                 var row = Entry(places ? Cap(set.Title[(kind.Length + 2)..]) : set.Title, () => (PriceOf(set), ToneOf(set)), set == chosen, () => SetChosen?.Invoke(set));
-                if (places) _placeRows.AddChild(row);
-                else
-                {
-                    row.TooltipText = "A click marks its place. You pay when you build there.";
-                    _shopRows.AddChild(row);
-                }
-                _shopWords.Add((row, set.Title, () => set == chosen ? Ui.Tint(C.Accent, "Its place glows: click it there.") : _game.AboutOf(set), set == chosen, set));
+                (places ? _placeRows : _shopRows).AddChild(row);
+                _shopWords.Add((row, set.Title, () => set == chosen ? Ui.Tint(C.Accent, "Its place glows: click it there.") : _game.AboutOf(set) + (places ? "" : " A click only marks its place: you pay when you build there."), set == chosen, set));
             }
         if (hand)
         {
