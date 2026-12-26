@@ -1338,4 +1338,26 @@ public class SteamMillTests
         }
         Assert.True(game.Praised, $"not done on day {game.Day}, {game.Purse.Crowns} crowns, {string.Join("/", game.Customers.Select(c => c.GotToday * 100 / Math.Max(1, c.WantedToday)))}: {string.Join("; ", bot.Did.TakeLast(12))}");
     }
+
+    /// <summary>The shaft turns as fast after loading as before, already before the first step: the first card reckons with it.</summary>
+    [Theory]
+    [InlineData("steam-yard")] [InlineData(Mill)]
+    public void ALoadedGameKnowsItsShaftAtOnce(string level)
+    {
+        var game = new SteamGame(level);
+        var hand = new AdviceBot();
+        while (game.Clock.TimeOfDay < 8 * 3600)
+        {
+            hand.Act(game);
+            game.Step();
+        }
+        Assert.True(game.ShaftTurns > 0);
+        using var memory = new MemoryStream();
+        game.Save(memory);
+        memory.Position = 0;
+        var again = new SteamGame(level);
+        again.Load(memory);
+        Assert.Equal(game.ShaftTurns, again.ShaftTurns);
+        Assert.Equal(game.Advise().Title, again.Advise().Title);
+    }
 }
