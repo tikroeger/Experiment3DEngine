@@ -283,6 +283,33 @@ public class SteamDayTests(ITestOutputHelper output)
         if (!hears) Assert.Contains(game.Page.Notes, n => n.Contains("the water ran short") && n.Contains("let the old engine rest until then"));
     }
 
+    /// <summary>What somebody asks for is said on one card in few words, with both answers under it, and the answer holds. Whoever plays by the card alone is not answered for.</summary>
+    [Theory]
+    [InlineData("steam-yard", 5)] [InlineData("steam-mill", 6)]
+    public void AnOfferCarriesItsAnswers(string level, int days)
+    {
+        var game = new SteamGame(level);
+        var card = new AdviceBot();
+        int said = 0;
+        while (game.Day < days || game.Phase == SteamPhase.Day)
+        {
+            Assert.True(game.Day <= days && game.Phase != SteamPhase.Lost);
+            if (game.Asked is { } wish && game.Advise() is var asks && asks.Title.StartsWith("Yes or no: ", StringComparison.Ordinal))
+            {
+                Assert.Null(asks.Do);
+                Assert.Equal(["Yes", "No"], asks.Or!.Select(o => o.Label));
+                Assert.True(asks.How.Length < 400, asks.How);
+                Assert.Contains($"{wish.Def.From} to {wish.Def.To}", asks.How);
+                bool yes = said++ % 3 != 1 || wish.Def.Wins;
+                Assert.True(asks.Or![yes ? 0 : 1].Do().IsNone);
+                Assert.Equal(yes ? RushState.Agreed : RushState.Refused, wish.State);
+            }
+            card.Act(game);
+            game.Step();
+        }
+        Assert.True(said > 3);
+    }
+
     /// <summary>A thing that was chosen in the shop waits as long as a promise is in danger.</summary>
     [Fact]
     public void APromiseInDangerComesBeforeWhatIsToBeBuilt()
