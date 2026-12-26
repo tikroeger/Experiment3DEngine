@@ -281,7 +281,7 @@ public partial class SteamMain
             if (now.Urgent || unread)
             {
                 // Sixteen steps for one: what is urgent would be over before one has read it.
-                _hud.Say(now.Urgent ? $"Not now: {now.Title.ToLowerInvariant()}. See to that first." : $"New card: {now.Title.ToLowerInvariant()}.");
+                _hud.SayPace(now.Urgent ? $"Not now: {now.Title.ToLowerInvariant()}. See to that first." : $"New card: \"{now.Title}\"");
                 if (other) _card.Done();
                 _words = 0;
                 return;
