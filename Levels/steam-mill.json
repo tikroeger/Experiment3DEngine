@@ -189,7 +189,7 @@
       "breaks": 200,
       "on": "spinning",
       "stuff": "yarn",
-      "stock": 60
+      "stock": 75
     },
     {
       "name": "finishing",

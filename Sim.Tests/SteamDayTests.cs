@@ -260,6 +260,29 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.Equal("", game.Tidings());
     }
 
+    /// <summary>On the king's day the card says in time that the glass is too low for him, also to somebody who has opened the old engine's throttle on purpose; and whoever does not hear reads the true reason in the evening.</summary>
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void TheGlassHasToBeFullForTheKing(bool hears)
+    {
+        var game = new SteamGame();
+        var card = new AdviceBot();
+        bool told = false;
+        while (game.Day < 5 || game.Phase == SteamPhase.Day)
+        {
+            Assert.True(game.Day <= 5 && game.Phase != SteamPhase.Lost);
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            var advice = game.Phase == SteamPhase.Day ? game.Advise() : null;
+            bool warns = advice?.How.StartsWith("The great order begins at 15:00", StringComparison.Ordinal) == true;
+            told |= warns;
+            if (advice?.Title != "Let the old engine rest" || hears && warns) card.Act(game);
+            game.Step();
+        }
+        Assert.True(told);
+        Assert.Equal(hears, game.Done);
+        if (!hears) Assert.Contains(game.Page.Notes, n => n.Contains("the water ran short") && n.Contains("let the old engine rest until then"));
+    }
+
     /// <summary>A thing that was chosen in the shop waits as long as a promise is in danger.</summary>
     [Fact]
     public void APromiseInDangerComesBeforeWhatIsToBeBuilt()

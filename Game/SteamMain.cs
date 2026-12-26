@@ -192,6 +192,11 @@ public partial class SteamMain : Node3D
         _hud = SteamHud.Create(game);
         (_hud.Actions, _hud.Paces) = (Actions(), Paces());
         _hud.DoAsked += () => DoNext("button");
+        _hud.ChoiceAsked += place =>
+        {
+            if (Time.GetTicksMsec() - _advisedAt < 500 || _advice.Or is not { } or || place >= or.Count) return; // the card has only just changed
+            Act($"{_advice.Title} {or[place].Label}", or[place].Do, "button");
+        };
         _hud.RushAnswered += (c, yes) => Act(yes ? "Promise" : "Decline", () => _game.Answer(c, yes));
         _hud.ShowAsked += ShowNext;
         _hud.SignAsked += Sign;
@@ -280,6 +285,7 @@ public partial class SteamMain : Node3D
             if (_marks.Shown != set) Choose(set);
             else if (_advice.Where is { } at) { GoTo(at); _hud.Say("Click the outline that glows to build it"); }
         }
+        else if (_advice.Or != null) _hud.Say("Who does without is yours to say: press one of them on the card");
         else if (_advice.Do is { } act) Act(_advice.Title, act, by);
         else if (_game.Asked != null) _hud.Say("Yes or no is yours to say, on their card");
         else _hud.Say("There is nothing to do just now but to wait, or to choose for yourself");
@@ -555,9 +561,9 @@ public partial class SteamMain : Node3D
         var size = _game.World.EntityDefs[c.Def.Type].Size;
         var at = new Vector3(c.Def.Cell.X + size.X / 2f, c.Def.Cell.Y + 1.7f, c.Def.Cell.Z + size.Z / 2f);
         if (!c.Signed) return _game.IsOffered(c) ? new(at, $"{c.Def.Title}: wants to sign", Ui.Colours.Accent, 2) : new(at, c.Def.Title, Ui.Colours.Dim with { A = 0.8f }, 0);
-        string how = _game.Clock.Paused ? ": waits" : c.Service switch { Service.Well => "", Service.Short or Service.Badly => $": {c.Share / 10} %", Service.Away => ": gone for today", Service.CutOff => ": cut off", Service.Ties => $": ties threads until {_game.TiedAt(c)}", _ => "" };
+        string how = _game.Clock.Paused ? ": waits" : c.Service switch { Service.Well => "", Service.Short or Service.Badly => $": {c.Share / 10} %", Service.Away => ": gone for today", Service.CutOff => ": cut off", Service.Bare => $": no more {c.Def.Stuff}", Service.Ties => $": ties threads until {_game.TiedAt(c)}", _ => "" };
         // In the whole house the enamel signs say whose outlet it is, with the mark of the card: a name would lie over them. There only what is wrong is written, under the sign.
         if (IsHouse && _camera.Size > 22) return new(at + Vector3.Down * 0.9f, how.TrimStart(':', ' '), SteamHud.ColourOf(c.Service), 2);
-        return new(at, c.Def.Title + how, SteamHud.ColourOf(c.Service), c.Service is Service.Short or Service.Badly or Service.Away or Service.Ties ? 2 : 1);
+        return new(at, c.Def.Title + how, SteamHud.ColourOf(c.Service), c.Service is Service.Short or Service.Badly or Service.Away or Service.Ties or Service.Bare ? 2 : 1);
     }
 }

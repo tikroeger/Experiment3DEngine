@@ -248,8 +248,9 @@ public sealed partial class SteamGame
         if (rush != null)
         {
             (rush.Wanted, rush.Got) = (rush.Wanted + wanted, rush.Got + got);
-            rush.Dry |= Glasses.Any(g => g < Dry);
-            if (rush.Dry && got * 1000 < wanted * 900) rush.Parched++;
+            rush.Dry |= Glasses.Any(g => g < 250); // from there on the pump cannot keep up, and a fire is kept low for it
+            if (rush.Dry && Pressure < GoodNeedle && got * 1000 < wanted * 900) rush.Parched++;
+            if (c.Bare) rush.Bare++;
             if (got * 1000 < wanted * 900) (rush.Short, rush.Off, rush.Weak, rush.Dragged, rush.Slowest) = (rush.Short + 1, rush.Off + (c.CutOff ? 1 : 0), rush.Weak + (Pressure < GoodNeedle ? 1 : 0), rush.Dragged + (Ails().Any(a => a.Fault.Name == Bearing && a.Fault.Stage >= FaultStage.Seen) ? 1 : 0), Math.Min(rush.Slowest, ShaftTurns));
         }
         // The day is judged by what they want every day; what a rush asks beyond that is judged by itself.

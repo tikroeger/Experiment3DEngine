@@ -1,4 +1,5 @@
 using Sim;
+using Sim.Scenarios;
 
 namespace Steam;
 
@@ -44,25 +45,71 @@ public sealed partial class SteamGame
         return least;
     }
 
-    /// <summary>What cutting them off does to the floors after them, for the card: "" if nobody lives on them.</summary>
+    /// <summary>What cutting them off does to the floor after them, for the card: "" if nobody lives on them.</summary>
     private string StarvesWhom(Customer c) => _customers.FirstOrDefault(o => o.Signed && o.Open && !o.Away && !o.CutOff && LivesOn(o) == c) is { } next
-        ? $"; the {next.Def.Title.ToLowerInvariant()} then has {next.Def.Stuff} until {ScenarioTime(Clock.TimeOfDay + next.Left * ClockRate)}" : "";
+        ? $" {Short(next)} runs out of {next.Def.Stuff} at {ScenarioTime(Clock.TimeOfDay + next.Left * ClockRate)}." : "";
 
-    private static string ScenarioTime(long second) => Sim.Scenarios.ScenarioClock.FormatTime(second / 300 * 300);
+    /// <summary>"Carding" for the carding floor: on a button, and where there are few words.</summary>
+    private static string Short(Customer c) => c.Def.Title.Replace(" floor", "");
 
     /// <summary>Somebody with a promise is about to stand because a floor before them is cut off: that one has to come back for a while.</summary>
     private Advice? StockRunsOut()
     {
-        foreach (var off in _customers.Where(c => c.CutOff && c.Open && !c.Away))
+        foreach (var who in _customers.Where(c => c.Signed && c.Open && !c.Away && !c.CutOff && WishOf(c) is { State: RushState.On or RushState.Agreed }))
         {
-            int left = StarvesIn(off);
-            if (left > 15) continue;
-            var who = _customers.Where(c => c.Signed && c.Open && !c.Away && WishOf(c) is { State: RushState.On or RushState.Agreed } && (LivesOn(c) == off || LivesOn(c) is { } mid && LivesOn(mid) == off)).MinBy(c => c.Left)!;
-            if ((WishOf(who)!.Def.EndsAt - Clock.TimeOfDay) / ClockRate <= left) continue; // it lasts to the end
-            string name = off.Def.Title.ToLowerInvariant();
-            return new($"{who.Def.Title}: no more {who.Def.Stuff}", $"{(left == 0 ? "They stand" : $"At {ScenarioTime(Clock.TimeOfDay + left * ClockRate + 299)} they stand")}, for the {name} is cut off, and you have promised them more until {WishOf(who)!.Def.To}. Let the {name} on; then somebody else can do without.",
-                off.Def.Cell, () => { CutOff(off, false); return Reason.None; }, Act: "Let them on", Holds: () => off.CutOff);
+            // The floor before them has to run, and the one before that as well if nothing lies there any more.
+            var back = new List<Customer>();
+            int left = who.Left;
+            for (var from = LivesOn(who); from != null; from = LivesOn(from))
+            {
+                if (from.CutOff) back.Add(from);
+                if (from.Left > Steam.Customer.Begins * 2) break;
+                if (back.Count == 0) left += from.Left;
+            }
+            if (back.Count == 0 || left > 10 || (WishOf(who)!.Def.EndsAt - Clock.TimeOfDay) / ClockRate <= left) continue; // it lasts for a while, or to the end
+            string names = Words(back.Select(c => "the " + c.Def.Title.ToLowerInvariant())).Replace(" or ", " and ");
+            // Is there still too little for all of them, then somebody else goes for them who is not needed so soon.
+            bool all = _customers.Where(c => c.Open && !c.Away && (!c.Idles || back.Contains(c))).Sum(WantsNow) <= Makes;
+            var other = all ? null : _customers.Where(c => c != who && !back.Contains(c) && c.Signed && c.Open && !c.Away && !c.Idles && WishOf(c) == null)
+                .Where(c => (back.FirstOrDefault(b => LivesOn(b) == c) is { } next ? next.Left + who.Left : StarvesIn(c)) > 20).MinBy(WantsNow);
+            return new($"{who.Def.Title}: no more {who.Def.Stuff}", $"{(left == 0 ? "They stand" : $"At {ScenarioTime(Clock.TimeOfDay + left * ClockRate + 299)} they stand")}, and you have promised them more until {WishOf(who)!.Def.To}. Let {names} on again{(other != null ? $", and {Short(other).ToLowerInvariant()} does without instead" : "")}.",
+                back[0].Def.Cell, () => { foreach (var c in back) CutOff(c, false); if (other != null) CutOff(other, true); return Reason.None; }, Urgent: true, Act: other != null ? "Change them" : "Let them on", Holds: () => back.Any(c => c.CutOff));
         }
         return null;
     }
+
+    /// <summary>
+    /// When the shaft sags, and when a floor with a promise has nothing left to work on, if it goes on like this or if this one is cut off as well: boilers and wheels give what the works do not make, and a floor that has nothing left to
+    /// work on takes nothing any more. Reckoned as in <see cref="Lasts"/>, second by second to the end of the promise.
+    /// </summary>
+    private (long Sags, long Starves) LastsUntil(Customer? cut, long ends)
+    {
+        long starves = ends;
+        long held = (long)Held * Math.Clamp(Pressure - 100, 0, 150) / 150, full = held;
+        var left = _customers.ToDictionary(c => c, c => c.Left);
+        var bare = _customers.Where(c => c.Bare).ToHashSet();
+        for (long at = Clock.TimeOfDay; at < ends; at += ClockRate)
+        {
+            int units = 0;
+            foreach (var c in _customers)
+            {
+                if (!c.Signed || c.Away || !c.Def.OpenAt(at)) continue;
+                bool off = c.CutOff || c == cut || bare.Contains(c);
+                if (LivesOn(c) is { Away: false } from && from.Def.OpenAt(at))
+                {
+                    left[c] = from.CutOff || from == cut || bare.Contains(from) ? Math.Max(0, left[c] - (off ? 0 : 1)) : Math.Min(c.Def.StockSeconds, left[c] + 2);
+                    if (left[c] == 0) bare.Add(c);
+                    else if (left[c] >= Steam.Customer.Begins) bare.Remove(c);
+                }
+                var wish = _wishes.FirstOrDefault(w => w.State is RushState.On or RushState.Agreed && w.Def.Customer == c.Name && w.Def.BeginsAt <= at && at < w.Def.EndsAt);
+                if (wish != null && bare.Contains(c)) starves = Math.Min(starves, at);
+                if (!off || wish != null && !c.CutOff && c != cut) units += c.Def.Wants + (wish?.Def.Extra ?? 0);
+            }
+            held = Math.Min(full, held - (units * 10 - CouldMake * 9) * ClockRate / 60);
+            if (held < 0) return (at, starves);
+        }
+        return (ends, starves);
+    }
+
+    private static string ScenarioTime(long second) => ScenarioClock.FormatTime(second / 300 * 300);
 }
