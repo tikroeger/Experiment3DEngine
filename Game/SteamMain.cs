@@ -523,6 +523,10 @@ public partial class SteamMain : Node3D
         // The painted sign at their outlet has the colour of their card.
         for (int i = 0; i < _game.Customers.Count; i++)
             if (_game.Find(_game.Customers[i].Name) is { } outlet && _steam.SignsOf(outlet) is { } signs) signs["mark"] = i + 1;
+        // A tall engine that is being warmed lets its water out, less and less of it, until the card says that it is warm.
+        foreach (var tall in _game.Of(LargeMachines.Upright))
+            if (tall.Entity is { } its && _steam.SignsOf(its) is { } shown)
+                shown["drains"] = !tall.Broken && tall.Node is { Opening: > 0 } node && _sim.Networks.Reading(node, 0) > 0 ? SteamGame.ColdFor(its) / (float)SteamGame.WarmsFor : 0;
         (_machines.Between, _steam.Between, _belts.Between) = (between, between, between);
         foreach (var agent in _sim.Agents)
             if (_people.All(v => v.Agent != agent)) AddPerson(agent);
