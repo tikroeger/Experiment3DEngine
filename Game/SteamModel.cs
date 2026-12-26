@@ -101,7 +101,7 @@ public sealed partial class SteamModel : Node3D
     }
 
     /// <summary>A place where smoke comes out while there is a fire: "smoke" is how black it is, from a thin haze to soot.</summary>
-    /// <param name="low">A short stack, seen from above: its smoke stays low, and in a steady fire it is light grey and plain to see, for behind it is dark ground and no sky.</param>
+    /// <param name="low">A short stack, seen from above: its smoke stays low, and in a steady fire it is a brownish grey, lighter than the dark ground behind it and darker than any steam.</param>
     public SteamModel Smokes(Vector3 at, float radius, bool low = false)
     {
         _stacks.Add((at, radius, low));
@@ -155,7 +155,7 @@ public sealed partial class SteamModel : Node3D
         float soot = Mathf.Clamp(signs["smoke"], 0, 1);
         var tone = SmokeTone(soot);
         foreach (var (at, radius, low) in _stacks)
-            if (low) puffs.Add(GlobalTransform * at, new Color(0.60f, 0.57f, 0.54f, 0.62f).Lerp(new(0.05f, 0.045f, 0.045f, 0.92f), Mathf.SmoothStep(0.45f, 0.75f, soot)), radius * (2.2f + 1.6f * soot), 1.5f, 3.4f);
+            if (low) puffs.Add(GlobalTransform * at, new Color(0.37f, 0.325f, 0.285f, 0.60f).Lerp(new(0.05f, 0.045f, 0.045f, 0.92f), Mathf.SmoothStep(0.45f, 0.75f, soot)), radius * (2.2f + 1.6f * soot), 1.5f, 3.4f);
             else puffs.Add(GlobalTransform * at, tone, radius * (1.9f + 2.6f * soot), 2.6f + 1.4f * signs.Fire, 2.6f + 1.8f * soot);
     }
 
