@@ -275,6 +275,13 @@ public partial class SteamMain
 
     private void Go(int speed)
     {
+        // Sixteen steps for one: what is urgent would be over before one has read it.
+        if (speed == UntilNeeded && _game.Advise() is { Urgent: true } first)
+        {
+            _hud.Say($"Not now: {first.Title.ToLowerInvariant()}. See to that first.");
+            _words = 0;
+            return;
+        }
         (_speed, _paused) = (speed, false);
         if (speed == UntilNeeded) _passed[_advice.Title] = (_game.Day, _sim.Tick);
         _journal.Write(_game, "speed", $"{speed}");
@@ -300,7 +307,7 @@ public partial class SteamMain
         new("1x", "1", "play", "As time goes: an hour in half a minute.", () => Go(1)) { On = () => !_paused && _speed == 1 },
         new("2x", "2", "chevrons-right", "Twice as fast, until something new happens.", () => Go(2)) { On = () => !_paused && _speed == 2 },
         new("4x", "3", "fast-forward", "Four times as fast, until something new happens.", () => Go(4)) { On = () => !_paused && _speed == 4 },
-        new("Next", "4", "fast-forward", "On to whatever needs you next: a card with something to do, a question, or the evening.", () => Go(UntilNeeded)) { On = () => !_paused && _speed == UntilNeeded },
+        new("Next", "4", "fast-forward", "On to whatever needs you next: a card with something to do, a question, or the evening. Not while something urgent waits.", () => Go(UntilNeeded)) { On = () => !_paused && _speed == UntilNeeded },
     };
 
     private GameAction[] Actions() => new GameAction[]

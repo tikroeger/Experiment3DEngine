@@ -254,7 +254,7 @@ public partial class SteamMain
         await Press(Key.Key4);
         Check(_speed == UntilNeeded, "4 does not run on to what is next");
         await Until("a card that stops it, or the evening", () => _speed == 1 || _pageShown, 60);
-        Check(_pageShown || _advice.Do != null || _advice.Or != null || _advice.Urgent || !IsPassed(_game.Advise()), $"it stopped for nothing: {_advice.Title}");
+        Check(_pageShown || _advice.Wants || !IsPassed(_game.Advise()), $"it stopped for nothing: {_advice.Title}");
         await Press(Key.Key3);
         await Until("the evening", () => { KeepFire(); return _pageShown; }, 500);
         await Picture("09-page");

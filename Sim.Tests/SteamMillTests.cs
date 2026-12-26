@@ -1221,6 +1221,7 @@ public class SteamMillTests
         var wish = game.Asked!;
         Assert.NotNull(wish);
         Assert.Contains($"still asks: a yes makes it {game.PeakWith(wish)} units from {wish.Def.From} on.", game.Advise().How);
+        Assert.True(game.Advise().Wants); // it has no button, but the pace that runs through quiet hours must stop at it
         game.Answer(game.Customer(wish.Def.Customer), false);
         Assert.DoesNotContain("still asks", game.Advise().How);
     }

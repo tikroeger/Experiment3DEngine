@@ -10,7 +10,11 @@ namespace Steam;
 /// <param name="Holds">Whether it still makes sense, for one that somebody may have followed in another way; null for always.</param>
 /// <param name="Or">There is more than one way, and it is the player who chooses. <paramref name="Do"/> is the first of them, for whoever plays by the card alone.</param>
 /// <param name="Buys">It would spend money on this: a player is only shown the places, and pays piece by piece.</param>
-public sealed record Advice(string Title, string How, Int3? Where = null, Func<Reason>? Do = null, bool Urgent = false, string? Act = null, SetDef? Buys = null, Func<bool>? Holds = null, IReadOnlyList<Choice>? Or = null);
+public sealed record Advice(string Title, string How, Int3? Where = null, Func<Reason>? Do = null, bool Urgent = false, string? Act = null, SetDef? Buys = null, Func<bool>? Holds = null, IReadOnlyList<Choice>? Or = null, bool Choose = false)
+{
+    /// <summary>Does it want something of the player? Only a card that does stops the pace that runs on through quiet hours.</summary>
+    public bool Wants => Do != null || Or != null || Urgent || Choose;
+}
 
 /// <summary>One of several answers to a card that only the player can give.</summary>
 public sealed record Choice(string Label, Func<Reason> Do);
@@ -326,7 +330,7 @@ public sealed partial class SteamGame
         return new("The shaft slows down", $"{ShaftTurns} turns, and under {first.Breaks} threads strain. All together want {wants} units, and at {Pressure / 100.0:0.0} bar the works make about {MakesNow}{(wants <= MakesNow ? ": nothing is left for the shaft" : "")}. "
             + (shuts > 0 && shuts - Clock.TimeOfDay < 3600 ? $"At {ScenarioTime(shuts)} somebody shuts: it may hold until then. If not, click on somebody's row and cut them off." : "Click on somebody's row and cut them off for a while.")
             // An open question beside it must not look like something else: a yes comes on top of this.
-            + (Asked is { } asks && PeakWith(asks) > MakesNow ? $" The {Customer(asks.Def.Customer).Def.Title.ToLowerInvariant()} still asks: a yes makes it {PeakWith(asks)} units from {asks.Def.From} on." : ""), first.Def.Cell, Holds: Sags);
+            + (Asked is { } asks && PeakWith(asks) > MakesNow ? $" The {Customer(asks.Def.Customer).Def.Title.ToLowerInvariant()} still asks: a yes makes it {PeakWith(asks)} units from {asks.Def.From} on." : ""), first.Def.Cell, Holds: Sags, Choose: true);
 
         bool Sags() => ShaftTurns >= first.Breaks && ShaftTurns < first.Breaks + 35 && _customers.Where(c => c.Signed && c.Open && !c.Away && !c.Idles).Sum(WantsNow) * 20 >= MakesNow * 19;
     }

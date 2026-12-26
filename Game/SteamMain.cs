@@ -460,9 +460,8 @@ public partial class SteamMain : Node3D
         return "That save is damaged or from another version.";
     }
 
-    /// <summary>Whoever runs on past a card has seen it: a question or something to buy is not held out again that day, any other care for an hour (1800 steps). What is urgent stops every time it comes anew.</summary>
-    private bool IsPassed(Advice next) => next.Title == _advice.Title
-        || !next.Urgent && _passed.TryGetValue(next.Title, out var at) && at.Day == _game.Day && (next.Or != null || next.Buys != null || _sim.Tick - at.Tick < 1800);
+    /// <summary>Whoever runs on past a card has seen it: a question or something to buy is not held out again that day, any other care for an hour (1800 steps). What is urgent always stops.</summary>
+    private bool IsPassed(Advice next) => !next.Urgent && (next.Title == _advice.Title || _passed.TryGetValue(next.Title, out var at) && at.Day == _game.Day && (next.Or != null || next.Buys != null || _sim.Tick - at.Tick < 1800));
 
     // ---- per frame ----
 
@@ -475,7 +474,7 @@ public partial class SteamMain : Node3D
             _game.Step();
         }
         // Looked at here and not with the words of the screen: between two of those, minutes would go by.
-        if (_speed == UntilNeeded && _game.Advise(_marks.Shown) is var next && (next.Do != null || next.Or != null || next.Urgent) && !IsPassed(next))
+        if (_speed == UntilNeeded && _game.Advise(_marks.Shown) is { Wants: true } next && !IsPassed(next))
         {
             SlowDown(next.Title);
             _card.Done();
