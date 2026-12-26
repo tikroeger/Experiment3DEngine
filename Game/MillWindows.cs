@@ -42,7 +42,10 @@ public sealed partial class MillWindows : Node3D
         return glass;
     }
 
-    private float Goal(int row) => Served?.Invoke(row) is not { } share ? 1 : share >= Enough ? 1 : share;
+    /// <summary>For so many seconds every window is lit, whoever works behind it.</summary>
+    public float Feast { get; set; }
+
+    private float Goal(int row) => Feast > 0 ? 1 : Served?.Invoke(row) is not { } share ? 1 : share >= Enough ? 1 : share;
 
     public override void _Process(double delta)
     {
@@ -52,6 +55,7 @@ public sealed partial class MillWindows : Node3D
             _day = day;
             foreach (var (glass, _, _, _) in _rows) glass.SetShaderParameter("day", day);
         }
+        Feast = Mathf.Max(0, Feast - (float)delta);
         // A shaft that stands strains nobody: then the windows are dark anyway.
         float turns = Shaft?.Turns() ?? float.MaxValue, goal = Shaft == null || turns < 20 ? 0 : Mathf.Clamp(1 - (turns - Shaft.Breaks) / Margin, 0, 1);
         float strain = Mathf.MoveToward(_strain, goal, 0.8f * (float)delta);

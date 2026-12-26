@@ -200,7 +200,7 @@ public static partial class SteamProps
             }
             foreach (float y in new[] { 3.4f, 5.2f, 7.0f }) b.Add(ModelKit.Box(Iron, new(2.72f, 0.07f, 0.05f), 0.01f), new(0, y, drumZ + 0.31f));
         }));
-        Hearth(model, new(0, 1.16f, front - 0.01f), 0.50f);
+        Hearth(model, new(0, 1.16f, front - 0.01f), 0.50f, 6, 3);
         model.With(Needle(new(-0.98f, 1.42f, front + 0.055f), 0.19f), (n, s, t) => Point(n, s.Pressure + 0.004f * Mathf.Sin(t * 9)));
         model.With(Needle(new(0.18f, drumY + 0.02f, drumZ + radius + 0.125f), 0.14f), (n, s, t) => Point(n, s.Pressure + 0.004f * Mathf.Sin(t * 9)));
         model.With(Water(0.40f, new(-0.22f, drumY - 0.20f, drumZ + radius + 0.115f)), (n, s, t) => Level(n, s, t));

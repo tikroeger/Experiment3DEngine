@@ -14,7 +14,8 @@ public static partial class SteamProps
         {
             var light = (OmniLight3D)n;
             light.LightColor = HeatColour(Mathf.Max(s.Heat, 0.35f));
-            light.LightEnergy = strong * (1.2f + 1.8f * s.Door) * s.Fire * Flicker(t);
+            // Strong after dark. By day it would burn out dial and brick, which have the sun already.
+            light.LightEnergy = Mathf.Lerp(strong, Mathf.Min(strong, 1.2f), Daylight.Bright) * (1.2f + 1.8f * s.Door) * s.Fire * Flicker(t);
             light.Visible = s.Fire > 0.02f;
         });
 
@@ -162,7 +163,7 @@ public static partial class SteamProps
             for (int i = 0; i < 6; i++) b.Add(ModelKit.Disc(Iron, 0.022f, 0.03f, 0.008f, 8), new(-0.85f + 0.34f * i, -0.22f, 1.045f), AlongZ);
         }));
         // Wide, and with light on the ground before it: whether there is fire is what one looks for first.
-        Hearth(model, new(-0.12f, 0.63f, 0.95f), 0.47f, 6.5f, 5);
+        Hearth(model, new(-0.12f, 0.63f, 0.95f), 0.47f, 6.5f, 3.4f);
         // Each time the door is opened a little smoke comes out over it, for thirty years now.
         model.With(new MeshInstance3D { Name = "Blackened", Mesh = new QuadMesh { Size = new(1.72f, 0.84f) }, MaterialOverride = Smoked, Position = new(0, 0.55f, 0.9345f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }, (_, _, _) => { });
         WorkLamp(model, new(-0.92f, 0.97f, 0.88f), new(-0.55f, 2.25f, 1.10f), 1.0f, 2.0f, 4.6f); // over boiler and fire

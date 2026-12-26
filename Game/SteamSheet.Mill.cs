@@ -73,7 +73,9 @@ public sealed partial class SteamSheet
         Put(SteamProps.MillBoiler(1), 8.6f, 1, 13.6f);
         Put(SteamProps.UprightEngine(), 5.5f, 1, 11.5f);
         Put(SteamProps.SlideEngine(), 9, 5, 7.5f);
-        _stage.AddChild(SteamScenery.MillLife(() => hour, () => 1));
+        var life = SteamScenery.MillLife(() => hour, () => 1);
+        _stage.AddChild(life);
+        if (OS.GetCmdlineUserArgs().Contains("--feast")) Feasts(life, SteamScenery.MillFeast(() => true, _puffs, () => new Vector3[] { new(9.0f, 4.0f, 13.0f) }), 5, 21);
         Put(CharacterModel.Create(SteamCrew.Ada), 9.2f, 1, 16.7f, 180);
         Put(CharacterModel.Create(SteamCrew.Emil), 16.5f, 5, 9.2f, 200);
     }

@@ -124,6 +124,7 @@ public sealed partial class SteamGame
                         c.CentsToday -= back;
                         Purse.Book(Entry.Sold, -back);
                     }
+                    if (well) RushDone?.Invoke(c, came);
                     Record(well ? $"{c.Def.Title}: well done! That rush brought {came / 100.0:0.0} crowns."
                         : $"{c.Def.Title}: you had promised. Only {wish.Got * 100 / Math.Max(1, wish.Wanted)} % of it came: {WhyShort(wish)}. So they pay the usual price{(back > 0 ? $" and want {back / 100.0:0.0} crowns back" : "")}.", c.Def.Cell, !well);
                 }

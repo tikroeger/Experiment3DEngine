@@ -109,6 +109,8 @@ public sealed partial class SteamGame
     public event Action<SteamNews>? News;
     /// <summary>A customer has just paid so many cents.</summary>
     public event Action<Customer, long>? Paid;
+    /// <summary>A rush went well: for whom, and how many hundredths of a crown it brought.</summary>
+    public event Action<Customer, long>? RushDone;
 
     public Customer Of(CustomerDef def) => _customers.First(c => c.Def == def);
     public Customer Customer(string name) => _customers.FirstOrDefault(c => c.Name == name) ?? throw new KeyNotFoundException($"There is no customer '{name}'");
