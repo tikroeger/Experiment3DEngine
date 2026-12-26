@@ -277,7 +277,7 @@ public sealed partial class SteamSheet
     {
         life.GetParent().AddChild(feast);
         feast.Cheer();
-        SteamScenery.Gather(life, from > 4 ? 15.6f : 17.2f, from, to, Feast.Lasts);
+        SteamScenery.Gather(life, from > 4 ? 16.5f : 17.2f, from, to, Feast.Lasts);
         if (life.GetParent().FindChild("MillWindows", true, false) is MillWindows windows) windows.Feast = Feast.Lasts;
     }
 }
