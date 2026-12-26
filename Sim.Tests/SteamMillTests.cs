@@ -1092,6 +1092,34 @@ public class SteamMillTests
         Assert.True(seen > 0);
     }
 
+    /// <summary>A card that complains for hours while all floors have what they want teaches nobody anything, and hides what there is to do.</summary>
+    [Theory]
+    [InlineData("steam-yard")]
+    [InlineData("steam-mill")]
+    public void ALowNeedleThatIsEnoughIsNotComplainedAbout(string level)
+    {
+        var game = new SteamGame(level);
+        var bot = new AdviceBot(12);
+        var card = new AdviceCard();
+        int calm = 0, complains = 0;
+        for (int i = 0; i < 60 * 60 * 20 && game.Day < 5; i++)
+        {
+            bot.Act(game);
+            game.Step();
+            if (i % 60 != 0 || game.Phase != SteamPhase.Day) continue;
+            bool complaint = card.Now(game).Title == "The needle is low";
+            var open = game.Customers.Where(c => c.Signed && c.Open && !c.Away).ToList();
+            if (open.Count == 0 || game.Customers.Any(c => game.WishOf(c) is { State: RushState.Agreed or RushState.On }) || game.Pressure is < 120 or >= 170 || open.Any(c => c.Service != Service.Well)) complains = 0;
+            else
+            {
+                calm++;
+                complains = complaint ? complains + 1 : 0;
+            }
+            Assert.True(complains < 10, $"day {game.Day} {game.Clock.TimeText}: {game.Pressure / 100.0:0.0} bar"); // a card just shown may be read to its end
+        }
+        Assert.True(calm > 20, $"{calm}");
+    }
+
     /// <summary>The threads have begun to strain in this second, and not a while ago with another needle.</summary>
     private static bool JustStrains(SteamGame game) => game.ThreadsStrain && game.Customers.Where(c => c.Spins).Min(c => c.HoldsFor) >= 19;
 

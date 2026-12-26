@@ -224,7 +224,7 @@ public sealed partial class SteamGame
         // Before the needle and those who go short: an engine that drinks and does not help is often the reason why it is low.
         if (LetRest() is { } rest) return rest;
         if (GoShort is { Count: > 0 } less) return Short(less);
-        if (open && pressure < SinkingNeedle) return LowNeedle();
+        if (open && pressure < SinkingNeedle && !AllContent) return LowNeedle();
         if (Find("main_2") is { } shut && OpeningAsked(shut) == 0 && !UpperIsReady && Pressure >= 120)
             return new("The upper boiler gets up steam", $"It has {UpperPressure / 100.0:0.0} bar so far. Leave its valve shut until it has about as much as the other: a cold boiler would swallow all the steam in the house.", shut.Cell);
         var shop = Shop.ToList();
@@ -257,7 +257,7 @@ public sealed partial class SteamGame
         }
         if (_customers.FirstOrDefault(IsOffered) is { } eager)
             return new($"{eager.Def.Title}: too much for now", $"They would like {eager.Def.Wants} units of power. That makes {Peak(eager)} at the busiest hour, and the works make about {Makes}. {(NoPlace() is { Length: > 0 } full ? full : "Buy something first, or sign and see who goes short.")}", eager.Def.Cell);
-        if (open && pressure < GoodNeedle) return LowNeedle();
+        if (open && pressure < GoodNeedle && !AllContent) return LowNeedle();
         if (shop.FirstOrDefault(s => CostOf(s) <= Purse.Free) is { } hasty)
             return new("Keep it steady", $"There is money for {hasty.Said}, but {due / 100.0:0} crowns of it are owed tonight.");
         if (shop.Count > 0) return new("Keep it steady", $"Next thing to save for: {shop[0].Title.ToLowerInvariant()}, {CostOf(shop[0])} crowns.");
@@ -423,10 +423,13 @@ public sealed partial class SteamGame
         return started ? null : new("The pipe warms", "The first steam is on its way to the engine. Its wheel is heavy: it takes a moment to turn.", main.Cell);
     }
 
+    /// <summary>Everybody who works has all they want, and no promise is near. A needle that is enough for that is not worth a word, however low; before a promise it has to be higher.</summary>
+    private bool AllContent => !RushIsNear && Pressure >= 120 && _customers.Where(c => c.Signed && c.Open && !c.Away).All(c => c.Service == Service.Well);
+
     /// <summary>Everything is open and still the needle is low. There is not always something to click: then at least why, and what not to do.</summary>
     private Advice LowNeedle()
     {
-        bool Low() => Pressure < GoodNeedle + 10 && _customers.Any(c => c.Open && !c.Away);
+        bool Low() => Pressure < GoodNeedle + 10 && !AllContent && _customers.Any(c => c.Open && !c.Away);
         const string title = "The needle is low";
         string bar = $"{Pressure / 100.0:0.0} bar, and the engines run best from two on. ";
         if (Of("firebox").FirstOrDefault(f => !f.Broken && !IsUnfed(f.Entity!) && CoalOn(f.Entity!) == 0) is { Entity: { } empty })
