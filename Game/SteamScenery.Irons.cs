@@ -31,7 +31,7 @@ public static partial class SteamScenery
         var b = new ModelBuilder();
         var blue = Stuff.Enamel(new(0.075f, 0.155f, 0.215f), 0.28f);
         const float high = 0.47f;
-        b.Rod(blue, new(0, high, 0), new(0, high, -far), 0.10f, 18);
+        b.Rod(blue, new(0, high, 0), new(0, high, -far), 0.085f, 18);
         b.Add(ModelKit.Disc(blue, 0.24f, 0.06f, 0.012f, 28), new(0, high, -far + 0.17f), new(90, 0, 0));
         b.Add(ModelKit.Disc(Brass, 0.135f, 0.05f, 0.01f, 24), new(0, high, -far + 0.22f), new(90, 0, 0));
         for (int i = 0; i < 6; i++) b.Add(ModelKit.Disc(Brass, 0.022f, 0.03f, 0.005f, 6), new Vector3(0, high, -far + 0.205f) + Vector3.Up.Rotated(Vector3.Back, i * Mathf.Tau / 6) * 0.19f, new(90, 0, 0));

@@ -164,7 +164,7 @@ public partial class SteamMain : Node3D
         _stage.AddChild(_pipes = PipeView.Create(_sim, view, puffs, SteamProps.Pipes));
         _stage.AddChild(_machines = MachineView.Create(_sim, _things, _pipes, puffs));
         _machines.FullAt["box"] = SteamGame.CoalAtDawn;
-        _stage.AddChild(IsHouse ? SteamScenery.MillHouse(2, 21, 1, 16, [new(1, 16), new(5, 10, (10, 11)), new(9, 5, (20, 21))], game.Customers.Select(c => c.Def.Cell.X + 0.5f).ToArray(),
+        _stage.AddChild(IsHouse ? SteamScenery.MillHouse(2, 21, 1, 16, SteamScenery.MillStoreys, game.Customers.Select(c => c.Def.Cell.X + 0.5f).ToArray(),
             outletHigh: 11, stairs: [new(3, 11, 1, 5, 11), new(13, 21, 5, 9, 6)], line: (5, 18, 11.5f, 2.5f),
             floors: game.Customers.Count, served: i => game.Customers[i] is { Signed: true, Open: true, Away: false } c ? c.Share / 1000f : 0,
             dial: new(game.Customers.Max(c => c.Breaks), () => game.ShaftTurns, () => game.ThreadsStrain),
@@ -520,7 +520,7 @@ public partial class SteamMain : Node3D
             foreach (var fire in _game.Of("firebox")) if (!fire.Broken) _machineTags.Add(new(UnderFire(fire.Entity!), "firebox", Ui.Colours.Text, 1));
             // From far off they would lie over each other: then only what the card speaks of and what the mouse is near has its name.
             // And in the small yard from the second day on: by then one knows what a boiler is, and nine names stood round two of them.
-            if (_camera.Size > 22 || !IsHouse && _game.Day > 1) _machineTags.RemoveAll(t => t.Text != "main valve" && !IsNear(t.At));
+            if (_camera.Size > 22 || !IsHouse && _game.Day > 1) _machineTags.RemoveAll(t => t.Text != "main valve" && t.Weight < 2 && !IsNear(t.At)); // what has burst or runs dry is told from any distance
             foreach (var errand in _game.Errands)
                 if (_sim.Entities.Get(errand.Thing) is { Alive: true } thing) _machineTags.Add(new(Middle(thing) + Vector3.Up * 0.7f, $"{TitleOf(thing)}: {(errand.Fault != "" ? "to be mended" : errand.Opening == 0 ? "to be shut" : $"to {errand.Opening / 10} %")}", Ui.Colours.Aim, 2));
             foreach (var agent in _sim.Agents)

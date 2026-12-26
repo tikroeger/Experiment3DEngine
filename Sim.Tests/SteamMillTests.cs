@@ -283,7 +283,7 @@ public class SteamMillTests
             if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
             if (game.Sim.Tick % 60 == 0 && game.ThreadsStrain && game.Advise() is { Title: "The threads strain", Act: not null } card)
             {
-                var on = game.Customers.Where(c => c.Signed && c.Open && !c.Away && !c.CutOff).ToList();
+                var on = game.Customers.Where(c => c.Signed && c.Open && !c.Away && !c.Idles).ToList(); // who stands anyway, for lack of wool, takes nothing: cutting them off saves nobody
                 bool Promised(Customer c) => game.WishOf(c)?.State == RushState.On;
                 if (on.Any(Promised) && !on.All(Promised))
                 {
@@ -470,7 +470,7 @@ public class SteamMillTests
         int lowest = game.Pressure, seconds = 0;
         for (; seconds < 240 && game.OpeningAsked(valve) == 0; seconds++)
         {
-            Assert.True(game.Advise().Title != "Open the main valve", "it is open");
+            Assert.False(game.Advise().Title is "Open the main valve" or "Main valve: all the way", "it is open");
             for (int i = 0; i < 60; i++) { card.Act(game); game.Step(); }
             lowest = Math.Min(lowest, game.Pressure);
         }
@@ -1072,22 +1072,24 @@ public class SteamMillTests
     [Fact]
     public void WhatIsBoughtWithTonightsMoneyIsCalledThat()
     {
-        var game = new SteamGame("steam-mill");
-        var bot = new AdviceBot();
         int seen = 0;
-        for (int i = 0; i < 60 * 60 * 12 && game.Day < 3; i++)
+        foreach (int every in new[] { 4, 8, 12, 16 })
         {
-            if (game.Phase == SteamPhase.Day && game.Advise() is { Title: "What to buy first?" } card)
-                foreach (var set in game.Shop.Where(game.BringsDebt))
-                {
-                    seen++;
-                    Assert.True(game.CostOf(set) <= game.Purse.Free && 100L * game.CostOf(set) > game.Purse.Cents - game.DueTonight);
-                    Assert.Contains("in debt", game.AboutOf(set));
-                    string what = set.Title.Split(": ")[0].ToLowerInvariant(); // "new engine"
-                    Assert.Contains(what, card.How);
-                }
-            bot.Act(game);
-            game.Step();
+            var game = new SteamGame("steam-mill");
+            var bot = new AdviceBot(every);
+            for (int i = 0; i < 60 * 60 * 12 && game.Day < 3; i++)
+            {
+                if (game.Phase == SteamPhase.Day && game.Advise() is { Title: "What to buy first?" } card)
+                    foreach (var set in game.Shop.Where(game.BringsDebt))
+                    {
+                        seen++;
+                        Assert.True(game.CostOf(set) <= game.Purse.Free && 100L * game.CostOf(set) > game.Purse.Cents - game.DueTonight);
+                        Assert.Contains("in debt", game.AboutOf(set));
+                        Assert.True(card.How.Contains("orange") || card.How.Contains(set.Title.Split(": ")[0].ToLowerInvariant()), card.How); // or another place for the same is named
+                    }
+                bot.Act(game);
+                game.Step();
+            }
         }
         Assert.True(seen > 0);
     }
@@ -1118,6 +1120,95 @@ public class SteamMillTests
             Assert.True(complains < 10, $"day {game.Day} {game.Clock.TimeText}: {game.Pressure / 100.0:0.0} bar"); // a card just shown may be read to its end
         }
         Assert.True(calm > 20, $"{calm}");
+    }
+
+    /// <summary>Whoever is sent up to the engine again and again lets the fire go out. That is what the page of the day has to say then, and not that it was the oil can.</summary>
+    [Fact]
+    public void AFireThatWentOutIsBlamedOnWhatItWas()
+    {
+        var game = new SteamGame("steam-mill");
+        var bot = new AdviceBot();
+        while (game.Workers.Count == 0 || game.Pressure < 180 || game.Customers.All(c => !c.Spins)) { bot.Act(game); game.Step(); }
+        var engine = game.Sim.Entities.All.First(e => e.Def.Name == SteamDefs.SmallEngine);
+        Assert.Single(game.Workers);
+        bool out_ = false;
+        for (int i = 0; i < 60 * 60 * 6 && !out_ && game.Phase == SteamPhase.Day; i++)
+        {
+            if (game.Errands.Count == 0) game.SetOpening(engine, game.OpeningAsked(engine) == 500 ? 600 : 500);
+            game.Step();
+            out_ = game.Page.Notes.Any(n => n.Contains("A fire has burnt down"));
+        }
+        Assert.True(out_);
+        Assert.Contains(game.Page.Notes, n => n.Contains("A fire has burnt down: Ada was on another errand"));
+        Assert.DoesNotContain("oil can", game.Question());
+        Assert.Contains("another errand", game.Question());
+    }
+
+    /// <summary>On day 2 the shaft loses a turn a second at the best of needles. Whoever reads the card hears of it well before the threads strain, whatever else there is to buy or to sign.</summary>
+    [Theory]
+    [InlineData(4)]
+    [InlineData(9)]
+    [InlineData(16)]
+    public void ThereIsAWordBeforeTheThreadsStrain(int every)
+    {
+        var game = new SteamGame("steam-mill");
+        var bot = new AdviceBot(every);
+        int warned = -1, strained = 0;
+        for (int i = 0; i < 60 * 60 * 12 && game.Day < 3; i++)
+        {
+            bot.Act(game);
+            game.Step();
+            if (i % 60 != 0 || game.Phase != SteamPhase.Day || game.Day != 2) continue;
+            if (warned >= 0) warned++;
+            if (game.Advise().Title == "The shaft slows down") warned = Math.Max(warned, 0);
+            if (!game.ThreadsStrain || strained > 0) continue;
+            strained = i;
+            Assert.True(warned >= 15, $"{game.Clock.TimeText}: {warned}");
+        }
+        Assert.True(strained > 0);
+    }
+
+    /// <summary>With an empty shop the card says when the dealer comes and with what, and it has to be true to the quarter of an hour, or it is worse than nothing.</summary>
+    [Fact]
+    public void TheDealerComesWhenTheCardSaid()
+    {
+        var game = new SteamGame("steam-mill");
+        var bot = new AdviceBot(8);
+        string said = "";
+        while (game.Day == 1 && !game.Shop.Any(s => s.Name == "boiler"))
+        {
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            bot.Act(game);
+            game.Step();
+            if (said == "" && game.Phase == SteamPhase.Day && game.Clock.TimeOfDay > 9 * 3600 && game.Advise().How is var how && how.StartsWith("From about ")) said = how;
+        }
+        Assert.Contains("a second boiler, a new engine and a coal store", said);
+        var at = said["From about ".Length..].Split(' ')[0].Split(':').Select(int.Parse).ToArray();
+        Assert.InRange(game.Clock.TimeOfDay - (at[0] * 3600 + at[1] * 60), -1200, 1200);
+    }
+
+    /// <summary>While somebody waits to be taken on, a glass or a needle that is only a little high does not push in: from 4 bar on, or nearly full, it does.</summary>
+    [Theory] [InlineData("steam-yard")] [InlineData(Mill)]
+    public void SmallCareDoesNotInterruptADecision(string level)
+    {
+        int waited = 0;
+        foreach (int every in new[] { 4, 9, 14, 20 })
+        {
+            var game = new SteamGame(level);
+            var bot = new AdviceBot(every);
+            for (int i = 0; i < 60 * 60 * 6 && game.Day == 1; i++)
+            {
+                if (game.CanHire && game.Pressure is >= 200 and <= 400)
+                {
+                    waited++;
+                    Assert.DoesNotContain(game.Advise().Title, new[] { "The needle is high" });
+                    if (game.Sim.Networks.FindGauge("glass")!.Value <= 900) Assert.NotEqual("Less water", game.Advise().Title);
+                }
+                bot.Act(game);
+                game.Step();
+            }
+        }
+        Assert.True(waited > 0);
     }
 
     /// <summary>The threads have begun to strain in this second, and not a while ago with another needle.</summary>
