@@ -75,6 +75,9 @@ public static partial class SteamProps
 
         public override void _Process(double delta)
         {
+            // Glasses are put up facing every way, and the disc is read from one: whichever way the glass stands, lamp and disc look to the front. Else one a quarter turn
+            // round would show its face while all is well, and hide it when the water is low.
+            if (!Mathf.IsZeroApprox(_slide.GlobalRotation.Y)) _slide.GlobalRotation = Vector3.Zero;
             float level = _column.Scale.Y / _high, goal = level < RedLine ? 0.45f + 0.55f * Mathf.Clamp((RedLine - level) / 0.15f, 0, 1) : 0;
             if (goal == 0 && _low == 0) return;
             _low = Mathf.MoveToward(_low, goal, (float)delta * 0.8f);
