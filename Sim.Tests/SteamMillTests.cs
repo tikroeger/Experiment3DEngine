@@ -283,7 +283,7 @@ public class SteamMillTests
             if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
             if (game.Sim.Tick % 60 == 0 && game.ThreadsStrain && game.Advise() is { Title: "The threads strain", Act: not null } card)
             {
-                var on = game.Customers.Where(c => c.Signed && c.Open && !c.Away && !c.CutOff).ToList();
+                var on = game.Customers.Where(c => c.Signed && c.Open && !c.Away && !c.Idles).ToList(); // who stands anyway, for lack of wool, takes nothing: cutting them off saves nobody
                 bool Promised(Customer c) => game.WishOf(c)?.State == RushState.On;
                 if (on.Any(Promised) && !on.All(Promised))
                 {
