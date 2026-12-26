@@ -131,9 +131,11 @@
       ]
     },
     "mill_floor": {
-      "about": "A floor of looms behind a wall, softer than any machine. 'runs' is how much of it is at work, 'pace' only tells one floor from another.",
+      "about": "A floor of looms behind a wall, softer than any machine. 'runs' is how much of it is at work, 'pace' only tells one floor from another. 'halts' and 'resumes' are for a floor that stands in the middle of its hours, because it is cut off, ties threads or has nothing to work on: it runs down and gets going by ear, and not as if somebody had turned it softer.",
       "layers": [
-        { "sound": "looms", "loud": -21, "level": { "runs": [[1, -30], [400, -8], [1000, 0]] }, "rate": { "pace": [[0, 0.94], [1000, 1.06]], "speed": [[500, 0.85], [1060, 1], [1400, 1.06]] } }
+        { "sound": "looms", "loud": -21, "level": { "runs": [[1, -30], [400, -8], [1000, 0]] }, "rate": { "pace": [[0, 0.94], [1000, 1.06]], "speed": [[500, 0.85], [1060, 1], [1400, 1.06]] } },
+        { "sound": "looms_stop", "rises": { "halts": 500 }, "loud": -15, "rate": { "pace": [[0, 0.94], [1000, 1.06]] } },
+        { "sound": "looms_start", "rises": { "resumes": 500 }, "loud": -16, "rate": { "pace": [[0, 0.94], [1000, 1.06]] } }
       ]
     },
     "mill_threads": {
