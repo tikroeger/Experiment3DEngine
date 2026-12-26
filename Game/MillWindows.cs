@@ -15,11 +15,15 @@ public sealed partial class MillWindows : Node3D
     public Func<int, int>? Broken { get; init; }
     private const float Dark = 4, Red = 1.1f;
 
-    /// <summary>The shaft that drives the floors. As it slows down towards the mark where threads break, the light in all the windows sags and breathes, before anything breaks.</summary>
+    /// <summary>The shaft that drives the floors. As it slows down towards the mark where threads break, the light sags, and a dark wave runs along the
+    /// windows again and again: a change, which the eye catches while it is busy elsewhere. While threads strain it runs deep and twice as fast; a slow shaft at which
+    /// nobody spins does them no harm.</summary>
     public ShaftReading? Shaft { get; init; }
     /// <summary>So many turns above the mark the light begins to sag.</summary>
     private const float Margin = 25;
-    private float _strain;
+    /// <summary>How often the wave passes a window in a second, at first and under the mark. Rows as wide as the mill must stay well under three.</summary>
+    private const float Slow = 0.45f, Fast = 0.9f;
+    private float _strain, _under, _wave;
 
     /// <summary>From this on a customer is content, and then the whole floor is lit.</summary>
     private const float Enough = 0.95f;
@@ -45,8 +49,17 @@ public sealed partial class MillWindows : Node3D
         // A shaft that stands strains nobody: then the windows are dark anyway.
         float turns = Shaft?.Turns() ?? float.MaxValue, goal = Shaft == null || turns < 20 ? 0 : Mathf.Clamp(1 - (turns - Shaft.Breaks) / Margin, 0, 1);
         float strain = Mathf.MoveToward(_strain, goal, 0.8f * (float)delta);
-        if (strain != _strain) foreach (var row in _rows) row.Glass.SetShaderParameter("strain", strain);
-        _strain = strain;
+        // When threads strain it comes at a blow: there are only seconds left.
+        float under = Mathf.MoveToward(_under, Shaft?.Danger?.Invoke() ?? goal >= 1 ? 1 : 0, 2.5f * (float)delta);
+        if (strain > 0) _wave = (_wave + Mathf.Lerp(Slow, Fast, under) * (float)delta) % 1;
+        if (strain > 0 || _strain > 0)
+            foreach (var (glass, _, _, _) in _rows)
+            {
+                glass.SetShaderParameter("strain", strain);
+                glass.SetShaderParameter("depth", strain * Mathf.Lerp(0.45f, 0.92f, under));
+                glass.SetShaderParameter("wave", _wave);
+            }
+        (_strain, _under) = (strain, under);
         for (int i = 0; i < _rows.Count; i++)
         {
             var (glass, share, broken, dark) = _rows[i];
@@ -65,6 +78,8 @@ public sealed partial class MillWindows : Node3D
         uniform float share = 1.0;
         uniform float alarm = 0.0;
         uniform float strain = 0.0;
+        uniform float depth = 0.0;
+        uniform float wave = 0.0;
         uniform float bay = 2.3;
         uniform float row = 0.0;
         uniform vec3 glass : source_color = vec3(0.055, 0.068, 0.078);
@@ -81,8 +96,9 @@ public sealed partial class MillWindows : Node3D
             on *= 1.0 - weak * (0.35 + 0.35 * sin(TIME * 13.0 + n * 5.0) * sin(TIME * 3.1 + n * 2.0));
             // Behind the glass belts and looms go to and fro.
             on *= 0.95 + 0.05 * sin(TIME * 7.0 + n * 2.4 + at.x * 3.0);
-            // Gas and belts sink together: darker and browner, up and down about once in two seconds, a little later from window to window.
-            float sag = strain * (0.54 + 0.20 * sin(TIME * 3.2 - n * 0.35));
+            // Gas and belts sink together: darker and browner, and a dark wave runs along the floor, eight windows from one to the next.
+            float crest = 0.5 + 0.5 * cos(6.28318 * (n / 8.0 - wave));
+            float sag = 1.0 - (1.0 - 0.30 * strain) * (1.0 - depth * crest * crest);
             vec3 lamp = mix(light, vec3(light.r, light.g * 0.62, light.b * 0.35), strain * 0.7);
             float red = alarm; // one flare that fades: rows as wide as the mill must never flash quickly, red least of all
             ALBEDO = mix(glass, lamp * 0.6 * (1.0 - sag), on);
