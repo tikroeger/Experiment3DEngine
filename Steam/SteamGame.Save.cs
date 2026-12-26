@@ -103,6 +103,7 @@ public sealed partial class SteamGame
             _burnt.Clear();
             _whereTo.Clear();
             _affords = default;
+            _sets = default;
             foreach (var (fire, last) in burnt) _burnt.Add(fire, last);
             (_spat, _turned) = ((known & 1) != 0, (known & 2) != 0);
             _listened.Clear();

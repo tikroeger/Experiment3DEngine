@@ -613,6 +613,31 @@ public class SteamDayTests(ITestOutputHelper output)
         Assert.InRange(other.Customers[0].Share, 990, 1000);
     }
 
+    /// <summary>The new engine of the yard has moved on the plan. Whoever has it at the old place keeps it there: the card goes on by the old drawing, and nobody is sold a second one.</summary>
+    [Fact]
+    public void AnEngineAtItsOldPlaceIsFinishedThere()
+    {
+        var game = new SteamGame();
+        var plan = game.Level.Sets.First(s => s.Name == "engine");
+        var was = plan.Was!;
+        var bot = new AdviceBot(4);
+        while (game.Day < 5 && !(game.IsUnlocked(SteamDefs.NewEngine) && game.Purse.Free >= game.Things[SteamDefs.NewEngine].Cost)) { bot.Act(game); game.Step(); }
+        Assert.Empty(game.Of(SteamDefs.NewEngine));
+        Assert.Equal(plan.Pieces[0].At, game.Set("engine").Pieces[0].At);
+
+        Assert.True(game.Sim.Building.Build(new BuildOrder(game.ItemsOf(was[0]))).Ok);
+        Assert.Equal(was[0].At, game.Set("engine").Pieces[0].At);
+        for (int i = 0; i < 60 * 60 * 5 && !(game.IsBuilt(game.Set("engine")) && game.Of(SteamDefs.NewEngine).First().Node is { TotalCycles: > 0 }); i++) { bot.Act(game); game.Step(); }
+        Assert.True(game.IsBuilt(game.Set("engine")));
+        Assert.True(game.Of(SteamDefs.NewEngine).Single().Node!.TotalCycles > 0);
+        Assert.DoesNotContain(game.Shop, s => s.Name == "engine");
+
+        // Taken down, only the engine itself is missing: its pipe and its shaft still lie there.
+        Assert.True(game.Sim.Building.TakeDown([game.Sim.Building.ThingOf(game.Of(SteamDefs.NewEngine).Single().Entity!)!]).Ok);
+        game.Step();
+        Assert.Equal(game.Things[SteamDefs.NewEngine].Cost, game.CostOf(game.Set("engine")));
+    }
+
     /// <summary>Whoever was cut off and has been promised something is let on again before the hour begins, also by somebody who looks at the card only every twelve seconds.</summary>
     [Fact]
     public void WhoeverHasAPromiseIsLetOnBeforeItBegins()
