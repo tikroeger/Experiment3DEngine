@@ -1187,6 +1187,30 @@ public class SteamMillTests
         Assert.InRange(game.Clock.TimeOfDay - (at[0] * 3600 + at[1] * 60), -1200, 1200);
     }
 
+    /// <summary>While somebody waits to be taken on, a glass or a needle that is only a little high does not push in: from 4 bar on, or nearly full, it does.</summary>
+    [Theory] [InlineData("steam-yard")] [InlineData(Mill)]
+    public void SmallCareDoesNotInterruptADecision(string level)
+    {
+        int waited = 0;
+        foreach (int every in new[] { 4, 9, 14, 20 })
+        {
+            var game = new SteamGame(level);
+            var bot = new AdviceBot(every);
+            for (int i = 0; i < 60 * 60 * 6 && game.Day == 1; i++)
+            {
+                if (game.CanHire && game.Pressure is >= 200 and <= 400)
+                {
+                    waited++;
+                    Assert.DoesNotContain(game.Advise().Title, new[] { "The needle is high" });
+                    if (game.Sim.Networks.FindGauge("glass")!.Value <= 900) Assert.NotEqual("Less water", game.Advise().Title);
+                }
+                bot.Act(game);
+                game.Step();
+            }
+        }
+        Assert.True(waited > 0);
+    }
+
     /// <summary>The threads have begun to strain in this second, and not a while ago with another needle.</summary>
     private static bool JustStrains(SteamGame game) => game.ThreadsStrain && game.Customers.Where(c => c.Spins).Min(c => c.HoldsFor) >= 19;
 

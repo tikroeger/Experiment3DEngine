@@ -146,18 +146,20 @@ public sealed partial class SteamGame
         if (started && pressure < GoodNeedle && UpperPressure > pressure + 20 && OpenUpper(true) is { } joins) return joins with { Urgent = true };
         bool near = RushIsNear;
         var fresh = near ? null : _wishes.FirstOrDefault(w => w.State == RushState.Asked && Clock.TimeOfDay < w.Def.AsksAt + 2400);
+        // While there is somebody to take on or to sign, a needle or a glass that is only a little high waits: the one is a decision, the other sees to itself for a while.
+        bool decides = fresh != null || !near && started && pressure >= SinkingNeedle && (CanHire || _customers.Any(c => IsOffered(c) && HasRoom(c)));
         if (hungry != null && pressure <= 400) return Coal(); // and not "shut the damper" for a needle that falls by itself in a moment
         foreach (var fire in fires)
             if (pressure > 400 && OpeningAsked(fire) > 100 && Sim.Machines.Of(fire) is { Node: not null } m && HolderOf(m) == null)
                 return new("Too much steam", "The safety valve blows, and that is coal thrown away. Shut the damper of the firebox.", fire.Cell, () => SetOpening(fire, 100));
-            else if (IsHigh() && started && !near && fresh == null && // it can wait for a yes or a no: from 4 bar on it is another card; the first steam has only just been let into a cold pipe: that needle falls by itself
+            else if (IsHigh() && started && !near && !decides && // it can wait for a yes or a no: from 4 bar on it is another card; the first steam has only just been let into a cold pipe: that needle falls by itself
                 OpeningAsked(fire) > 500 && Sim.Machines.Of(fire) is { Node: not null } wide && HolderOf(wide) == null)
                 return new("The needle is high", "The fire makes more than they take just now. Shut the damper to a half, before the valve blows.", fire.Cell, () => SetOpening(fire, 500));
 
         if (level < 350 && !IsHeld("pump") && OpeningOf("pump") < 1000 && pressure >= 25)
             return new("More water", "The glass is low. Open the pump all the way.", At("pump"), Opens("pump", 1000));
         foreach (var (glass, pump) in new[] { ("glass", "pump"), ("glass_2", "pump_2") })
-            if (Sim.Networks.FindGauge(glass)?.Value > 750 && OpeningOf(pump) > 500 && !IsHeld(pump))
+            if (Sim.Networks.FindGauge(glass)?.Value > (decides ? 900 : 750) && OpeningOf(pump) > 500 && !IsHeld(pump))
                 return new("Less water", "The glass fills up, and every bucket of cold water costs heat. Shut the pump to a half.", At(pump), Opens(pump, 500));
         // And before anything that is only care: the question the level is won with.
         if (!Done && _wishes.FirstOrDefault(w => w.State == RushState.Asked && w.Def.Wins) is { } great) return Asks(great);
@@ -286,7 +288,7 @@ public sealed partial class SteamGame
         double coal = Fires * 3600.0 / BurnsFor * ScuttleCosts, lacks = CostOf(set) - (Purse.Cents - DueTonight + Overdraft) / 100.0;
         for (long t = Clock.TimeOfDay; t < pay.Max(c => c.Def.Hours[^1].To); t += Step)
         {
-            if (lacks <= 0) return $" At this pace there is enough at about {ScenarioTime((t + 1800) / 3600 * 3600)}.";
+            if (lacks <= 0) return $" At this pace there is enough at about {ScenarioTime(Math.Max((t + 1800) / 3600, Clock.TimeOfDay / 3600 + 1) * 3600)}.";
             lacks -= (pay.Where(c => c.Def.OpenAt(t)).Sum(c => c.CrownsAnHour * (c.WantedToday > 0 ? (double)c.GotToday / c.WantedToday : 1)) - coal) * Step / 3600;
         }
         return " At this pace that will not be today.";
@@ -480,7 +482,7 @@ public sealed partial class SteamGame
         // The boiler upstairs has a main valve of its own. It is shut only to tighten a joint, and is not to be forgotten then.
         if (started && OpeningOf("main") >= 1000 && OpenUpper(false) is { } upper) return upper;
         if (OpeningOf("main") >= 1000) return null;
-        if (Sim.Machines.Faults.Warmth(main) >= 1000) return new("Open the main valve", "The pipe is warm: all the way now.", main.Cell, Opens("main", 1000));
+        if (Sim.Machines.Faults.Warmth(main) >= 1000) return new("Main valve: all the way", "The pipe is warm: now it can have all the steam.", main.Cell, Opens("main", 1000));
         if (OpeningOf("main") == 0)
             return new("Open the main valve", (started ? "" : "There is steam enough, and behind the valve the engine is waiting. ") + "The pipe is cold: whoever is patient opens it a quarter first, and all the way when it is warm.", main.Cell, Opens("main", 250));
         return started ? null : new("The pipe warms", "The first steam is on its way to the engine. Its wheel is heavy: it takes a moment to turn.", main.Cell);
