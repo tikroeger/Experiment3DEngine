@@ -7,7 +7,7 @@ public sealed partial class SteamGame
     private const string SaveKey = "steam";
 
     /// <summary>World, plant, people and clock are saved by whoever they belong to; here is what the game adds: money, customers, drawings.</summary>
-    private void SetUpSaving() => World.AttachState(SaveKey, 8, w =>
+    private void SetUpSaving() => World.AttachState(SaveKey, 9, w =>
     {
         w.Write(LevelName);
         w.Write(Level.Edition);
@@ -36,7 +36,7 @@ public sealed partial class SteamGame
         {
             w.Write((byte)wish.State);
             w.Write(Array.IndexOf(Level.Rushes, wish.Def));
-            foreach (long n in new[] { wish.Wanted, wish.Got, wish.Cents }) w.Write(n);
+            foreach (long n in new[] { wish.Wanted, wish.Got, wish.Cents, wish.Since }) w.Write(n);
         }
         w.Write(_errands.Count);
         foreach (var (thing, fault, opening) in _errands) { w.Write(thing); w.Write(fault); w.Write(opening); }
@@ -68,8 +68,9 @@ public sealed partial class SteamGame
         Wish? ReadWish()
         {
             var (state, of, wanted, got, cents) = ((RushState)r.ReadByte(), r.ReadInt32(), r.ReadInt64(), r.ReadInt64(), r.ReadInt64());
-            if (!Enum.IsDefined(state) || of < -1 || of >= Level.Rushes.Length || wanted < 0 || got < 0 || cents < 0) throw new InvalidDataException("The save is damaged: a wish");
-            return of < 0 ? null : new Wish(Level.Rushes[of]) { State = state, Wanted = wanted, Got = got, Cents = cents };
+            long since = version < 9 ? -1 : r.ReadInt64(); // since version 9 it is known when they asked
+            if (!Enum.IsDefined(state) || of < -1 || of >= Level.Rushes.Length || wanted < 0 || got < 0 || cents < 0 || version >= 9 && since is < 0 or > 24 * 3600) throw new InvalidDataException("The save is damaged: a wish");
+            return of < 0 ? null : new Wish(Level.Rushes[of]) { State = state, Wanted = wanted, Got = got, Cents = cents, Since = since < 0 ? Level.Rushes[of].AsksAt : since };
         }
         var wishes = version < 7 ? [ReadWish()] : List(ReadWish);
         if (wishes.OfType<Wish>().GroupBy(w => w.Def).Any(g => g.Count() > 1)) throw new InvalidDataException("The save is damaged: wishes");

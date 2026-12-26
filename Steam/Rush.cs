@@ -24,6 +24,8 @@ public sealed class Wish(RushDef def)
     public RushDef Def => def;
     public RushState State { get; internal set; } = RushState.Asked;
     internal long Wanted, Got, Cents;
+    /// <summary>When it was asked, as time of day: later than planned if they had not signed yet.</summary>
+    public long Since { get; internal set; } = def.AsksAt;
     /// <summary>Seconds in which they got less than they were promised, those of them in which they were cut off, those with a low needle, those with a bearing so dry that it brakes the shaft, and the slowest shaft in that time. Not in a save: it is only for the words at the end.</summary>
     internal int Short, Off, Weak, Dragged, Slowest = int.MaxValue;
     /// <summary>What the glass showed when it began, in thousandths; whether the water sank to the red line since then, the seconds after that in which the needle was low and they got too little, and those in which they had nothing to work on. Not in a save either.</summary>
@@ -103,7 +105,7 @@ public sealed partial class SteamGame
             bool late = now > asks.BeginsAt - (asks.Eve != null ? 2 * 3600 : 2700); // nobody can get ready for it any more
             if (late && asks is { Eve: not null, Wins: false } && asks.Day == today && now < asks.BeginsAt && _wishes.All(w => w.Def != asks)) PutOff = asks;
             if (asks.Day != today && (PutOff != asks || IsGreat(Day)) || now < asks.AsksAt || late || _wishes.Any(w => w.Def == asks || w.Def.Customer == asks.Customer && (w.Stands || w.Def.Eve != null && !w.Def.Wins)) || Customer(asks.Customer) is not { Signed: true, Away: false } who) continue;
-            _wishes.Add(new(asks));
+            _wishes.Add(new(asks) { Since = now });
             if (PutOff == asks) PutOff = null;
             Say($"{who.Def.Title}: {asks.Why}", who.Def.Cell, calls: true);
             break; // one after the other

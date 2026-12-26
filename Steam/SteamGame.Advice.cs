@@ -10,7 +10,11 @@ namespace Steam;
 /// <param name="Holds">Whether it still makes sense, for one that somebody may have followed in another way; null for always.</param>
 /// <param name="Or">There is more than one way, and it is the player who chooses. <paramref name="Do"/> is the first of them, for whoever plays by the card alone.</param>
 /// <param name="Buys">It would spend money on this: a player is only shown the places, and pays piece by piece.</param>
-public sealed record Advice(string Title, string How, Int3? Where = null, Func<Reason>? Do = null, bool Urgent = false, string? Act = null, SetDef? Buys = null, Func<bool>? Holds = null, IReadOnlyList<Choice>? Or = null);
+public sealed record Advice(string Title, string How, Int3? Where = null, Func<Reason>? Do = null, bool Urgent = false, string? Act = null, SetDef? Buys = null, Func<bool>? Holds = null, IReadOnlyList<Choice>? Or = null, bool Choose = false)
+{
+    /// <summary>Does it want something of the player? Only a card that does stops the pace that runs on through quiet hours.</summary>
+    public bool Wants => Do != null || Or != null || Urgent || Choose;
+}
 
 /// <summary>One of several answers to a card that only the player can give.</summary>
 public sealed record Choice(string Label, Func<Reason> Do);
@@ -145,7 +149,7 @@ public sealed partial class SteamGame
         // A needle that hangs while a boiler full of steam stands behind a shut valve: no waiting, no coal and no damper helps as much as that valve.
         if (started && pressure < GoodNeedle && UpperPressure > pressure + 20 && OpenUpper(true) is { } joins) return joins with { Urgent = true };
         bool near = RushIsNear;
-        var fresh = near ? null : _wishes.FirstOrDefault(w => w.State == RushState.Asked && Clock.TimeOfDay < w.Def.AsksAt + 2400);
+        var fresh = near ? null : _wishes.FirstOrDefault(w => w.State == RushState.Asked && Clock.TimeOfDay < w.Since + 2400);
         // While there is somebody to take on or to sign, a needle or a glass that is only a little high waits: the one is a decision, the other sees to itself for a while.
         bool decides = fresh != null || !near && started && pressure >= SinkingNeedle && (CanHire || _customers.Any(c => IsOffered(c) && HasRoom(c)));
         if (hungry != null && pressure <= 400) return Coal(); // and not "shut the damper" for a needle that falls by itself in a moment
@@ -213,7 +217,8 @@ public sealed partial class SteamGame
 
         // ---- what earns more ----
         // What is wished for later today stands on their card all the time; here only when it is new, and once more when it is time to say something.
-        if ((!open || pressure >= SinkingNeedle) && _wishes.FirstOrDefault(w => w.State == RushState.Asked && (Clock.TimeOfDay < w.Def.AsksAt + 3600 || Clock.TimeOfDay > w.Def.BeginsAt - 3600)) is { } wish)
+        // Also on a low needle, about which there is nothing to press: works with one boiler stand at 1.4 bar for hours, and a question that nobody sees is over before it was one.
+        if (_wishes.FirstOrDefault(w => w.State == RushState.Asked && (Clock.TimeOfDay < w.Since + 3600 || Clock.TimeOfDay > w.Def.BeginsAt - 3600)) is { } wish)
         {
             return Asks(wish);
         }
@@ -230,7 +235,7 @@ public sealed partial class SteamGame
         // Before the needle and those who go short: an engine that drinks and does not help is often the reason why it is low.
         if (LetRest() is { } rest) return rest;
         if (GoShort is { Count: > 0 } less) return Short(less);
-        if (open && pressure < SinkingNeedle && !AllContent) return LowNeedle();
+        if (open && pressure < SinkingNeedle && !AllContent) return Asked is { } waits ? Asks(waits) : LowNeedle();
         if (Find("main_2") is { } shut && OpeningAsked(shut) == 0 && !UpperIsReady && Pressure >= 120)
             return new("The upper boiler gets up steam", $"It has {UpperPressure / 100.0:0.0} bar so far, and the one in the cellar {Pressure / 100.0:0.0}. Leave its valve shut until it has about as much as the other: a cold boiler would swallow all the steam in the house.", shut.Cell);
         var shop = Shop.ToList();
@@ -261,6 +266,8 @@ public sealed partial class SteamGame
             return new("What to buy first?", now + (dear == null ? "" : $" {Capital(dear.Said)} needs {CostOf(dear) - Purse.Free} crowns more: is it worth waiting for?") + " On the right you read what each is good for; a click there only shows its place.",
                 pays[0].Pieces[0].Corners[0], () => Place(pays[0]), Act: "Show the places", Buys: pays[0]);
         }
+        // From here on there is nothing to press: so rather what still waits for an answer.
+        if (Asked is { } still) return Asks(still);
         if (_customers.FirstOrDefault(IsOffered) is { } eager)
             return new($"{eager.Def.Title}: too much for now", $"They would like {eager.Def.Wants} units of power. That makes {Peak(eager)} at the busiest hour, and the works make about {Makes}. {(NoPlace() is { Length: > 0 } full ? full : "Buy something first, or sign and see who goes short.")}", eager.Def.Cell);
         if (open && pressure < GoodNeedle && !AllContent) return LowNeedle();
@@ -326,7 +333,7 @@ public sealed partial class SteamGame
         return new("The shaft slows down", $"{ShaftTurns} turns, and under {first.Breaks} threads strain. All together want {wants} units, and at {Pressure / 100.0:0.0} bar the works make about {MakesNow}{(wants <= MakesNow ? ": nothing is left for the shaft" : "")}. "
             + (shuts > 0 && shuts - Clock.TimeOfDay < 3600 ? $"At {ScenarioTime(shuts)} somebody shuts: it may hold until then. If not, click on somebody's row and cut them off." : "Click on somebody's row and cut them off for a while.")
             // An open question beside it must not look like something else: a yes comes on top of this.
-            + (Asked is { } asks && PeakWith(asks) > MakesNow ? $" The {Customer(asks.Def.Customer).Def.Title.ToLowerInvariant()} still asks: a yes makes it {PeakWith(asks)} units from {asks.Def.From} on." : ""), first.Def.Cell, Holds: Sags);
+            + (Asked is { } asks && PeakWith(asks) > MakesNow ? $" The {Customer(asks.Def.Customer).Def.Title.ToLowerInvariant()} still asks: a yes makes it {PeakWith(asks)} units from {asks.Def.From} on." : ""), first.Def.Cell, Holds: Sags, Choose: true);
 
         bool Sags() => ShaftTurns >= first.Breaks && ShaftTurns < first.Breaks + 35 && _customers.Where(c => c.Signed && c.Open && !c.Away && !c.Idles).Sum(WantsNow) * 20 >= MakesNow * 19;
     }

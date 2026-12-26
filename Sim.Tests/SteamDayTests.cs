@@ -266,7 +266,7 @@ public class SteamDayTests(ITestOutputHelper output)
     public void TheGlassHasToBeFullForTheKing(bool hears)
     {
         var game = new SteamGame();
-        var card = new AdviceBot();
+        var card = new AdviceBot(8); // whoever does not hear loses at 8 of 13 speeds from 4 to 16 s, whoever hears at none
         bool told = false;
         while (game.Day < 5 || game.Phase == SteamPhase.Day)
         {

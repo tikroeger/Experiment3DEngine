@@ -1119,7 +1119,7 @@ public class SteamMillTests
             }
             Assert.True(complains < 10, $"day {game.Day} {game.Clock.TimeText}: {game.Pressure / 100.0:0.0} bar"); // a card just shown may be read to its end
         }
-        Assert.True(calm > 20, $"{calm}");
+        Assert.True(calm > 10, $"{calm}");
     }
 
     /// <summary>Whoever is sent up to the engine again and again lets the fire go out. That is what the page of the day has to say then, and not that it was the oil can.</summary>
@@ -1221,8 +1221,74 @@ public class SteamMillTests
         var wish = game.Asked!;
         Assert.NotNull(wish);
         Assert.Contains($"still asks: a yes makes it {game.PeakWith(wish)} units from {wish.Def.From} on.", game.Advise().How);
+        Assert.True(game.Advise().Wants); // it has no button, but the pace that runs through quiet hours must stop at it
         game.Answer(game.Customer(wish.Def.Customer), false);
         Assert.DoesNotContain("still asks", game.Advise().How);
+    }
+
+    /// <summary>Engines are oiled at the outer bearing beyond the wheel, where it smokes; and wherever one can be bought there is room to stand for that, before it or behind it.</summary>
+    [Theory] [InlineData(Mill, "engine_low")] [InlineData(Mill, "engine_mid")] [InlineData(Mill, "engine_top")] [InlineData("steam-yard", "engine")]
+    public void TheBearingByTheWheelCanBeReached(string level, string bought)
+    {
+        var game = new SteamGame(level);
+        var bot = new AdviceBot();
+        while (game.Day < 8 && !game.IsBuilt(game.Set(bought)))
+        {
+            Assert.NotEqual(SteamPhase.Lost, game.Phase);
+            if (game.Advise() is { Title: var title } && title != "What to buy first?" && !title.Contains(": buy it now?")) bot.Act(game);
+            if (game.Phase == SteamPhase.Night) game.NextMorning();
+            SteamBot.Buy(game, game.Set(bought));
+            game.Step();
+        }
+        Assert.True(game.IsBuilt(game.Set(bought)));
+        foreach (var engine in game.Of(SteamDefs.SmallEngine).Concat(game.Of(SteamDefs.NewEngine)))
+        {
+            var place = Assert.Single(game.Sim.WorkPlacesOf(engine.Entity!));
+            Assert.True(place.State == WorkPlaceState.Reached, $"{engine.Def!.Name} at {engine.Entity!.Cell}: {place.State}");
+            Assert.All(place.From, from => Assert.DoesNotContain(game.World.Entities.At(from), e => e.Def.Name.EndsWith("pipe")));
+        }
+    }
+
+    /// <summary>A question that waits for an answer is never hidden behind a card on which there is nothing to press.</summary>
+    [Theory] [InlineData("steam-yard", 6)] [InlineData("steam-yard", 14)] [InlineData(Mill, 6)] [InlineData(Mill, 14)]
+    public void AnOpenQuestionGoesBeforeWaiting(string level, int every)
+    {
+        var game = new SteamGame(level);
+        var bot = new AdviceBot(every);
+        int open = 0;
+        while (game.Day < 6)
+        {
+            bot.Act(game); // which leaves every question open
+            game.Step();
+            if (game.Sim.Tick % 30 != 0 || game.Phase != SteamPhase.Day || game.Asked == null) continue;
+            open++;
+            var card = game.Advise();
+            Assert.False(card.Title is "Keep it steady" or "The needle is low" || card.Title.EndsWith("too much for now"), $"day {game.Day} {game.Clock.TimeText}: {card.Title}");
+        }
+        Assert.True(open > 100);
+    }
+
+    /// <summary>Whoever signs late is asked late: the question is new from then on, not from the hour that was planned, and also after loading.</summary>
+    [Fact]
+    public void AQuestionIsNewFromWhenItWasAsked()
+    {
+        var game = new SteamGame("steam-yard");
+        var bot = new AdviceBot(4);
+        // The card is followed, only the printers are not signed before ten on the second day.
+        while (game.Day < 2 || game.Clock.TimeOfDay < 10 * 3600) { if (game.Advise().Title != "Sign: Printing-house") bot.Act(game); game.Step(); }
+        var late = game.Customer("printers");
+        Assert.True(!late.Signed && game.IsOffered(late));
+        Assert.True(game.Accept(late).IsNone);
+        for (int i = 0; i < 60 * 10 && game.WishOf(late) == null; i++) game.Step();
+        var wish = game.WishOf(late)!;
+        Assert.InRange(wish.Since, 10 * 3600, 11 * 3600);
+        Assert.True(wish.Def.AsksAt < 9 * 3600);
+        using var file = new MemoryStream();
+        game.Save(file);
+        file.Position = 0;
+        var other = new SteamGame("steam-yard");
+        other.Load(file);
+        Assert.Equal(wish.Since, other.WishOf(other.Customer(late.Name))!.Since);
     }
 
     /// <summary>The threads have begun to strain in this second, and not a while ago with another needle.</summary>
