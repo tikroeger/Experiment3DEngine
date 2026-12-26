@@ -169,9 +169,9 @@ public sealed partial class SteamModel : Node3D
         var ring = new MeshInstance3D { Name = "HotBearing", Mesh = ModelKit.Disc(paint, radius * 1.10f, wide * 1.10f, 0.01f, 24), Position = at, RotationDegrees = new(0, 0, 90), Visible = false };
         var light = new OmniLight3D { LightColor = new(1f, 0.24f, 0.06f), OmniRange = 1.5f + 5 * radius, LightSpecular = 0.3f };
         ring.AddChild(light);
-        // Dark and dense right over the brass, where it hangs, and greyer and wider as it climbs over the machine: in one light blue it was taken for a gleam or for mist.
+        // Dark and dense right over the brass, where it hangs, and lighter in a column above the machine: all dark it was lost at dusk, all light it was taken for mist.
         _joints.Add(new("dry_bearing", at + Vector3.Up * 1.5f * radius, new(0.050f, 0.044f, 0.046f), 0.30f + radius, 0.55f, 1.6f, 0.045f));
-        _joints.Add(new("dry_bearing", at + Vector3.Up * radius, new(0.13f, 0.125f, 0.135f), 0.46f + radius, 1.6f, 2.8f, 0.055f));
+        _joints.Add(new("dry_bearing", at + Vector3.Up * radius, new(0.34f, 0.35f, 0.37f), 0.40f + radius, 2.0f, 2.7f, 0.050f));
         return With(ring, (n, s, t) =>
         {
             float hot = Mathf.Clamp((s.Seen("dry_bearing") - 0.05f) / 0.55f, 0, 1);
