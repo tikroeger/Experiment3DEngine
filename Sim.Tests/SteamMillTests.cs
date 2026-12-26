@@ -151,7 +151,7 @@ public class SteamMillTests
         Assert.Equal("", evenings[3]);
         Assert.StartsWith("The exhibition was a triumph", evenings[4]);
         Assert.True(game.Done, string.Join("; ", game.Page.Notes));
-        Assert.Contains(game.Page.Notes, n => n.Contains("Tonight the level is won!"));
+        Assert.Contains(game.Page.Notes, n => n.Contains("The level is won!"));
         Assert.Equal(-1, game.DaysToOrder);
     }
 
@@ -604,6 +604,34 @@ public class SteamMillTests
             }
             return kept;
         }
+    }
+
+    /// <summary>Yes and No stand in the row from the moment somebody asks, so the card with what it brings is there as well, unless something breaks or a promise runs.</summary>
+    [Theory] [InlineData("steam-yard")] [InlineData(Mill)]
+    public void AnOfferHasItsSumsAtOnce(string level)
+    {
+        var game = new SteamGame(level);
+        var hand = new AdviceBot(6);
+        var card = new AdviceCard();
+        Wish? open = null;
+        long since = 0;
+        int seen = 0;
+        game.News += n => { if (n.Calls) card.Done(); };
+        while (game.Day < 6 && game.Phase != SteamPhase.Lost)
+        {
+            if (game.Asked is { } wish && wish != open) (open, since) = (wish, game.Sim.Tick);
+            if (open != null && game.Sim.Tick == since + 15)
+            {
+                var now = card.Now(game);
+                bool near = game.Customers.Any(c => game.WishOf(c) is { State: RushState.On or RushState.Agreed } w && game.Clock.TimeOfDay > w.Def.BeginsAt - 3600);
+                Assert.True(now.Title.StartsWith("Yes or no") || now.Urgent || near, $"day {game.Day} {game.Clock.TimeText}: {now.Title}");
+                seen++;
+                game.Answer(game.Customer(open.Def.Customer), true);
+            }
+            hand.Act(game);
+            game.Step();
+        }
+        Assert.True(seen > 5, $"{seen}");
     }
 
     /// <summary>The moment the whole level was for: for twelve seconds only a boiler that runs dry, or something broken, talks over it. In the yard the king leaves the glass low, and that is not enough.</summary>
