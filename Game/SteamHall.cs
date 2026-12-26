@@ -177,20 +177,29 @@ public static class SteamHall
         return lamp;
     }
 
-    /// <summary>A fan of opal glass between brass ribs, on a wall that faces +Z.</summary>
+    /// <summary>A cup of opal glass, open like a flower between brass ribs, on a stepped foot and before a brass plate with rays; on a wall that faces +Z.</summary>
     public static Node3D Sconce(float energy = 1.1f, float reach = 4.5f)
     {
         var b = new ModelBuilder();
         var glass = b.Paint(new Color(1f, 0.76f, 0.44f), 0.5f, 1.8f);
+        // Seven panes round half a circle, each leaning outwards; the foot of the cup is half a hand's breadth from the wall.
+        for (int i = 0; i < 7; i++)
+        {
+            Basis Way(float degrees) => new Basis(Vector3.Up, Mathf.DegToRad(degrees)) * new Basis(Vector3.Right, Mathf.DegToRad(24));
+            float across = (i - 3) * 27;
+            var foot = new Vector3(0, 0.08f, 0.07f);
+            Basis pane = Way(across), rib = Way(across + 13.5f);
+            float high = 0.36f + 0.05f * (i % 2);
+            b.Place(ModelKit.Box(glass, new(0.125f, high, 0.022f), 0.010f), new(pane, foot + pane * new Vector3(0, high / 2, 0.095f)));
+            if (i < 6) b.Place(ModelKit.Box(Brass, new(0.018f, 0.40f, 0.036f), 0.006f), new(rib, foot + rib * new Vector3(0, 0.19f, 0.105f)));
+        }
+        Turned(b, Brass, -0.14f, 24, (0, 0), (0.03f, 0.02f), (0.05f, 0.09f), (0.09f, 0.10f), (0.09f, 0.15f), (0.13f, 0.16f), (0.14f, 0.23f), (0, 0.23f));
         for (int i = 0; i < 5; i++)
         {
-            float lean = (i - 2) * 24;
-            var turn = Basis.FromEuler(new(Mathf.DegToRad(12), 0, Mathf.DegToRad(-lean)));
-            float high = 0.46f - 0.06f * Mathf.Abs(i - 2);
-            b.Place(ModelKit.Box(glass, new(0.13f, high, 0.035f), 0.012f), new(turn, turn * new Vector3(0, high / 2 + 0.05f, 0) + new Vector3(0, 0, 0.10f)));
-            b.Place(ModelKit.Box(Brass, new(0.018f, high + 0.05f, 0.05f), 0.006f), new(Basis.FromEuler(new(Mathf.DegToRad(12), 0, Mathf.DegToRad(-lean - 12))), Basis.FromEuler(new(Mathf.DegToRad(12), 0, Mathf.DegToRad(-lean - 12))) * new Vector3(0, high / 2 + 0.05f, 0) + new Vector3(0, 0, 0.10f)));
+            float lean = Mathf.DegToRad((2 - i) * 20), high = 0.62f - 0.08f * Mathf.Abs(i - 2);
+            var ray = new Basis(Vector3.Back, lean);
+            b.Place(ModelKit.Box(Brass, new(0.085f, high, 0.018f), 0.006f), new(ray, ray * new Vector3(0, high / 2 - 0.08f, 0) + new Vector3(0, 0, 0.012f + 0.004f * (2 - Mathf.Abs(i - 2)))));
         }
-        for (int i = 0; i < 3; i++) b.Add(ModelKit.Box(Brass, new(0.30f - 0.08f * i, 0.07f, 0.16f - 0.02f * i), 0.01f), new(0, 0.05f - 0.07f * i, 0.08f));
         var lamp = b.Build("Sconce");
         lamp.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         lamp.AddChild(Lamplight.Of(Shine(new(0, 0.55f, 0.45f), reach, energy, false), glass));
