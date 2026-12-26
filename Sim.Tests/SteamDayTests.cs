@@ -283,6 +283,77 @@ public class SteamDayTests(ITestOutputHelper output)
         if (!hears) Assert.Contains(game.Page.Notes, n => n.Contains("the water ran short") && n.Contains("let the old engine rest until then"));
     }
 
+    /// <summary>
+    /// Two regulators that were lent to a low glass are off on the king's day. One press switches both on; and whoever leaves them off is still told in time to wake the old engine.
+    /// </summary>
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void RegulatorsThatAreOffDoNotHideTheKing(bool switches)
+    {
+        var game = new SteamGame();
+        var bot = new SteamBot(new("yard", ["weavers", "printers", "fair"], ["regulators", "boiler", "engine", "third_regulator"]));
+        var card = new AdviceBot();
+        int pressed = 0;
+        bool lent = false, woken = false;
+        while (game.Day < 5 || game.Phase == SteamPhase.Day)
+        {
+            Assert.True(game.Day <= 5 && game.Phase != SteamPhase.Lost);
+            if (game.Asked is { } wish) game.Answer(game.Customer(wish.Def.Customer), true);
+            if (!lent && game.Day == 5 && game.Clock.TimeOfDay > 14 * Hour)
+            {
+                var fires = game.Of("firebox").Select(f => f.Node).ToList();
+                var held = game.Sim.Machines.All.Where(m => m.Control is { Enabled: true } c && fires.Contains(c.Node)).Select(m => m.Entity!).ToList();
+                Assert.Equal(2, held.Count);
+                foreach (var one in held) { game.Sim.Machines.Switch(one, false); one.Set("Lent", true); }
+                lent = true;
+            }
+            var advice = game.Phase == SteamPhase.Day ? game.Advise() : null;
+            if (advice?.Title.StartsWith("Switch the regulator", StringComparison.Ordinal) == true)
+            {
+                if (switches)
+                {
+                    Assert.Equal("Switch the regulators on", advice.Title);
+                    Assert.True(advice.Do!().IsNone);
+                    pressed++;
+                }
+            }
+            else if (game.Day < 5) bot.Act(game);
+            else card.Act(game);
+            woken |= game.Day == 5 && game.Clock.TimeOfDay < 15 * Hour && card.Did.LastOrDefault() == "Wake the old engine";
+            game.Step();
+        }
+        Assert.True(woken);
+        Assert.Equal(switches ? 1 : 0, pressed);
+        if (switches) Assert.True(game.Done, string.Join("; ", game.Page.Notes));
+    }
+
+    /// <summary>What somebody asks for is said on one card in few words, with both answers under it, and the answer holds. Whoever plays by the card alone is not answered for.</summary>
+    [Theory]
+    [InlineData("steam-yard", 5)] [InlineData("steam-mill", 6)]
+    public void AnOfferCarriesItsAnswers(string level, int days)
+    {
+        var game = new SteamGame(level);
+        var card = new AdviceBot();
+        int said = 0;
+        while (game.Day < days || game.Phase == SteamPhase.Day)
+        {
+            Assert.True(game.Day <= days && game.Phase != SteamPhase.Lost);
+            if (game.Asked is { } wish && game.Advise() is var asks && asks.Title.StartsWith("Yes or no: ", StringComparison.Ordinal))
+            {
+                Assert.Null(asks.Do);
+                Assert.Equal(["Yes", "No"], asks.Or!.Select(o => o.Label));
+                Assert.True(asks.How.Length < 400, asks.How);
+                Assert.Contains($"{wish.Def.From} to {wish.Def.To}", asks.How);
+                bool yes = said++ % 3 != 1 || wish.Def.Wins;
+                Assert.True(asks.Or![yes ? 0 : 1].Do().IsNone);
+                Assert.Equal(yes ? RushState.Agreed : RushState.Refused, wish.State);
+            }
+            card.Act(game);
+            game.Step();
+        }
+        Assert.True(said > 3);
+    }
+
     /// <summary>A thing that was chosen in the shop waits as long as a promise is in danger.</summary>
     [Fact]
     public void APromiseInDangerComesBeforeWhatIsToBeBuilt()

@@ -251,7 +251,9 @@ public sealed partial class SteamHud : Control
         column.AddChild(_adviceButtons = buttons);
         buttons.AddChild(LowButton("Show me", () => ShowAsked?.Invoke(), "eye"));
         buttons.AddChild(_doIt = LowButton("Do it for me (N)", () => DoAsked?.Invoke(), "wrench"));
-        column.AddChild(_choices = Row(6));
+        column.AddChild(_choices = new HFlowContainer { MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new(Inner, 0) }); // three long names take two lines, and the column keeps its width
+        _choices.AddThemeConstantOverride("h_separation", 6);
+        _choices.AddThemeConstantOverride("v_separation", 6);
         for (int i = 0; i < 3; i++)
         {
             int place = i;
@@ -285,13 +287,15 @@ public sealed partial class SteamHud : Control
         _goal.Text = _game.Done ? "The level is done. Go on as long as you like." : "Goal: " + _game.Aim() + (_game.Level.Order == null ? $" Today so far: {good}." : "");
         // It only ever grows, or the cards under it would slide away from the mouse whenever the words change.
         // Overnight nobody has the mouse there: a new day begins with a small one.
-        if (Explains != _wasLong || _game.Day != _tallOn) (_wasLong, _tallOn, _tallest) = (Explains, _game.Day, 0);
+        if (Explains != _wasLong || _game.Day != _tallOn) (_wasLong, _tallOn, _tallest) = (Explains, _game.Day, Explains ? Reserved : 0);
         _tallest = Math.Max(_tallest, _advice.GetCombinedMinimumSize().Y);
         _advice.CustomMinimumSize = new(Wide, _tallest);
         _advice.ResetSize();
     }
 
-    private float _tallest;
+    /// <summary>Room for eight lines: nearly everything that is ever said, so that the cards under it stay where they are.</summary>
+    private const float Reserved = 256;
+    private float _tallest = Reserved;
     private bool _wasLong = true;
     private int _tallOn;
 
@@ -372,7 +376,7 @@ public sealed partial class SteamHud : Control
             {
                 bool strains = now.StartsWith("threads break", StringComparison.Ordinal); // in the same line: a card that grew now would slide away from under the mouse
                 bool calm = !strains && state != RushState.On && (c.Service == Service.Well || now == "closed for today") && Hud._game.ComingUp(c) == null;
-                string brief = strains ? $"breaks in {Math.Max(1, c.HoldsFor)} s" : waits ? "waits" : state == RushState.On ? $"rush: gets {c.Share / 10} %" : Hud._game.ComingUp(c) is var (_, need) ? $"needs {need} turns" : c.Service == Service.Badly ? $"only {c.Share / 10} %" : c.Service == Service.Ties ? $"ties until {Hud._game.TiedAt(c)}" : now;
+                string brief = state == RushState.Agreed && !strains && c.Service != Service.Badly ? $"more from {rush!.From}" : strains ? $"breaks in {Math.Max(1, c.HoldsFor)} s" : waits ? "waits" : state == RushState.On ? $"rush: gets {c.Share / 10} %" : Hud._game.ComingUp(c) is var (_, need) ? $"needs {need} turns" : c.Service == Service.Badly ? $"only {c.Share / 10} %" : c.Service == Service.Ties ? $"ties until {Hud._game.TiedAt(c)}" : now;
                 if (calm && today >= 0) Ui.WriteRight(this, new(Wide - 12, 23), c.Late ? "from tomorrow" : $"today {today} %", Ui.Small, c.Late ? C.Dim : today >= 95 ? C.Good : C.Warn);
                 else Ui.WriteRight(this, new(Wide - 12, 23), brief, Ui.Small, strains ? C.Bad : color);
                 return;
