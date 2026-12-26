@@ -178,6 +178,40 @@ public sealed partial class SteamModel : Node3D
             n.Visible = hot > 0;
             paint.EmissionEnergyMultiplier = 3.5f * hot * Flicker(t);
             light.LightEnergy = 3.2f * hot * Flicker(t);
+        }).Sparks(at, radius);
+    }
+
+    /// <summary>
+    /// A few sparks that a dry shaft throws off its bearing: small, bright and moving, as nothing else is among all the steam and lamps. One burst in <c>every</c> seconds, so
+    /// that even at four times the pace there are fewer than three a second, and no light with it.
+    /// </summary>
+    private SteamModel Sparks(Vector3 at, float radius)
+    {
+        const int most = 14;
+        const float every = 1.8f, lasts = 1.1f;
+        var paint = new StandardMaterial3D { AlbedoColor = new(0.9f, 0.6f, 0.2f), EmissionEnabled = true, Emission = new(1f, 0.60f, 0.18f), EmissionEnergyMultiplier = 2.6f, // brighter, and the glow round them would be a flash
+           
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha, RenderPriority = 2 }; // drawn after the smoke, which would hide them
+        var bit = new BoxMesh { Size = new(0.035f, 0.035f, 0.26f), Material = paint };
+        var bits = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = bit, InstanceCount = most };
+        var node = new MultiMeshInstance3D { Name = "Sparks", Multimesh = bits, Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, CustomAabb = new(new(-2.5f, -1.5f, -2.5f), new(5, 4.5f, 5)), Visible = false };
+        return With(node, (n, s, t) =>
+        {
+            float seen = s.Seen("dry_bearing"), since = Mathf.PosMod(t, every);
+            n.Visible = seen > 0.03f && s.Speed > 0.05f && since < lasts;
+            if (!n.Visible) return;
+            int burst = Mathf.FloorToInt(t / every), count = Mathf.Min(most, 7 + (int)(10 * seen));
+            for (int i = 0; i < most; i++)
+            {
+                float Any(int salt) => Mathf.PosMod(Mathf.Sin((burst * 37 + i * 11 + salt) * 12.9898f) * 43758.547f, 1);
+                float left = lasts * (0.55f + 0.45f * Any(1)), gone = since - 0.25f * Any(2), size = i < count && gone > 0 && gone < left ? 1 - gone / left : 0;
+                // Off the top of the shaft to both sides, then down.
+                var way = new Vector3(1.6f * (Any(3) - 0.5f), 1.9f + 1.7f * Any(4), (Any(5) < 0.5f ? -1 : 1) * (0.7f + 1.5f * Any(6)));
+                var now = way + Vector3.Down * 4.2f * gone;
+                var place = way * gone + Vector3.Down * 2.1f * gone * gone + Vector3.Up * radius;
+                if (place.Y < 0.03f - at.Y) size = 0;
+                bits.SetInstanceTransform(i, new(Basis.LookingAt(now, Mathf.Abs(now.Normalized().Y) > 0.99f ? Vector3.Right : Vector3.Up).Scaled(Vector3.One * Mathf.Max(0.0001f, Mathf.Sqrt(size))), place));
+            }
         });
     }
 
