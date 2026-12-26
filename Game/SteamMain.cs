@@ -173,6 +173,7 @@ public partial class SteamMain : Node3D
         _stage.AddChild(SteamScenery.Worn(game));
         float Hour() => game.Clock.TimeOfDay / 3600f;
         float Pace() => Still || game.Phase != SteamPhase.Day ? 0 : _speed;
+        if (_stage.FindChild("MillWindows", true, false) is MillWindows mill) mill.Paused = () => Pace() == 0;
         _stage.AddChild(_life = IsHouse ? SteamScenery.MillLife(Hour, Pace) : SteamScenery.YardLife(Hour, Pace));
         bool Won() => game.Done || game.OrderIsKept;
         IEnumerable<Vector3> Whistles() => game.Of("boiler").Where(m => !m.Broken && m.Entity != null).Select(m => new Vector3(m.Entity!.Cell.X + 1.4f, m.Entity.Cell.Y + 1.2f, m.Entity.Cell.Z + 0.7f));
