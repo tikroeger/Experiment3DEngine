@@ -254,8 +254,8 @@ public sealed partial class SteamGame
         return null;
     }
 
-    /// <summary>A damper that nobody holds and that is not all the way open. While the pump gives all it has it waits for half a glass, or two cards would undo each other; but not on a needle that cannot drive the pump.</summary>
-    private Advice? WideOpen(List<Entity> fires, int level) => (level >= 250 && (Pressure < 100 || OpeningOf("pump") < 1000 || fires.Count < 2) || level >= 500) && fires.FirstOrDefault(f => OpeningAsked(f) < 1000 && Sim.Machines.Of(f) is { Node: not null } m && HolderOf(m) == null) is { } fire
+    /// <summary>A damper that nobody holds and that is not all the way open. While the pump gives all it has it waits for two fifths of a glass, or two cards would undo each other; but not on a needle that cannot drive the pump.</summary>
+    private Advice? WideOpen(List<Entity> fires, int level) => (level >= 250 && (Pressure < 100 || OpeningOf("pump") < 1000 || fires.Count < 2) || level >= 400) && fires.FirstOrDefault(f => OpeningAsked(f) < 1000 && Sim.Machines.Of(f) is { Node: not null } m && HolderOf(m) == null) is { } fire
         ? new("Open the damper", $"{(RushIsNear ? "You have promised more power, and that takes a full fire. " : "More air, more fire. ")}Click the firebox{(IsUp(fire.Cell) ? " upstairs" : "")} and open it all the way.", fire.Cell, () => SetOpening(fire, 1000)) : null;
 
     /// <summary>What a wish comes to, together with all the others at that hour.</summary>
